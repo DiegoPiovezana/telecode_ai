@@ -30,6 +30,26 @@ account_manager = AccountManager()
 # Stream state per thread: thread_id -> dict
 active_streams: Dict[str, Dict[str, Any]] = {}
 
+async def safe_edit_text(query, text: str, reply_markup=None, parse_mode: str = "Markdown") -> None:
+    """Edit message text safely ignoring 'message is not modified' errors."""
+    try:
+        await query.edit_message_text(text, reply_markup=reply_markup, parse_mode=parse_mode)
+    except BadRequest as be:
+        if "not modified" not in str(be).lower():
+            logger.warning(f"safe_edit_text error: {be}")
+    except Exception as e:
+        logger.warning(f"safe_edit_text general error: {e}")
+
+async def safe_edit_markup(query, reply_markup) -> None:
+    """Edit reply markup safely ignoring 'message is not modified' errors."""
+    try:
+        await query.edit_message_reply_markup(reply_markup=reply_markup)
+    except BadRequest as be:
+        if "not modified" not in str(be).lower():
+            logger.warning(f"safe_edit_markup error: {be}")
+    except Exception as e:
+        logger.warning(f"safe_edit_markup general error: {e}")
+
 def register_stream_callbacks(app_server_client) -> None:
     """Attach delta and completion listeners to the Codex client."""
     def on_delta(thread_id: str, delta: str) -> None:
@@ -106,7 +126,8 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     )
 
     if update.callback_query:
-        await update.callback_query.edit_message_text(
+        await safe_edit_text(
+            update.callback_query,
             text,
             reply_markup=main_menu_keyboard(),
             parse_mode="Markdown"
@@ -195,7 +216,7 @@ async def resume_chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not sessions:
         text = "No previous sessions found. Start a new one with /new!"
         if update.callback_query:
-            await update.callback_query.edit_message_text(text, reply_markup=main_menu_keyboard())
+            await safe_edit_text(update.callback_query, text, reply_markup=main_menu_keyboard())
         else:
             await update.message.reply_text(text, reply_markup=main_menu_keyboard())
         return
@@ -203,7 +224,7 @@ async def resume_chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE
     text = "📜 **Select a Previous Chat to Resume:**\n━━━━━━━━━━━━━━━━━━━━━━"
     kb = threads_keyboard(sessions, page=0)
     if update.callback_query:
-        await update.callback_query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+        await safe_edit_text(update.callback_query, text, reply_markup=kb, parse_mode="Markdown")
     else:
         await update.message.reply_text(text, reply_markup=kb, parse_mode="Markdown")
 
@@ -460,7 +481,8 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             app_server_client.resume_thread(t_id)
         except Exception:
             pass
-        await query.edit_message_text(
+        await safe_edit_text(
+            query,
             f"✅ **Resumed Session!**\n\nSession ID: `{t_id}`\n\nYou can now continue chatting directly.",
             reply_markup=main_menu_keyboard(),
             parse_mode="Markdown"
@@ -471,7 +493,8 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         page = int(data.split(":")[-1])
         sessions = get_recent_sessions(limit=50)
         kb = threads_keyboard(sessions, page=page)
-        await query.edit_message_text(
+        await safe_edit_text(
+            query,
             "📜 **Select a Previous Chat to Resume:**\n━━━━━━━━━━━━━━━━━━━━━━",
             reply_markup=kb,
             parse_mode="Markdown"
@@ -485,7 +508,8 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             state.get("sandbox", Config.DEFAULT_SANDBOX),
             state.get("approval_policy", Config.DEFAULT_APPROVAL_POLICY)
         )
-        await query.edit_message_text(
+        await safe_edit_text(
+            query,
             "⚙️ **Codex Bridge Settings**\n━━━━━━━━━━━━━━━━━━━━━━\nTap below to toggle options:",
             reply_markup=kb,
             parse_mode="Markdown"
@@ -500,7 +524,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         state["model"] = nxt
         Config.save_state(state)
         kb = settings_keyboard(nxt, state.get("sandbox", Config.DEFAULT_SANDBOX), state.get("approval_policy", Config.DEFAULT_APPROVAL_POLICY))
-        await query.edit_message_reply_markup(reply_markup=kb)
+        await safe_edit_markup(query, reply_markup=kb)
         return
 
     if data == "set:toggle_sandbox":
@@ -511,7 +535,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         state["sandbox"] = nxt
         Config.save_state(state)
         kb = settings_keyboard(state.get("model", Config.DEFAULT_MODEL), nxt, state.get("approval_policy", Config.DEFAULT_APPROVAL_POLICY))
-        await query.edit_message_reply_markup(reply_markup=kb)
+        await safe_edit_markup(query, reply_markup=kb)
         return
 
     if data == "set:toggle_approval":
@@ -521,5 +545,5 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         state["approval_policy"] = nxt
         Config.save_state(state)
         kb = settings_keyboard(state.get("model", Config.DEFAULT_MODEL), state.get("sandbox", Config.DEFAULT_SANDBOX), nxt)
-        await query.edit_message_reply_markup(reply_markup=kb)
+        await safe_edit_markup(query, reply_markup=kb)
         return

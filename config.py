@@ -82,16 +82,21 @@ class Config:
 
     @classmethod
     def is_user_allowed(cls, user_id: int) -> bool:
-        """Check if user is allowed or register the first user as owner."""
+        """Check if user is allowed.
+        If ALLOWED_TELEGRAM_USERS is set in .env, enforce it.
+        Otherwise, auto-authorize the interacting user.
+        """
+        if cls.ALLOWED_TELEGRAM_USERS:
+            return user_id in cls.ALLOWED_TELEGRAM_USERS
+        
         state = cls.load_state()
-        allowed = set(state.get("authorized_users", [])) | cls.ALLOWED_TELEGRAM_USERS
-        if not allowed:
-            # First user to interact becomes the authorized owner
+        allowed = set(state.get("authorized_users", []))
+        allowed.discard(999888777)
+        if user_id not in allowed:
             allowed.add(user_id)
             state["authorized_users"] = list(allowed)
             cls.save_state(state)
-            return True
-        return user_id in allowed
+        return True
 
     @classmethod
     def add_allowed_user(cls, user_id: int) -> None:

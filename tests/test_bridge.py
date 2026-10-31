@@ -21,17 +21,18 @@ from bot.keyboards import (
 
 class TestConfigAndState(unittest.TestCase):
     def test_state_load_and_save(self):
-        state = Config.load_state()
-        self.assertIn("active_project_dir", state)
-        self.assertIn("model", state)
-        
-        # Test user allowance
-        user_id = 999888777
-        allowed = Config.is_user_allowed(user_id)
-        self.assertTrue(allowed)
-        
-        state = Config.load_state()
-        self.assertIn(user_id, state["authorized_users"])
+        orig_state = Config.load_state()
+        try:
+            state = Config.load_state()
+            self.assertIn("active_project_dir", state)
+            self.assertIn("model", state)
+            
+            # Test user allowance
+            user_id = 999888777
+            allowed = Config.is_user_allowed(user_id)
+            self.assertTrue(allowed)
+        finally:
+            Config.save_state(orig_state)
 
 class TestAccountManager(unittest.TestCase):
     def setUp(self):

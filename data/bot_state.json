@@ -1,7 +1,5 @@
 {
-  "authorized_users": [
-    999888777
-  ],
+  "authorized_users": [],
   "active_thread_id": null,
   "active_project_dir": "C:\\DEV",
   "model": "gpt-4o",
