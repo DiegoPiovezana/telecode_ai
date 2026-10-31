@@ -1,0 +1,19 @@
+{
+  "authorized_users": [
+    999888777
+  ],
+  "active_thread_id": null,
+  "active_project_dir": "C:\\DEV",
+  "model": "gpt-4o",
+  "sandbox": "workspace-write",
+  "approval_policy": "on-request",
+  "known_projects": [
+    "C:\\DEV",
+    "C:\\DEV\\aulas-marcilio",
+    "C:\\DEV\\diario-de-justica",
+    "C:\\DEV\\fho-ia",
+    "C:\\DEV\\fho-so",
+    "C:\\DEV\\sporos-app",
+    "C:\\DEV\\tg-chat-conn"
+  ]
+}
