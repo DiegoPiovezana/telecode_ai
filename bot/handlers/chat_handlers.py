@@ -45,10 +45,6 @@ stream_messages = set()
 # Ações pendentes durante uma tarefa: action_id -> dict
 pending_actions: Dict[str, Dict[str, Any]] = {}
 
-# Cache de modelos consultados no app-server
-_model_cache: Dict[str, Any] = {"models": [], "fetched_at": 0}
-MODEL_CACHE_TTL = 300  # 5 minutos
-
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"}
 
 def _check_auth(user) -> bool:
@@ -178,19 +174,20 @@ def get_recent_sessions(limit: int = 50) -> List[Dict[str, Any]]:
     return sessions[:limit]
 
 def fetch_live_models(app_server_client) -> List[Dict[str, Any]]:
-    """Consulta os modelos do app-server com cache."""
-    now = time.time()
-
+    """Consulta a conta ativa sem manter uma lista antiga no bot."""
     try:
         raw_models = app_server_client.list_models()
         if raw_models:
-            _model_cache["models"] = raw_models
-            _model_cache["fetched_at"] = now
             return raw_models
     except Exception as e:
         logger.warning(f"Falha ao consultar modelos: {e}")
 
     return []
+
+def _model_catalog_note(client):
+    if getattr(client, "model_catalog_source", None) == "codex":
+        return "\nℹ️ Catálogo do Codex: a consulta direta à conta está indisponível e pode haver modelos ausentes."
+    return ""
 
 def _current_options(state):
     chat = state.get("active_chats", {}).get(state.get("active_thread_id"), {})
@@ -573,7 +570,7 @@ async def model_command(update: Update, context: ContextTypes.DEFAULT_TYPE, app_
         return
     model, effort = _current_options(state)
     await update.message.reply_text(
-        f"🤖 Modelo desta conversa: {model}\n🧠 Raciocínio: {reasoning_label(effort)}\n\nEscolha o modelo. A mudança vale para a próxima resposta, sem interromper a tarefa atual.",
+        f"🤖 Modelo desta conversa: {model}\n🧠 Raciocínio: {reasoning_label(effort)}{_model_catalog_note(app_server_client)}\n\nEscolha o modelo. A mudança vale para a próxima resposta, sem interromper a tarefa atual.",
         reply_markup=models_keyboard(models, model, thread_id))
 
 
@@ -1219,13 +1216,16 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
 
     if data == "set:pick_model":
-        models = fetch_live_models(app_server_client)
+        models = await asyncio.to_thread(fetch_live_models, app_server_client)
+        if not models:
+            await safe_edit_text(query, "Não foi possível consultar os modelos agora. Tente novamente.", parse_mode=None)
+            return
         state = Config.load_state()
         current_model, effort = _current_options(state)
         kb = models_keyboard(models, current_model)
         await safe_edit_text(
             query,
-            f"🤖 Modelo atual: {current_model}\n🧠 Raciocínio: {reasoning_label(effort)}\nEscolha um modelo. Ele será usado no próximo turno, sem interromper o atual:",
+            f"🤖 Modelo atual: {current_model}\n🧠 Raciocínio: {reasoning_label(effort)}{_model_catalog_note(app_server_client)}\nEscolha um modelo. Ele será usado no próximo turno, sem interromper o atual:",
             reply_markup=kb,
             parse_mode="Markdown"
         )
@@ -1248,7 +1248,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             _save_chat_info(state, active_thread, model=new_model)
         Config.save_state(state)
 
-        models = fetch_live_models(app_server_client)
+        models = await asyncio.to_thread(fetch_live_models, app_server_client)
         levels = _reasoning_levels(models, new_model)
         effort = _current_options(state)[1]
         if effort not in levels:
@@ -1265,7 +1265,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         effort = data.split(":", 2)[-1]
         state = Config.load_state()
         model, _ = _current_options(state)
-        levels = _reasoning_levels(fetch_live_models(app_server_client), model)
+        levels = _reasoning_levels(await asyncio.to_thread(fetch_live_models, app_server_client), model)
         if effort not in levels:
             await safe_edit_text(query, "Nível indisponível para este modelo. Escolha novamente.", reply_markup=reasoning_keyboard(levels, None), parse_mode=None)
             return

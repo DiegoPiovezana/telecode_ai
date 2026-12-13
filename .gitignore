@@ -12,3 +12,4 @@ data/bot_state.json
 data/access_key.json
 data/*.log
 data/codex-home/
+data/codex-cli/

@@ -16,6 +16,8 @@ Preencha `TELEGRAM_BOT_TOKEN` no `.env` com o token do [BotFather](https://t.me/
 
 O bot mantém o perfil do Codex separado em `data/codex-home/`. Use `/login` para conectar uma conta ChatGPT. Também é possível iniciar pelo arquivo `iniciar_bot.ps1`.
 
+O seletor consulta o catálogo da conta a cada abertura, incluindo os níveis de raciocínio retornados pelo servidor. Se a sessão não permitir essa consulta, usa todas as páginas de `model/list` do Codex e informa a origem no menu. Mantenha o Codex atualizado: versões antigas podem retornar um catálogo sem os lançamentos recentes. Para usar uma instalação específica, configure `BOT_CODEX_BIN` no `.env` com o caminho do executável `codex.exe`.
+
 ## Comandos principais
 
 | Comando | Ação |

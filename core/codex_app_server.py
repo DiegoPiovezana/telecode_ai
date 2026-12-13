@@ -11,6 +11,7 @@ import queue
 import logging
 import threading
 import subprocess
+import requests
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Callable, Union
 from config import Config
@@ -18,9 +19,9 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 class CodexAppServerClient:
-    def __init__(self, codex_bin: str = "codex", *, codex_home: Optional[Path] = None,
+    def __init__(self, codex_bin: Optional[str] = None, *, codex_home: Optional[Path] = None,
                  config_overrides: Optional[List[str]] = None):
-        self.codex_bin = codex_bin
+        self.codex_bin = codex_bin or Config.CODEX_BIN
         self.codex_home = Path(codex_home).resolve() if codex_home is not None else Config.CODEX_HOME
         self.config_overrides = config_overrides or []
         self.process: Optional[subprocess.Popen] = None
@@ -48,6 +49,7 @@ class CodexAppServerClient:
         self._reader_thread: Optional[threading.Thread] = None
         self._is_running = False
         self.loaded_threads = set()
+        self.model_catalog_source = None
 
     def start(self) -> None:
         """Inicia o servidor e a leitura em segundo plano."""
@@ -456,16 +458,77 @@ class CodexAppServerClient:
         self.send_response(request_id, {"decision": "decline" if decision == "reject" else decision})
 
     def list_models(self) -> List[Dict[str, Any]]:
-        """Lista modelos disponíveis, com 'id' e opcionalmente 'name'."""
+        """Consulta o catálogo atual da conta; usa o Codex como alternativa."""
+        self.model_catalog_source = None
         try:
-            res = self.send_request("model/list", {}, timeout=10.0)
-            if isinstance(res, dict):
-                return res.get("data", res.get("models", []))
-            if isinstance(res, list):
-                return res
+            models = self._list_account_models()
+            self.model_catalog_source = "account"
+            return models
         except Exception as e:
-            logger.warning(f"Falha ao consultar modelos via RPC: {e}")
+            # Não registra credenciais nem corpos das respostas de autenticação.
+            logger.warning("Catálogo da conta indisponível (%s); consultando o Codex", type(e).__name__)
+        try:
+            models = self._list_rpc_models()
+            self.model_catalog_source = "codex"
+            return models
+        except Exception as e:
+            logger.warning("Catálogo do Codex indisponível (%s)", type(e).__name__)
         return []
+
+    def _list_account_models(self) -> List[Dict[str, Any]]:
+        """Lê a credencial ativa a cada consulta, inclusive após trocar conta."""
+        auth = json.loads((self.codex_home / "auth.json").read_text(encoding="utf-8"))
+        token = (auth.get("tokens") or {}).get("access_token")
+        if not token:
+            raise RuntimeError("Conta ChatGPT desconectada")
+        response = requests.get(
+            "https://api.openai.com/v1/models",
+            headers={"Authorization": f"Bearer {token}"}, timeout=15,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+            raise ValueError("Catálogo da conta inválido")
+        models = []
+        for model in payload["models"]:
+            if not isinstance(model, dict) or model.get("visibility") != "list" or not model.get("slug"):
+                continue
+            models.append(dict(
+                model, id=model["slug"], model=model["slug"],
+                displayName=model.get("display_name") or model["slug"],
+                supportedReasoningEfforts=[
+                    {"reasoningEffort": level["effort"], "description": level.get("description", "")}
+                    for level in model.get("supported_reasoning_levels", [])
+                    if isinstance(level, dict) and level.get("effort")
+                ],
+                defaultReasoningEffort=model.get("default_reasoning_level"),
+            ))
+        return models
+
+    def _list_rpc_models(self) -> List[Dict[str, Any]]:
+        """Percorre todas as páginas do catálogo fornecido pelo Codex."""
+        models, cursor, seen = [], None, set()
+        while True:
+            params = {"limit": 100, "includeHidden": False}
+            if cursor:
+                params["cursor"] = cursor
+            res = self.send_request("model/list", params, timeout=15.0)
+            if isinstance(res, dict):
+                page = res.get("data", res.get("models", []))
+                next_cursor = res.get("nextCursor")
+            elif isinstance(res, list):
+                page, next_cursor = res, None
+            else:
+                raise ValueError("Catálogo do Codex inválido")
+            if not isinstance(page, list):
+                raise ValueError("Página de modelos inválida")
+            models.extend(page)
+            if not next_cursor:
+                return models
+            if next_cursor in seen:
+                raise RuntimeError("Cursor de modelos repetido")
+            seen.add(next_cursor)
+            cursor = next_cursor
 
     def respond_user_input(self, request_id: str, answers: List[str]) -> None:
         """Responde às perguntas de ToolRequestUserInput."""

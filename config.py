@@ -61,6 +61,7 @@ class Config:
 
     CODEX_HOME: Path = BOT_CODEX_HOME
     CODEX_AUTH_FILE: Path = CODEX_HOME / "auth.json"
+    CODEX_BIN: str = os.getenv("BOT_CODEX_BIN", "codex").strip() or "codex"
 
     DEFAULT_PROJECT_DIR: Path = Path(os.getenv("DEFAULT_PROJECT_DIR", "C:\\DEV")).resolve()
     DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gpt-6.1-sol")
