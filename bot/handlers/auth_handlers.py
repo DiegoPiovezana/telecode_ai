@@ -1,148 +1,210 @@
-"""Authentication and Account Switching Handlers."""
+"""Login pelo navegador e troca verificada de contas ChatGPT."""
 
+import asyncio
 import logging
-from telegram import Update
+import math
+
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
+
 from config import Config
 from core.account_manager import AccountManager
+from core.login_session import extract_oauth_callback
 from bot.keyboards import accounts_keyboard, main_menu_keyboard, path_hash
 
 logger = logging.getLogger(__name__)
-
 account_manager = AccountManager()
-# In-memory mapping from path_hash(email) -> email
 account_hash_map = {}
+_auth_lock = asyncio.Lock()
+account_change_in_progress = False
 
-def get_email_by_hash(h: str) -> str:
-    for acc in account_manager.list_accounts():
-        em = acc.get("email", "")
-        if path_hash(em) == h:
-            return em
-    return account_hash_map.get(h, "")
 
-async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Start login flow and send authorize URLs to the user."""
-    user_id = update.effective_user.id
-    if not Config.is_user_allowed(user_id):
-        await update.message.reply_text("⛔ Unauthorized user.")
+def get_email_by_hash(value):
+    for account in account_manager.list_accounts():
+        email = account.get("email", "")
+        if path_hash(email) == value:
+            return email
+    return account_hash_map.get(value, "")
+
+
+def _login_keyboard(info):
+    login_id = info["login_id"]
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🌐 Entrar com ChatGPT", url=info["auth_url"])],
+        [InlineKeyboardButton("✖ Cancelar login", callback_data=f"acc:cancel:{login_id}")],
+        [InlineKeyboardButton("👥 Contas salvas", callback_data="acc:list")],
+    ])
+
+
+def _auth_error(error):
+    suffix = "\nAs credenciais anteriores foram restauradas." if getattr(error, "previous_restored", False) else ""
+    if "workspace routing discovery unauthorized (401)" in str(error).lower():
+        return ("O Codex rejeitou a autenticação dessa conta (401). "
+                "Use /login e autorize novamente a conta desejada. "
+                "Se persistir após um login novo, verifique o acesso dessa conta no Codex/ChatGPT.") + suffix
+    return str(error) + suffix
+
+
+async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE, *, reuse_pending=False) -> None:
+    user = update.effective_user
+    if not Config.is_user_allowed(user.id, username=user.username):
         return
+    async with _auth_lock:
+        message = await update.effective_message.reply_text("⏳ Gerando seu link de login…", parse_mode=None)
+        try:
+            info = account_manager.get_pending_login_info() if reuse_pending else None
+            if not info:
+                info = await asyncio.to_thread(account_manager.start_login_flow)
+            remaining_minutes = max(1, math.ceil(info.get("expires_in", 600) / 60))
+            text = (
+                "🔐 Entrar com ChatGPT\n\n"
+                + info["auth_url"] + "\n\n"
+                "1. Abra esse link e entre na conta ChatGPT desejada.\n"
+                "2. Autorize o acesso.\n"
+                "3. Responda aqui com a URL completa de retorno da autorização, com code= e state=.\n\n"
+                "A página localhost/127.0.0.1 pode não abrir no celular. Copie mesmo assim a URL da barra de endereço.\n\n"
+                "⏳ Aguardando sua URL de autorização para concluir o login.\n\n"
+                "Para escolher outra conta se o navegador entrar automaticamente, abra o link em uma janela anônima.\n\n"
+                f"Este link expira em cerca de {remaining_minutes} min. /login gera outro; /cancel_login cancela."
+            )
+            await message.edit_text(text, reply_markup=_login_keyboard(info), parse_mode=None,
+                                    disable_web_page_preview=True)
+        except Exception as error:
+            # Um link não entregue não pode deixar um login ativo oculto.
+            await asyncio.to_thread(account_manager.cancel_pending_login)
+            logger.warning("Não foi possível entregar o link de login (%s)", type(error).__name__)
+            await message.edit_text("❌ Não foi possível abrir o login. " + _auth_error(error)
+                                    + "\nTente /login novamente.", parse_mode=None)
 
-    msg = await update.message.reply_text("⏳ Initiating Codex login listener...")
-    try:
-        login_info = account_manager.start_login_flow()
-        auth_url = login_info["auth_url"]
-        desktop_url = login_info["desktop_url"]
-        
-        reply_text = (
-            "🔐 **Codex Login & Account Switch**\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "Open one of the links below in your browser/phone to authenticate:\n\n"
-            f"📱 **ChatGPT Auth Portal**:\n{desktop_url}\n\n"
-            f"🔗 **Direct OpenAI OAuth**:\n{auth_url}\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "📌 **Instructions for Phone:**\n"
-            "1. Tap the link and sign in to OpenAI / ChatGPT.\n"
-            "2. When redirected, your phone will try to open `http://127.0.0.1:1455/auth/callback?code=...` (which fails on phone).\n"
-            "3. **Copy the entire redirect URL** from your phone browser address bar (or just the code) and **paste it right here in this chat**!\n"
-            "4. I will complete the login on your machine, save the account in your vault, and make it active without affecting any chats!"
-        )
-        await msg.edit_text(reply_text, parse_mode="Markdown")
-    except Exception as e:
-        logger.error(f"Login initiation failed: {e}")
-        await msg.edit_text(f"❌ Failed to start login: {e}")
+
+async def cancel_login_command(update, context):
+    if not Config.is_user_allowed(update.effective_user.id, username=update.effective_user.username):
+        return
+    async with _auth_lock:
+        cancelled = await asyncio.to_thread(account_manager.cancel_pending_login)
+    await update.effective_message.reply_text(
+        "Login cancelado. Use /login para gerar outro link." if cancelled else "Não há login em andamento. Use /login para entrar.",
+        parse_mode=None)
+
 
 async def accounts_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """List saved accounts with switch buttons."""
-    user_id = update.effective_user.id
-    if not Config.is_user_allowed(user_id):
-        await update.message.reply_text("⛔ Unauthorized user.")
-        return
+    """A entrada Contas inicia o login por link e retorno de autorização."""
+    await login_command(update, context, reuse_pending=True)
 
+
+async def saved_accounts_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not Config.is_user_allowed(update.effective_user.id, username=update.effective_user.username):
+        return
     accounts = account_manager.list_accounts()
     active = account_manager.get_active_account()
     active_email = active.get("email") if active else None
-
-    # Update hash map
-    for acc in accounts:
-        em = acc.get("email", "")
-        account_hash_map[path_hash(em)] = em
-
-    text = (
-        "👤 **Codex Account Manager**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"Active Account: `{active_email or 'None (Not Logged In)'}`\n\n"
-        "Tap an account below to **switch instantly** (your chats and tasks remain intact), "
-        "or tap **Add / Login Account** to connect another one:"
-    )
-    kb = accounts_keyboard(accounts, active_email)
-    
+    for account in accounts:
+        email = account.get("email", "")
+        account_hash_map[path_hash(email)] = email
+    text = ("👤 Contas ChatGPT\n\n"
+            f"Conta ativa: {active_email or 'Nenhuma'}\n\n"
+            "Adicione qualquer conta pelo botão Entrar com ChatGPT. "
+            "Selecione uma conta salva para ativá-la quando as tarefas terminarem. "
+            "As contas e conversas pertencem ao ambiente separado do bot.")
+    if account_manager.has_pending_login:
+        text += "\n\nHá um link de login aberto. Cole a URL de retorno ou use /cancel_login."
+    keyboard = accounts_keyboard(accounts, active_email)
     if update.callback_query:
-        await update.callback_query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=None)
     else:
-        await update.message.reply_text(text, reply_markup=kb, parse_mode="Markdown")
+        await update.effective_message.reply_text(text, reply_markup=keyboard, parse_mode=None)
+
+
+def _activation_blocked():
+    from bot.handlers.chat_handlers import active_streams
+    from bot.handlers.usage_handlers import reset_in_progress
+    return bool(active_streams or reset_in_progress)
+
+
+async def _activate(email, context, *, fresh_login=False):
+    global account_change_in_progress
+    if _activation_blocked():
+        return False
+    account_change_in_progress = True
+    try:
+        client = context.application.bot_data.get("app_server_client")
+        await asyncio.to_thread(account_manager.activate_account, email, client, fresh_login=fresh_login)
+        return True
+    finally:
+        account_change_in_progress = False
+
+
+async def _finish_login(update, context, callback_text=None, login_id=None):
+    async with _auth_lock:
+        if login_id and login_id != account_manager.pending_login_id:
+            await update.effective_message.reply_text("Este botão é de um login antigo ou expirado. Use /login.", parse_mode=None)
+            return
+        message = await update.effective_message.reply_text("🔄 Confirmando a autorização…", parse_mode=None)
+        try:
+            result = await asyncio.to_thread(account_manager.process_callback, callback_text)
+        except Exception as error:
+            logger.warning("Não foi possível concluir o login (%s)", type(error).__name__)
+            await message.edit_text("❌ " + _auth_error(error), parse_mode=None)
+            return
+        email = result["email"]
+        try:
+            activated = await _activate(email, context, fresh_login=True)
+        except Exception as error:
+            logger.warning("Não foi possível ativar a conta autorizada (%s)", type(error).__name__)
+            await message.edit_text(
+                f"A conta {email} foi salva, mas o Codex não confirmou a ativação.\n"
+                + _auth_error(error) + "\nVeja /accounts.",
+                reply_markup=main_menu_keyboard(), parse_mode=None)
+            return
+        text = (f"✅ Login concluído. Conta ativa: {email}\nUse /accounts para entrar em outra conta ou abrir Contas salvas."
+                if activated else f"✅ Conta {email} salva.\nAguarde as tarefas terminarem e ative-a em /accounts → Contas salvas.")
+        await message.edit_text(text, reply_markup=main_menu_keyboard(), parse_mode=None)
+
 
 async def handle_oauth_callback_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
-    """Check if user message is an OAuth callback and process it."""
-    # Detect callback patterns
-    is_callback = (
-        "127.0.0.1:1455" in text or
-        "code=ac_" in text or
-        text.startswith("ac_") or
-        "auth/callback" in text
-    )
-    if not is_callback:
+    callback = extract_oauth_callback(text)
+    if not callback:
         return False
-
-    user_id = update.effective_user.id
-    if not Config.is_user_allowed(user_id):
-        return False
-
-    status_msg = await update.message.reply_text("🔄 Processing OAuth callback on local machine...")
+    if not Config.is_user_allowed(update.effective_user.id, username=update.effective_user.username):
+        return True
+    # O retorno contém uma credencial de uso único; nunca deve virar rascunho.
     try:
-        res = account_manager.process_callback(text)
-        email = res.get("email")
-        name = res.get("name")
-        await status_msg.edit_text(
-            f"✅ **Authentication Successful!**\n\n"
-            f"👤 Logged in as: `{email}`\n"
-            f"🏷️ User: {name}\n\n"
-            f"Account has been securely saved to your multi-account vault. "
-            f"You can now continue your chats and switch accounts anytime using /accounts!",
-            parse_mode="Markdown"
-        )
-        return True
-    except Exception as e:
-        logger.error(f"Callback processing error: {e}")
-        await status_msg.edit_text(f"❌ OAuth callback error: {e}\n\nPlease try /login again.")
-        return True
+        await update.message.delete()
+    except Exception:
+        pass
+    await _finish_login(update, context, callback)
+    return True
+
 
 async def account_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle account switch and login button clicks."""
     query = update.callback_query
     await query.answer()
+    if not Config.is_user_allowed(update.effective_user.id, username=update.effective_user.username):
+        return
     data = query.data
-
     if data == "acc:login":
         await login_command(update, context)
-        return
-
-    if data.startswith("acc:switch:"):
-        h = data.split(":")[-1]
-        email = get_email_by_hash(h)
-        if not email:
-            await query.edit_message_text("❌ Account not found in vault.")
-            return
-
-        try:
-            res = account_manager.switch_account(email)
-            await query.edit_message_text(
-                f"✅ **Account Switched!**\n\n"
-                f"Active Account: `{res['email']}`\n\n"
-                f"All your previous chats, tasks, and history are completely preserved. "
-                f"Codex is now using this account's quotas.",
-                reply_markup=main_menu_keyboard(),
-                parse_mode="Markdown"
-            )
-        except Exception as e:
-            logger.error(f"Failed to switch account: {e}")
-            await query.edit_message_text(f"❌ Failed to switch account: {e}")
+    elif data == "acc:list":
+        await saved_accounts_command(update, context)
+    elif data.startswith("acc:cancel:"):
+        async with _auth_lock:
+            cancelled = await asyncio.to_thread(account_manager.cancel_pending_login, data.removeprefix("acc:cancel:"))
+        await query.edit_message_text(
+            "Login cancelado. Use /login para gerar outro link." if cancelled else "Este login já foi encerrado. Use /login.",
+            parse_mode=None)
+    elif data.startswith("acc:complete:"):
+        await _finish_login(update, context, login_id=data.removeprefix("acc:complete:"))
+    elif data.startswith("acc:switch:"):
+        async with _auth_lock:
+            email = get_email_by_hash(data.removeprefix("acc:switch:"))
+            if not email:
+                await query.edit_message_text("Conta não encontrada. Abra /accounts.", parse_mode=None)
+                return
+            try:
+                activated = await _activate(email, context)
+                text = (f"✅ Conta ativa confirmada pelo Codex: {email}"
+                        if activated else "⏳ Aguarde as tarefas e resgates terminarem antes de trocar de conta.")
+            except Exception as error:
+                logger.warning("Não foi possível confirmar a troca de conta (%s)", type(error).__name__)
+                text = "❌ " + _auth_error(error)
+            await query.edit_message_text(text, reply_markup=main_menu_keyboard(), parse_mode=None)

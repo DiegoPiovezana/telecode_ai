@@ -1,1 +1,1 @@
-"""Core Codex interaction modules."""
+"""Módulos de integração com o Codex."""

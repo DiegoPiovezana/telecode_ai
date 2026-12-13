@@ -1,9 +1,4 @@
-"""Project Manager for Telegram Codex Bridge.
-
-Handles:
-- Discovered and custom project paths
-- Active working directory selection for Codex sessions
-- Interactive directory browsing via Telegram inline buttons
+"""Gerencia projetos, pasta ativa e navegação pelo Telegram.
 """
 
 import os
@@ -16,11 +11,11 @@ class ProjectManager:
         self._ensure_projects_initialized()
 
     def _ensure_projects_initialized(self) -> None:
-        """Scan common roots to discover projects if not already populated."""
+        """Busca projetos nas pastas conhecidas."""
         state = Config.load_state()
         known = set(state.get("known_projects", []))
 
-        # Check C:\DEV
+        # Verifica C:\DEV
         dev_root = Path("C:\\DEV")
         if dev_root.is_dir():
             try:
@@ -36,7 +31,7 @@ class ProjectManager:
         Config.save_state(state)
 
     def get_active_project(self) -> Path:
-        """Get the currently active project path."""
+        """Obtém a pasta do projeto ativo."""
         state = Config.load_state()
         active = state.get("active_project_dir")
         if active and Path(active).is_dir():
@@ -44,10 +39,10 @@ class ProjectManager:
         return Path("C:\\DEV").resolve() if Path("C:\\DEV").is_dir() else Path.cwd().resolve()
 
     def set_active_project(self, path: Union[str, Path]) -> Path:
-        """Set the active project path and add to known projects."""
+        """Ativa o projeto e o adiciona à lista."""
         p = Path(path).resolve()
         if not p.is_dir():
-            raise NotADirectoryError(f"Path '{p}' is not a valid directory.")
+            raise NotADirectoryError(f"A pasta '{p}' não é válida.")
             
         state = Config.load_state()
         state["active_project_dir"] = str(p)
@@ -58,7 +53,7 @@ class ProjectManager:
         return p
 
     def list_known_projects(self) -> List[Dict[str, Any]]:
-        """List known projects with active flag."""
+        """Lista projetos e indica o ativo."""
         state = Config.load_state()
         active = self.get_active_project()
         
@@ -74,7 +69,7 @@ class ProjectManager:
         return projects
 
     def browse_directory(self, path: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
-        """Browse a directory and return subdirectories and parent path."""
+        """Lista subpastas e a pasta superior."""
         current = Path(path).resolve() if path else self.get_active_project()
         if not current.is_dir():
             current = self.get_active_project()
@@ -92,5 +87,5 @@ class ProjectManager:
             "current_path": str(current),
             "current_name": current.name,
             "parent_path": parent,
-            "subdirectories": subdirs[:20]  # Limit to 20 for Telegram menu
+            "subdirectories": subdirs[:20]  # Limite de 20 itens no menu do Telegram
         }

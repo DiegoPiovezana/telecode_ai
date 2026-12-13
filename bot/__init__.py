@@ -1,1 +1,1 @@
-"""Telegram bot package."""
+"""Pacote do bot do Telegram."""

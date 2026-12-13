@@ -4,3 +4,11 @@ __pycache__/
 .env
 data/attachments/
 scripts/schema/
+data/protocol-schema/
+
+data/accounts.json
+data/bot_state.json
+
+data/access_key.json
+data/*.log
+data/codex-home/

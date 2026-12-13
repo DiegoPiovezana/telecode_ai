@@ -1,4 +1,4 @@
-"""Approval and User Input Request Handlers."""
+"""Handlers de aprovação e solicitação de respostas."""
 
 import logging
 from typing import Dict, Any, Optional
@@ -9,7 +9,7 @@ from bot.keyboards import approval_keyboard, user_input_keyboard
 
 logger = logging.getLogger(__name__)
 
-# Pending user input requests: user_id -> request_id
+# Respostas pendentes: user_id -> request_id
 pending_user_inputs: Dict[int, str] = {}
 
 class ApprovalManager:
@@ -18,29 +18,29 @@ class ApprovalManager:
         self.client = app_server_client
 
     async def handle_server_request(self, request_id: str, method: str, params: Dict[str, Any]) -> None:
-        """Route server-to-client requests to Telegram."""
+        """Encaminha solicitações do servidor ao Telegram."""
         state = Config.load_state()
-        authorized_users = state.get("authorized_users", [])
+        authorized_users = [state["owner_user_id"]] if state.get("owner_user_id") else []
         if not authorized_users:
-            logger.warning("No authorized users to send approval request to.")
+            logger.warning("Nenhum usuário autorizado para receber a solicitação.")
             return
 
         target_user = authorized_users[0]
 
-        if method in ("commandExecutionRequestApproval", "execCommandApproval"):
-            cmd = params.get("command") or params.get("cmd") or "Unknown command"
+        if method in ("item/commandExecution/requestApproval", "commandExecutionRequestApproval", "execCommandApproval"):
+            cmd = params.get("command") or params.get("cmd") or "Comando desconhecido"
             cwd = params.get("cwd") or ""
             reason = params.get("reason", "")
             
             text = (
-                "⚠️ **Command Execution Approval Required**\n"
+                "⚠️ **Autorizar comando**\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"Command: `{cmd}`\n"
-                f"Directory: `{cwd}`\n"
+                f"Comando: `{cmd}`\n"
+                f"Pasta: `{cwd}`\n"
             )
             if reason:
-                text += f"Reason: _{reason}_\n"
-            text += "\nDo you approve executing this command?"
+                text += f"Motivo: _{reason}_\n"
+            text += "\nAutoriza este comando?"
 
             kb = approval_keyboard(request_id)
             try:
@@ -51,17 +51,17 @@ class ApprovalManager:
                     parse_mode="Markdown"
                 )
             except Exception as e:
-                logger.error(f"Failed to send approval message: {e}")
+                logger.error(f"Falha ao enviar a solicitação de aprovação: {e}")
 
-        elif method in ("fileChangeRequestApproval", "applyPatchApproval"):
+        elif method in ("item/fileChange/requestApproval", "fileChangeRequestApproval", "applyPatchApproval"):
             patch = params.get("patch", "")[:500]
             cwd = params.get("cwd", "")
             text = (
-                "⚠️ **File Change Approval Required**\n"
+                "⚠️ **Autorizar alterações**\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"Directory: `{cwd}`\n"
+                f"Pasta: `{cwd}`\n"
                 f"```diff\n{patch}\n```\n"
-                "Do you approve applying these changes?"
+                "Autoriza estas alterações?"
             )
             kb = approval_keyboard(request_id)
             try:
@@ -72,17 +72,17 @@ class ApprovalManager:
                     parse_mode="Markdown"
                 )
             except Exception as e:
-                logger.error(f"Failed to send patch approval: {e}")
+                logger.error(f"Falha ao enviar a aprovação de alterações: {e}")
 
-        elif method == "toolRequestUserInput":
+        elif method in ("item/tool/requestUserInput", "toolRequestUserInput"):
             questions = params.get("questions", [])
-            q_text = "\n".join([q.get("question", "") for q in questions]) if questions else "Codex is asking for input."
+            q_text = "\n".join([q.get("question", "") for q in questions]) if questions else "O Codex precisa de uma resposta."
             options = []
             if questions and "options" in questions[0]:
                 options = questions[0]["options"]
 
             text = (
-                "❓ **Codex Input Request**\n"
+                "❓ **Pergunta do Codex**\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"{q_text}\n"
             )
@@ -91,31 +91,31 @@ class ApprovalManager:
                 await self.bot.send_message(chat_id=target_user, text=text, reply_markup=kb)
             else:
                 pending_user_inputs[target_user] = request_id
-                text += "\n_Please reply directly with your answer:_"
+                text += "\n_Envie sua resposta:_"
                 await self.bot.send_message(chat_id=target_user, text=text, parse_mode="Markdown")
 
 async def approval_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE, app_server_client) -> None:
-    """Handle user clicking [Approve] or [Reject] button."""
+    """Processa o botão Aprovar ou Recusar."""
     query = update.callback_query
     await query.answer()
     data = query.data
 
     parts = data.split(":")
-    action = parts[1]      # accept or reject
-    request_id = parts[2]  # RPC request id
+    action = parts[1]      # aceitar ou recusar
+    request_id = parts[2]  # ID da solicitação RPC
 
     decision = "accept" if action == "accept" else "reject"
     try:
         app_server_client.respond_approval(request_id, decision=decision)
-        status_text = "✅ **Approved by user.**" if decision == "accept" else "❌ **Rejected by user.**"
+        status_text = "✅ **Aprovado.**" if decision == "accept" else "❌ **Recusado.**"
         orig_text = query.message.text or ""
         await query.edit_message_text(f"{orig_text}\n\n{status_text}", parse_mode="Markdown")
     except Exception as e:
-        logger.error(f"Failed to respond to approval: {e}")
-        await query.edit_message_text(f"❌ Error submitting decision: {e}")
+        logger.error(f"Falha ao responder à aprovação: {e}")
+        await query.edit_message_text(f"❌ Erro ao enviar decisão: {e}")
 
 async def user_input_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE, app_server_client) -> None:
-    """Handle user clicking an option for toolRequestUserInput."""
+    """Processa a opção de toolRequestUserInput."""
     query = update.callback_query
     await query.answer()
     data = query.data
@@ -125,19 +125,21 @@ async def user_input_callback_query(update: Update, context: ContextTypes.DEFAUL
     opt_idx = int(parts[2])
 
     try:
-        # Retrieve original option text from clicked button if possible
-        chosen = f"Option {opt_idx + 1}"
-        for row in query.message.reply_markup.inline_keyboard:
-            for btn in row:
-                if btn.callback_data == data:
-                    chosen = btn.text
-                    break
+        # Usa o texto completo da opção original.
+        request = app_server_client.pending_server_requests.get(request_id, {})
+        questions = request.get("params", {}).get("questions", [])
+        options = questions[0].get("options") or [] if questions else []
+        if opt_idx >= len(options):
+            raise ValueError("Opção indisponível")
+        option = options[opt_idx]
+        chosen = option.get("label", "") if isinstance(option, dict) else str(option)
+        # A opção permanece vinculada à solicitação pendente.
 
         app_server_client.respond_user_input(request_id, [chosen])
         await query.edit_message_text(
-            f"{query.message.text}\n\n✅ Selected: **{chosen}**",
+            f"{query.message.text}\n\n✅ Selecionado: **{chosen}**",
             parse_mode="Markdown"
         )
     except Exception as e:
-        logger.error(f"Failed to submit user input option: {e}")
-        await query.edit_message_text(f"❌ Error submitting option: {e}")
+        logger.error(f"Falha ao enviar a opção de resposta: {e}")
+        await query.edit_message_text(f"❌ Erro ao enviar opção: {e}")

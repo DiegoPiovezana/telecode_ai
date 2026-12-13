@@ -1,1 +1,1 @@
-"""Bot command and callback handlers."""
+"""Handlers de comandos e callbacks do bot."""
