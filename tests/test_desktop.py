@@ -13,10 +13,10 @@ from telegram.ext import ApplicationHandlerStop
 from bot.access import authorize
 from bot.desktop import build_desktop_application, chunks, dispatch, receive_reply
 from config import Config
-from core.access_key import AccessGate
+from core.access_key import AccessGate, mask_email
 from core.desktop import Desktop, conversation_text
 from core.desktop_outbox import Outbox
-from core.desktop_profiles import login
+from core.desktop_profiles import login, pair_desktop, register_local, workspace_type
 from core.desktop_rpc import DesktopError, LocalRPC, proxy_options
 
 
@@ -28,6 +28,56 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
         token = patch.object(Config, "TELEGRAM_BOT_TOKEN", "12345:test-token")
         token.start()
         self.addCleanup(token.stop)
+
+    def test_email_masks_hide_short_names_and_reject_malformed_labels(self):
+        for email, expected in (
+            ("Exemplo@Example.test", "exe***lo@example.test"),
+            ("abc123@example.test", "a***@example.test"),
+            ("xa@example.test", "x***@example.test"),
+            ("a@example.test", "***@example.test"),
+            ("æ123456@example.test", "æ12***56@example.test"),
+            ("x@example.test\nConta", None), ("abc", None), ("", None),
+            ("original@@example.test", None), ("a***@example.test", None),
+            ("@example.test", None), (None, None),
+        ):
+            with self.subTest(email=email):
+                self.assertEqual(mask_email(email), expected)
+
+    def test_legacy_labels_are_display_only_and_revoked_with_pairing(self):
+        self.gate.pair(42, desktop_identity="owner")
+        self.gate.register_account(42, "primary", "owner")
+        self.assertEqual(self.gate.desktop_labels(42), {})
+        old, tag = self.gate.desktop_accounts(42, "primary")
+        self.gate.register_account(42, "primary", "owner", original_only=True, label="abc***xy@example.test")
+        self.assertEqual(self.gate.desktop_accounts(42, "primary"), (old, tag))
+        self.assertEqual(self.gate.desktop_labels(42), {tag: "abc***xy@example.test"})
+        with self.assertRaises(ValueError):
+            self.gate.desktop_labels(43)
+        data = self.gate._read()
+        data["desktop_labels"] = {tag: "raw@example.test", "orphan": "a***@example.test"}
+        self.gate._save(data)
+        self.assertEqual(self.gate.desktop_labels(42), {})
+        self.gate.register_account(42, "primary", "owner", label="a***@example.test")
+        self.gate.pair(42, desktop_identity="owner")
+        self.assertEqual(self.gate.desktop_labels(42), {})
+        self.gate.register_account(42, "primary", "owner", label="a***@example.test")
+        self.gate.unpair()
+        self.assertNotIn("desktop_labels", self.gate._read())
+
+    def test_workspace_labels_skip_unknown_data_and_keep_original_authorization(self):
+        self.gate.pair(42, desktop_identity="owner")
+        self.gate.register_account(42, "primary", "owner")
+        original = self.gate.desktop_accounts(42, "primary")
+        self.assertEqual(self.gate.desktop_workspace_types(42), {})
+        self.gate.register_account(42, "primary", "owner", workspace_type="personal")
+        self.assertEqual(self.gate.desktop_workspace_types(42), {original[1]: "personal"})
+        self.assertEqual(self.gate.desktop_accounts(42, "primary"), original)
+        data = self.gate._read()
+        data["desktop_workspace_types"] = {original[1]: "texto injetado", "orphan": "business"}
+        self.gate._save(data)
+        self.assertEqual(self.gate.desktop_workspace_types(42), {})
+        self.gate.pair(42, desktop_identity="owner")
+        self.assertNotIn("desktop_workspace_types", self.gate._read())
 
     def test_pinned_numeric_id_bot_and_desktop(self):
         self.gate.pair(42, desktop_identity="accountA")
@@ -107,6 +157,8 @@ class ExampleRPC:
     def __init__(self):
         self.calls = []
         self.active = "a"
+        self.workspace_id = None
+        self.workspaces = []
         self.queued = []
         self.visible = True
         self.answers = []
@@ -121,13 +173,14 @@ class ExampleRPC:
 
     async def call(self, method, params):
         self.calls.append((method, params))
+        workspace = self.workspace_id or self.account["workspaceName"]
         if method == "account/read":
             return {"account": self.account, "userId": self.active,
-                    "workspaceRouting": {"chatgptAccountId": self.account["workspaceName"]}}
+                    "workspaceRouting": {"chatgptAccountId": workspace}}
         if method == "accountSession/list":
             return {"activeSessionId": self.active, "sessions": [
                 {"sessionId": self.active, "isActive": True, "userId": self.active,
-                 "selectedWorkspaceAccountId": self.account["workspaceName"]}]}
+                 "selectedWorkspaceAccountId": workspace, "workspaces": self.workspaces}]}
         if method == "thread/queue/list":
             return {"data": self.queued}
         if method == "thread/queue/add":
@@ -152,6 +205,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.outbox = Outbox(self.path)
         self.gate = MagicMock()
         self.gate.paired_user_id.return_value = 42
+        self.gate.desktop_labels.return_value = {}
+        self.gate.desktop_workspace_types.return_value = {}
         self.gate.desktop_accounts.side_effect = lambda user, key: (("A",), "A" if key == bound else "B")
 
         @asynccontextmanager
@@ -159,6 +214,169 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             yield self.rpc
 
         self.desktop = Desktop(Path.cwd(), True, gate=self.gate, connector=channel, outbox=self.outbox)
+
+    async def test_accounts_command_masks_locally_registered_logins_and_tracks_active(self):
+        gate = self.desktop.gate = AccessGate(self.path.with_name("accounts.json"))
+        self.rpc.account["email"] = "fernanda@example.test"
+
+        @asynccontextmanager
+        async def connect():
+            yield self.rpc
+
+        with (patch.object(Config, "TELEGRAM_BOT_TOKEN", "12345:test-token"),
+              patch("core.desktop_profiles.AccessGate", return_value=gate),
+              patch("core.desktop_profiles.connect", connect),
+              patch("builtins.input", return_value="AUTORIZAR"), patch("builtins.print")):
+            await pair_desktop(42)
+            await self.desktop.history(42, "t1")
+            self.rpc.active = "b"
+            self.rpc.account["email"] = "segunda@example.test"
+            self.assertEqual(await register_local(), 2)
+            self.assertEqual(await register_local(), 2)
+            self.desktop.gate = AccessGate(gate.path)
+            update = MagicMock(callback_query=None)
+            update.effective_user.id = 42
+            update.message.text = "/accounts"
+            update.effective_message.reply_text = AsyncMock()
+            ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
+            await dispatch(update, ctx)
+            reply = update.effective_message.reply_text.await_args
+            text = reply.args[0]
+            self.assertIn("Contas autorizadas · 2", text)
+            self.assertIn("Conta 1 · fer***da@example.test", text)
+            self.assertIn("✅ Conta 2 · seg***da@example.test · Tipo indisponível · Ativa no PC", text)
+            self.assertEqual(text.count("✅"), 1)
+            self.assertIn("Confirme a Conta 2", text)
+            self.assertIs(reply.kwargs["protect_content"], True)
+            keys = reply.kwargs["reply_markup"].inline_keyboard
+            self.assertTrue(any(row[0].text == "Confirmar Conta 2" for row in keys))
+            self.assertTrue(all("@" not in row[0].callback_data for row in keys))
+            for raw in ("fernanda@example.test", "segunda@example.test"):
+                self.assertNotIn(raw, gate.path.read_text())
+                self.assertNotIn(raw, str(reply))
+            self.rpc.active = "a"
+            self.rpc.account["email"] = "fernanda@example.test"
+            await dispatch(update, ctx)
+            text = update.effective_message.reply_text.await_args.args[0]
+            self.assertIn("✅ Conta 1 · fer***da@example.test", text)
+            self.assertIn("Conta 2 · seg***da@example.test", text)
+            self.assertIn("O bot está usando a Conta 1.", text)
+            self.assertNotIn("thread/queue/add", dict(self.rpc.calls))
+
+    def test_workspace_categories_are_explicit_and_never_derived_from_names(self):
+        for plan in ("plus", "pro", "free", "prolite", "promax", "go"):
+            self.assertEqual(workspace_type(plan), "personal")
+        for plan in ("business", "team", "self_serve_business_prolite", "self_serve_business_usage_based"):
+            self.assertEqual(workspace_type(plan), "business")
+        self.assertEqual(workspace_type("enterprise"), "enterprise")
+        self.assertEqual(workspace_type("edu"), "education")
+        self.assertEqual(workspace_type("unknown", "workspace"), "organization")
+        self.assertEqual(workspace_type(None, "personal"), "personal")
+        self.assertIsNone(workspace_type("not-a-plan"))
+        self.assertIsNone(workspace_type("plus", "workspace"))
+        self.assertIsNone(workspace_type("team", "personal"))
+
+    async def test_same_login_and_email_distinguish_personal_business_and_revoke_both(self):
+        gate = self.desktop.gate = AccessGate(self.path.with_name("workspaces.json"))
+        self.rpc.account.update(email="exemplo@example.test", workspaceName="nome privado", planType="plus")
+        self.rpc.workspace_id = "private-id"
+        self.rpc.workspaces = [{"accountId": "company-id", "kind": "workspace"},
+                               {"accountId": "private-id", "kind": "personal"}]
+
+        @asynccontextmanager
+        async def connect():
+            yield self.rpc
+
+        with (patch.object(Config, "TELEGRAM_BOT_TOKEN", "12345:test-token"),
+              patch("core.desktop_profiles.AccessGate", return_value=gate),
+              patch("core.desktop_profiles.connect", connect),
+              patch("builtins.input", return_value="AUTORIZAR"), patch("builtins.print") as output):
+            await pair_desktop(42)
+            first = await self.desktop.accounts(42)
+            self.assertEqual(await self.desktop.select(42, first), 1)
+            old, *_ = await self.desktop.history(42, "t1")
+            self.rpc.workspace_id = "company-id"
+            self.rpc.account["planType"] = "team"
+            self.assertIsNone((await self.desktop.accounts(42)).number)
+            self.assertEqual(await register_local(), 2)
+            self.assertIn("Business", str(output.call_args_list))
+            self.desktop.gate = AccessGate(gate.path)
+            second = await self.desktop.accounts(42)
+            self.assertNotEqual(first.stamp, second.stamp)
+            self.assertEqual(second.number, 2)
+            update = MagicMock(callback_query=None)
+            update.effective_user.id = 42
+            update.effective_message.reply_text = AsyncMock()
+            update.message.text = "/accounts"
+            ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
+            await dispatch(update, ctx)
+            text = update.effective_message.reply_text.await_args.args[0]
+            self.assertIn("Conta 1 · exe***lo@example.test · Pessoal", text)
+            self.assertIn("✅ Conta 2 · exe***lo@example.test · Business · Ativa no PC", text)
+            self.assertEqual(text.count("✅"), 1)
+            for raw in ("nome privado", "company-id", "private-id", "exemplo@example.test"):
+                self.assertNotIn(raw, text)
+                self.assertNotIn(raw, gate.path.read_text())
+            self.assertEqual(await self.desktop.select(42, second), 2)
+            with self.assertRaises(DesktopError):
+                await self.desktop.send(42, old, "rascunho pessoal")
+            from bot.desktop import show_history
+            await show_history(update, ctx, "t1")
+            update.message.text = "teste"
+            await dispatch(update, ctx)
+            self.assertIn("Enviar à Conta 2 · Business", update.effective_message.reply_text.await_args.args[0])
+            self.rpc.workspace_id = "private-id"
+            self.rpc.account["planType"] = "plus"
+            update.message.text = "/accounts"
+            await dispatch(update, ctx)
+            text = update.effective_message.reply_text.await_args.args[0]
+            self.assertIn("✅ Conta 1 · exe***lo@example.test · Pessoal · Ativa no PC", text)
+            self.assertIn("Conta 2 · exe***lo@example.test · Business", text)
+            self.assertNotIn("thread/queue/add", dict(self.rpc.calls))
+            self.assertTrue(all(not p["refreshWorkspaceMetadata"] for m, p in self.rpc.calls
+                                if m == "accountSession/list"))
+            gate.unpair()
+            self.assertNotIn("desktop_workspace_types", gate._read())
+
+    async def test_unauthorized_login_never_appears_in_account_list(self):
+        self.rpc.active = "b"
+        self.rpc.account["email"] = "unknown@example.test"
+        self.gate.desktop_accounts.side_effect = lambda *_: (("A", "C"), "B")
+        self.gate.desktop_labels.return_value = {"A": "abc***xy@example.test"}
+        update = MagicMock(callback_query=None)
+        update.message.text = "/accounts"
+        update.effective_user.id = 42
+        update.effective_message.reply_text = AsyncMock()
+        await dispatch(update, SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop}))
+        reply = update.effective_message.reply_text.await_args
+        text = reply.args[0]
+        self.assertIn("Conta 1 · abc***xy@example.test", text)
+        self.assertIn("Conta 2 · E-mail indisponível", text)
+        self.assertIn("não está autorizada", text)
+        self.assertNotIn("✅", text)
+        self.assertNotIn("unk", text)
+        self.assertNotIn("Confirmar Conta", str(reply))
+
+    async def test_accounts_pagination_shows_active_by_default_and_handles_equal_masks(self):
+        tags = tuple(str(i) for i in range(11))
+        self.gate.desktop_accounts.side_effect = lambda *_: (tags, tags[10])
+        self.gate.desktop_labels.return_value = dict.fromkeys(tags, "a***@example.test")
+        self.rpc.account["email"] = "aa@example.test"
+        update = MagicMock(callback_query=None)
+        update.message.text = "/accounts"
+        update.effective_user.id = 42
+        update.effective_message.reply_text = AsyncMock()
+        ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
+        await dispatch(update, ctx)
+        reply = update.effective_message.reply_text.await_args
+        self.assertIn("✅ Conta 11 · a***@example.test", reply.args[0])
+        keys = reply.kwargs["reply_markup"].inline_keyboard
+        back = next(row[0] for row in keys if row[0].text == "Contas anteriores")
+        update.callback_query = MagicMock(data=back.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        await dispatch(update, ctx)
+        text = update.callback_query.edit_message_text.await_args.args[0]
+        self.assertEqual(text.count("a***@example.test"), 10)
+        self.assertIn("A Conta 11 está ativa no PC.", text)
 
     async def test_reopens_original_history_with_full_items_and_cursors(self):
         names, cursor = await self.desktop.chats(42, "page")

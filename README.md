@@ -44,6 +44,12 @@ O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens lon
 
 ## Trocar de conta
 
+No modo Desktop, `/accounts` lista cada espaço autorizado com o e-mail parcialmente oculto e o tipo, como **Pessoal** ou **Business**. O ✅ indica o espaço ativo no Codex do PC. O painel informa separadamente se o bot já usa essa conta ou aguarda confirmação. Toque em **Verificar conta** para atualizar a lista.
+
+Se o mesmo e-mail tiver um espaço Pessoal e outro Business, autorize cada um no PC. Cada combinação de usuário e espaço recebe um número próprio. O bot usa os [tipos de plano do Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/account.rs#L10-L52) e, quando disponível, o tipo do espaço selecionado. A lista, o histórico e a confirmação de envio mostram o tipo sem divulgar o nome da organização.
+
+Para a lista, o bot salva a máscara e o tipo de cada espaço autorizado. O espaço ativo usa os dados atuais do Codex. Os demais mostram o último tipo confirmado no cadastro local. Se faltarem dados, o menu indica **Tipo indisponível** ou **E-mail indisponível**. Para atualizar um cadastro antigo, selecione o espaço no PC e execute [registrar_conta.cmd](registrar_conta.cmd) novamente sem refazer o pareamento.
+
 1. Confira `/status` e conclua os envios pendentes antes de mudar de conta. Para manter a referência à conversa, deixe-a selecionada no Telegram.
 2. Selecione a outra conta no Codex do PC. Na primeira vez para cada combinação de login e workspace, abra [registrar_conta.cmd](registrar_conta.cmd) e digite `AUTORIZAR` somente se os dados apresentados corresponderem à sua escolha. Se o servidor local continuar na conta anterior, cancele. Nunca informe senha ou token ao bot.
 3. No Telegram, abra `/accounts`, toque em **Verificar conta** e confirme o número da conta que o PC mostrou. A troca descarta rascunhos. Toque em **Verificar conversa original** para reabrir a mesma conversa, se disponível. Para voltar à primeira conta repita a seleção no PC e a confirmação no Telegram.

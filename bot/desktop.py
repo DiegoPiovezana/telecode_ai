@@ -9,10 +9,12 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
 from bot.access import authorize
+from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 
 logger = logging.getLogger(__name__)
 PAGE_TTL = 600
+ACCOUNTS_PER_PAGE = 10
 
 
 def chunks(text, limit=3300):
@@ -93,30 +95,51 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     buttons.extend([("Atualizar e ir ao mais recente", ("read", tid, None, 0)),
                     ("Conversas", ("list", None)), ("Contas", ("accounts",))])
     await panel(update, context,
-                f"Conta {revision.number} · {name[:70]}\n{mode}\nParte {index + 1}/{len(pages)}\n\n{pages[index]}", buttons)
+                f"Conta {revision.number} · {workspace_label(revision.workspace_type)} · {name[:70]}\n{mode}\nParte {index + 1}/{len(pages)}\n\n{pages[index]}", buttons)
 
 
-async def show_accounts(update, context):
+async def show_accounts(update, context, page=None):
     service = context.bot_data["desktop"]
     context.user_data.pop("target", None)
     account = await service.accounts(update.effective_user.id)
+    number = account.number
+    count = len(account.tags)
+    last = (count - 1) // ACCOUNTS_PER_PAGE
+    if page is None:
+        page = ((number or 1) - 1) // ACCOUNTS_PER_PAGE
+    page = min(page, last)
+    start = page * ACCOUNTS_PER_PAGE
+    visible = account.entries[start:start + ACCOUNTS_PER_PAGE]
+    lines = [f"Contas autorizadas · {count}", ""]
     buttons = []
-    if account.number:
-        text = f"O Codex no PC está na Conta {account.number}."
+    for index, (label, category) in enumerate(visible, start=start + 1):
+        row = f"Conta {index} · {label or 'E-mail indisponível'} · {workspace_label(category)}"
+        lines.append(f"✅ {row} · Ativa no PC" if index == number else row)
+    if last:
+        lines.append(f"\nPágina {page + 1} de {last + 1}")
+        if page:
+            buttons.append(("Contas anteriores", ("accounts", page - 1)))
+        if page < last:
+            buttons.append(("Mais contas", ("accounts", page + 1)))
+    lines.append("")
+    if number:
+        if number <= start or number > start + len(visible):
+            lines.append(f"A Conta {number} está ativa no PC.")
         if service.selected == account.stamp:
-            text += "\nO bot já está usando esta conta."
+            lines.append(f"O bot está usando a Conta {number}.")
             previous = context.user_data.get("link")
             if previous:
                 buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
         else:
-            buttons.append((f"Confirmar Conta {account.number}", ("select", account)))
+            lines.append(f"Confirme a Conta {number} para usá-la no Telegram.")
+            buttons.append((f"Confirmar Conta {number}", ("select", account)))
     else:
-        text = "A conta ativa ainda não está autorizada. Use registrar_conta.cmd no PC."
-    text += (f"\nContas autorizadas neste PC · {len(account.tags)}\n\n"
-             "Para mudar, conclua os envios pendentes e selecione a conta no aplicativo do PC. "
-             "Depois toque em Verificar conta. A seleção exige nova confirmação e descarta rascunhos.")
+        lines.append("A conta ativa no PC ainda não está autorizada. Use registrar_conta.cmd no PC.")
+    if any(label is None or category is None for label, category in visible):
+        lines.append("Para atualizar um cadastro antigo, selecione o espaço no PC e execute registrar_conta.cmd.")
+    lines.append("\nPara trocar, conclua os envios pendentes, selecione a conta no PC e toque em Verificar conta.")
     buttons.extend([("Verificar conta", ("accounts",)), ("Conversas", ("list", None))])
-    await panel(update, context, text, buttons)
+    await panel(update, context, "\n".join(lines), buttons)
 
 
 STATUS = {
@@ -191,7 +214,7 @@ async def dispatch(update, context):
         if action == "read":
             return await show_history(update, context, *args)
         if action == "accounts":
-            return await show_accounts(update, context)
+            return await show_accounts(update, context, *args)
         if action == "select":
             number = await context.bot_data["desktop"].select(user_id, args[0])
             previous = context.user_data.get("link")
@@ -199,8 +222,9 @@ async def dispatch(update, context):
             buttons = [("Conversas", ("list", None))]
             if previous:
                 buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
-            return await panel(update, context, f"Conta {number} selecionada. O histórico só será aberto se o Codex permitir.",
-                               buttons)
+            kind = workspace_label(args[0].workspace_type)
+            return await panel(update, context, f"Conta {number} selecionada · {kind}\n"
+                               "O histórico só será aberto se o Codex permitir.", buttons)
         if action == "review":
             return await panel(update, context,
                 "Confira no PC se o envio saiu da fila e se a execução acabou. "
@@ -251,7 +275,7 @@ async def dispatch(update, context):
         return await panel(update, context, "Nada enviado. Atualize com /refresh. Se estiver em leitura, use o acesso remoto oficial do Codex.")
     revision, name, _ = target
     await panel(update, context,
-                f"Enviar à Conta {revision.number} · {name[:70]}?\n"
+                f"Enviar à Conta {revision.number} · {workspace_label(revision.workspace_type)} · {name[:70]}?\n"
                 "O Codex usará o histórico original quando a conversa estiver livre ou for reaberta no PC. "
                 "Confira o texto acima e mantenha esta conta ativa até a conclusão.",
                 [("Enviar e receber esta resposta", ("send_reply", revision, text)),

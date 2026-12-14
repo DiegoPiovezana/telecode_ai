@@ -29,6 +29,7 @@ class Revision:
     stamp: tuple
     status: tuple
     number: int
+    workspace_type: str | None
 
 
 def revision(thread, turn, account):
@@ -44,7 +45,8 @@ def revision(thread, turn, account):
              and turn.get("status") in ("completed", "inProgress", "interrupted"))
     return Revision(thread["id"], turn.get("id", ""), thread.get("updatedAt", 0),
                     "thread/queue/add" if ready else None, thread.get("sessionId", ""),
-                    thread.get("modelProvider", ""), account.stamp, (kind, turn.get("status")), account.number)
+                    thread.get("modelProvider", ""), account.stamp, (kind, turn.get("status")),
+                    account.number, account.workspace_type)
 
 
 def check_visible(text):
@@ -88,7 +90,7 @@ class Desktop:
         if not user_id or self.gate.paired_user_id() != user_id:
             raise DesktopError("Acesso revogado.")
         async with self.connector(allow_input=False) as rpc:
-            return await profile(self.gate, user_id, rpc)
+            return await profile(self.gate, user_id, rpc, include_labels=True)
 
     async def select(self, user_id, expected):
         """Confirmar o login já selecionado pelo proprietário no PC. Não regravar a autenticação global."""

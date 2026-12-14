@@ -2,6 +2,7 @@
 import hmac
 import hashlib
 import json
+import re
 import secrets
 import time
 import os
@@ -12,6 +13,38 @@ from config import Config, DATA_DIR
 KEY_FILE = DATA_DIR / "access_key.json"
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 15 * 60
+
+
+# Os rótulos são apenas para exibição. A autorização continua usando as provas HMAC.
+WORKSPACE_TYPES = {
+    "personal": "Pessoal",
+    "business": "Business",
+    "enterprise": "Enterprise",
+    "education": "Edu",
+    "organization": "Organizacional",
+}
+_MASKED_EMAIL = re.compile(
+    r"(?:[\w.+-]{3}\*{3}[\w.+-]{2}|[\w.+-]?\*{3})@[a-z0-9-]+(?:\.[a-z0-9-]+)+"
+)
+
+
+def _valid_label(value):
+    return isinstance(value, str) and len(value) <= 262 and bool(_MASKED_EMAIL.fullmatch(value))
+
+
+def mask_email(email):
+    """Oculte também o único caractere de nomes curtos. Nunca use o endereço bruto como alternativa."""
+    if not isinstance(email, str):
+        return None
+    local, _, domain = email.strip().casefold().partition("@")
+    if not local or "*" in local or not email.isprintable() or len(local) > 64 or len(domain) > 253:
+        return None
+    if len(local) >= 7:
+        masked = local[:3] + "***" + local[-2:]
+    else:
+        masked = local[:1] + "***" if len(local) > 1 else "***"
+    label = f"{masked}@{domain}"
+    return label if _valid_label(label) else None
 
 
 def create_key(path: Path = KEY_FILE) -> str:
@@ -75,6 +108,8 @@ class AccessGate:
         if data.get("paired_user_id") not in (None, user_id):
             raise ValueError("Já existe outro proprietário. Revogue o pareamento no PC antes de trocar.")
         data.pop("desktop_accounts", None)
+        data.pop("desktop_labels", None)
+        data.pop("desktop_workspace_types", None)
         data["paired_user_id"] = user_id
         data["pair_proof"] = self._pair_proof(data["key"], user_id)
         if desktop_identity:
@@ -127,7 +162,24 @@ class AccessGate:
         tag = self._account_proof(data, fingerprint)
         return tuple(proofs), tag
 
-    def register_account(self, user_id, fingerprint, legacy_identity, *, original_only=False):
+    def desktop_labels(self, user_id):
+        data = self._bound_data(user_id)
+        labels = data.get("desktop_labels")
+        if not isinstance(labels, dict):
+            return {}
+        return {tag: labels[tag] for tag in data.get("desktop_accounts", [])
+                if _valid_label(labels.get(tag))}
+
+    def desktop_workspace_types(self, user_id):
+        data = self._bound_data(user_id)
+        kinds = data.get("desktop_workspace_types")
+        if not isinstance(kinds, dict):
+            return {}
+        return {tag: kinds[tag] for tag in data.get("desktop_accounts", [])
+                if isinstance(kinds.get(tag), str) and kinds[tag] in WORKSPACE_TYPES}
+
+    def register_account(self, user_id, fingerprint, legacy_identity, *, original_only=False,
+                         label=None, workspace_type=None):
         """Exclusivo do PC. Autorizações atreladas ao bot, proprietário, usuário ChatGPT e workspace."""
         data = self._bound_data(user_id)
         proofs = data.setdefault("desktop_accounts", [])
@@ -137,15 +189,32 @@ class AccessGate:
             raise ValueError("Selecione a conta original no Codex para validar o primeiro vínculo.")
         if original_only and proofs and proofs[0] != tag:
             raise ValueError("A conta selecionada não corresponde ao vínculo original.")
-        if tag not in proofs:
+        added = tag not in proofs
+        if added:
             proofs.append(tag)
+        labels = data.get("desktop_labels")
+        if not isinstance(labels, dict):
+            labels = {}
+        changed = _valid_label(label) and labels.get(tag) != label
+        if changed:
+            labels[tag] = label
+            data["desktop_labels"] = labels
+        kinds = data.get("desktop_workspace_types")
+        if not isinstance(kinds, dict):
+            kinds = {}
+        if isinstance(workspace_type, str) and workspace_type in WORKSPACE_TYPES and kinds.get(tag) != workspace_type:
+            kinds[tag] = workspace_type
+            data["desktop_workspace_types"] = kinds
+            changed = True
+        if added or changed:
             self._save(data)
         return proofs.index(tag) + 1
 
     def unpair(self):
         data = self._read()
         if data:
-            for key in ("paired_user_id", "pair_proof", "desktop_proof", "desktop_accounts", "authorized_user_id", "authorization_proof"):
+            for key in ("paired_user_id", "pair_proof", "desktop_proof", "desktop_accounts",
+                        "desktop_labels", "desktop_workspace_types", "authorized_user_id", "authorization_proof"):
                 data.pop(key, None)
             self._save(data)
 
