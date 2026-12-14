@@ -16,7 +16,7 @@ from config import Config
 from core.access_key import AccessGate
 from core.desktop_profiles import login, profile
 from core.desktop_rpc import DesktopError, LocalRPC
-from core.desktop_usage import collect_usage, format_limits, local_usage
+from core.desktop_usage import availability, collect_usage, format_limits, local_usage, order_key
 from core.usage_profiles import catalog_path, enroll, identify, list_accounts, scope_for, write_catalog
 from core.usage_rpc import EnrollmentRPC, UsageRPC, open_login, process_options, profile_path
 
@@ -27,7 +27,7 @@ def snapshot(space):
         "accountId": space,
         "rateLimitsByLimitId": {"codex": {
             "planType": "plus" if space == "A" else "team",
-            "primary": {"windowDurationMins": 10080, "usedPercent": 100, "resetsAt": now + 100000},
+            "primary": {"windowDurationMins": 10080, "usedPercent": 75, "resetsAt": now + 100000},
             "secondary": {"windowDurationMins": 300, "usedPercent": 20 if space == "A" else 55,
                           "resetsAt": now + 3600},
         }},
@@ -53,7 +53,7 @@ class Account:
             return {"activeSessionId": "sid", "sessions": [
                 {"sessionId": "sid", "isActive": True, "userId": self.user,
                  "selectedWorkspaceAccountId": self.space}]}
-        if method == "account/rateLimits/read" and params == {"excludeResetCreditDetails": True}:
+        if method == "account/rateLimits/read" and params in ({"excludeResetCreditDetails": True}, {"excludeResetCreditDetails": False}):
             await self.wait()
             return self.data
         raise AssertionError(method)
@@ -106,7 +106,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Sessão de limites", body)
             self.assertNotIn("@", body)
             self.assertIn(f"5h · {value}%", body)
-            self.assertIn("Semanal · 0%", body)
+            self.assertIn("Semanal · 25%", body)
             self.assertIn(f"Resets bancados · {resets}", body)
             self.assertNotIn("private", body)
         self.assertEqual(len(self.gate.desktop_tags(42)), 1)
@@ -137,6 +137,55 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("99%", c)
         self.assertEqual(len(self.gate.desktop_tags(42)), 1)
 
+    def test_availability_precedence_bars_and_countdown_boundary(self):
+        data = snapshot("A")
+        limits = data["rateLimitsByLimitId"]["codex"]
+        weekly, short = limits["primary"], limits["secondary"]
+        now = 1000000
+        weekly.update(resetsAt=now + 48 * 3600, usedPercent=100)
+        short.update(resetsAt=now + 9300)
+        for used in (12, 100):
+            short["usedPercent"] = used
+            text = format_limits(data, now)
+            self.assertIn("🔴 Limite semanal esgotado · renova em 2d", text)
+            self.assertNotIn("5h", text)
+            self.assertNotIn("%", text)
+        weekly["usedPercent"] = 20
+        text = format_limits(data, now)
+        self.assertIn("🟠 Limite 5h esgotado · renova em 2h 35min", text)
+        self.assertNotIn("Semanal", text)
+        short["usedPercent"] = 31
+        text = format_limits(data, now)
+        self.assertIn("🟢 Disponível", text)
+        self.assertIn("▰▰▰▰▰▰▰▰▱▱", text)
+        self.assertIn("Semanal · 80% disponível · renova em 2d", text)
+        self.assertEqual(format_limits(data, now - 1).count("renova em"), 1)
+        short["usedPercent"] = None
+        self.assertIn("⚪", format_limits(data, now))
+
+    def test_priority_uses_48h_week_and_only_available_unexpired_credits(self):
+        data = snapshot("A")
+        now = 1000000
+        weekly = data["rateLimitsByLimitId"]["codex"]["primary"]
+        weekly.update(usedPercent=25, resetsAt=now + 30 * 3600)
+        urgent = availability(data, now)
+        self.assertEqual(urgent.priority[1], -6)
+        weekly["usedPercent"] = 80
+        later = availability(data, now)
+        self.assertLess(urgent.priority, later.priority)
+        data["rateLimitResetCredits"].update(availableCount=2, credits=[
+            {"status": "consumed", "expiresAt": now + 100},
+            {"status": "available", "expiresAt": now - 1},
+            {"status": "available", "expiresAt": now + 14400},
+            {"status": "available", "expiresAt": now + 3600, "id": "private"}])
+        credit = availability(data, now)
+        self.assertNotIn("private", credit.text)
+        self.assertIn("primeiro expira em 1h", credit.text)
+        self.assertLess(credit.priority, urgent.priority)
+        weekly["usedPercent"] = 100
+        self.assertLess(later.priority, availability(data, now).priority)
+        self.assertLess(order_key("Água", later, False), order_key("Casa", urgent, False))
+
     def test_duration_mapping_null_zero_and_other_buckets(self):
         data = snapshot("A")
         data["rateLimitsByLimitId"]["codex"]["secondary"]["resetsAt"] = 4600
@@ -147,7 +196,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         report = format_limits(data, 1000)
         self.assertIn("Resets bancados · indisponível", report)
         self.assertIn("5h · indisponível", report)
-        self.assertIn("Semanal · 0%", report)
+        self.assertIn("Semanal · 25%", report)
         data["rateLimitsByLimitId"] = {}
         data["rateLimits"]["limitId"] = "other"
         self.assertNotIn("%", format_limits(data, 0))
@@ -242,7 +291,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Link copiado", str(output.call_args_list))
             self.assertNotIn("@", str(output.call_args_list))
 
-    async def test_rpc_rejects_logins_resets_threads_and_reset_details(self):
+    async def test_rpc_rejects_logins_resets_threads_and_unspecified_limit_params(self):
         for rpc in (UsageRPC(MagicMock()), LocalRPC(MagicMock())):
             for method in ("account/login/start", "account/logout", "accountSession/switch",
                            "account/rateLimits/read", "account/rateLimitResetCredits/redeem", "thread/queue/add"):
@@ -289,7 +338,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             options = self.message.reply_text.await_args.kwargs
             self.assertTrue(options["protect_content"])
             callbacks = [b.callback_data for row in options["reply_markup"].inline_keyboard for b in row]
-            self.assertEqual(callbacks, ["nav:usage", "nav:accounts", "nav:home"])
+            self.assertEqual(callbacks, ["nav:usage", "nav:usage_alpha", "nav:accounts", "nav:home"])
             selected = await profile(self.gate, 42, self.personal, include_labels=True)
             self.data["desktop"].accounts = AsyncMock(return_value=selected)
             self.data["desktop"].selected = selected.stamp

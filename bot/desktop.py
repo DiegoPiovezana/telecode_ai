@@ -11,7 +11,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from bot.access import authorize
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
-from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, body_pages, edit, styled
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, body_pages, edit, order_button, ordering, styled
 from bot.private_menu import ActivePin, DESKTOP_COMMANDS, refresh_pin
 from core.telegram_settings import copy_allowed, names, preferences, set_copy
 from bot.conversation_accounts import handle_route, send_selected, show_routes, track
@@ -20,10 +20,11 @@ from core.account_desktop import AccountDesktop
 from bot.desktop_usage import show_login_options, usage_command
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
+from core.limit_display import order_key
 from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
-ACCOUNTS_PER_PAGE = 10
+ACCOUNTS_PER_PAGE = 6
 
 
 def chunks(text, limit=3300):
@@ -199,27 +200,36 @@ async def show_accounts(update, context, page=None):
     extra = tuple(row for row in accounts if row.number is None)
     count = len(account.tags)
     last = (count + len(extra) - 1) // ACCOUNTS_PER_PAGE
+    tags = account.tags + tuple(row.tag for row in extra)
+    entries = account.entries + tuple((None, row.kind) for row in extra)
+    priority = ordering(context.bot_data, scope)
+    limits = {}
+    emails = await account_emails(service.gate, owner, scope, accounts, set(tags), limits=limits,
+                                  active=account.active, desktop=service.connector) if accounts else {}
+    indices = sorted(range(len(tags)), key=lambda i: order_key(labels.get(tags[i], f"Conta {i+1}"),
+                                                              limits.get(tags[i]), priority))
     if page is None:
-        page = ((number or 1) - 1) // ACCOUNTS_PER_PAGE
+        page = 0
     page = min(page, last)
     start = page * ACCOUNTS_PER_PAGE
-    tags = account.tags + tuple(row.tag for row in extra)
-    visible = (account.entries + tuple((None, row.kind) for row in extra))[start:start + ACCOUNTS_PER_PAGE]
-    needed = {tags[i] for i, (email, _) in enumerate(visible, start) if not email}
-    emails = await account_emails(service.gate, owner, scope, accounts, needed) if accounts and needed else {}
+    visible = indices[start:start + ACCOUNTS_PER_PAGE]
     verify_scope(service.gate, owner, scope)
     lines = [f"👤 Contas autorizadas · {count} para conversas"]
     if extra:
         lines.append(f"Só limites · {len(extra)}")
     buttons = []
-    for index, (email, category) in enumerate(visible, start=start + 1):
+    for i in visible:
+        email, category = entries[i]
+        index = i + 1
         tag = tags[index - 1]
         title = labels.get(tag, f"Conta {index}")
         row = f"{title} · {workspace_label(category)}"
         if index > count:
             row += " · Só limites"
         lines.extend(["", f"✅ {row} · Ativa no servidor local" if index == number else "🔹 " + row,
-                      "📧 " + (email or emails.get(tag) or "E-mail indisponível")])
+                      "📧 " + (email or emails.get(tag) or "E-mail indisponível"), account_status(limits.get(tag))])
+    label, key = order_button(priority, "accounts")
+    buttons.append((label, NAV[key]))
     if last:
         lines.append(f"\nPágina {page + 1} de {last + 1}")
         if page:
@@ -228,7 +238,7 @@ async def show_accounts(update, context, page=None):
             buttons.append(("Mais contas", ("accounts", page + 1)))
     lines.append("")
     if number:
-        if number <= start or number > start + len(visible):
+        if number - 1 not in visible:
             lines.append(f"A {account_name} está ativa no servidor local.")
         if service.selected == account.stamp:
             lines.append(f"O bot está usando a {account_name}.")
@@ -240,7 +250,7 @@ async def show_accounts(update, context, page=None):
             buttons.append((f"Confirmar {account_name}", ("select", replace(account, entries=()))))
     else:
         lines.append("A conta ativa no servidor local ainda não está autorizada. Use registrar_conta.cmd no PC.")
-    if any(category is None for _, category in visible[:max(0, count - start)]):
+    if any(entries[i][1] is None for i in visible if i < count):
         lines.append("Para atualizar um cadastro antigo, selecione o espaço no PC e execute registrar_conta.cmd.")
     lines.append("\nO servidor de conversas pode usar uma conta diferente da janela do Codex.")
     buttons.extend(account_tools(service, owner))
@@ -317,6 +327,10 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "order":
+            action, priority = args
+            context.bot_data["account_order"] = scope_for(service.gate, user_id), priority
+            args = []
         if action == "home":
             return await show_home(update, context)
         if action in ("privacy", "set_copy"):

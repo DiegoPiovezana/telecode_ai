@@ -69,7 +69,9 @@ class LocalRPC:
             raise DesktopError("Operação não autorizada no Desktop.")
         if method == "thread/goal/get" and (set(params) != {"threadId"} or not canonical_id(params["threadId"])):
             raise DesktopError("Consulta inválida para esta conversa.")
-        if method == "account/rateLimits/read" and params != {"excludeResetCreditDetails": True}:
+        if method == "account/rateLimits/read" and (
+                not isinstance(params, dict) or set(params) != {"excludeResetCreditDetails"}
+                or type(params["excludeResetCreditDetails"]) is not bool):
             raise DesktopError("A consulta de limites aceita apenas a leitura do saldo.")
         if method == "accountSession/list" and params != {"refreshWorkspaceMetadata": False}:
             raise DesktopError("Somente as sessões locais podem ser consultadas.")

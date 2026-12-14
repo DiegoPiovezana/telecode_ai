@@ -177,6 +177,8 @@ class ExampleRPC:
         if method == "account/read":
             return {"account": self.account, "userId": self.active,
                     "workspaceRouting": {"chatgptAccountId": workspace}}
+        if method == "account/rateLimits/read":
+            return {"accountId": workspace}
         if method == "accountSession/list":
             return {"activeSessionId": self.active, "sessions": [
                 {"sessionId": self.active, "isActive": True, "userId": self.active,
@@ -255,7 +257,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             for raw in ("fernanda@example.test", "segunda@example.test"):
                 self.assertNotIn(raw, gate.path.read_text())
                 self.assertNotIn(raw, str(reply.kwargs))
-                self.assertNotIn(raw, str(ctx.user_data["panel"][2][0][1].entries))
+                self.assertNotIn(raw, str(next(a[1] for a in ctx.user_data["panel"][2] if a[0] == "select").entries))
             self.rpc.active = "a"
             self.rpc.account["email"] = "fernanda@example.test"
             await dispatch(update, ctx)
@@ -361,7 +363,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("unk", text)
         self.assertNotIn("Confirmar Conta", str(reply))
 
-    async def test_accounts_pagination_shows_active_by_default_and_handles_equal_masks(self):
+    async def test_accounts_pagination_keeps_active_and_handles_equal_masks(self):
         tags = tuple(str(i) for i in range(11))
         self.gate.desktop_accounts.side_effect = lambda *_: (tags, tags[10])
         self.gate.desktop_labels.return_value = dict.fromkeys(tags, "a***@example.test")
@@ -373,13 +375,19 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
         await dispatch(update, ctx)
         reply = update.effective_message.reply_text.await_args
+        self.assertIn("A Conta 11 está ativa no servidor local.", reply.args[0])
+        self.assertIn("Conta 2 ·", reply.args[0])
+        more = next(r[0] for r in reply.kwargs["reply_markup"].inline_keyboard if r[0].text == "Mais contas")
+        update.callback_query = MagicMock(data=more.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        await dispatch(update, ctx)
+        reply = update.callback_query.edit_message_text.await_args
         self.assertIn("✅ Conta 11 · Tipo indisponível · Ativa no servidor local\n📧 aa@example.test", reply.args[0])
         keys = reply.kwargs["reply_markup"].inline_keyboard
         back = next(row[0] for row in keys if row[0].text == "Contas anteriores")
         update.callback_query = MagicMock(data=back.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
         await dispatch(update, ctx)
         text = update.callback_query.edit_message_text.await_args.args[0]
-        self.assertEqual(text.count("E-mail indisponível"), 10)
+        self.assertEqual(text.count("E-mail indisponível"), 6)
         self.assertNotIn("@", text)
         self.assertIn("A Conta 11 está ativa no servidor local.", text)
 

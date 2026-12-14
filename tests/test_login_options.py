@@ -24,7 +24,8 @@ class LoginOptions(unittest.IsolatedAsyncioTestCase):
               patch("core.usage_rpc.subprocess.Popen") as start):
             self.assertEqual(list(login_destinations()), ["copy"])
             with patch("pathlib.Path.is_file", return_value=True):
-                self.assertEqual(list(login_destinations()), ["edge", "chrome", "firefox", "brave", "copy"])
+                self.assertEqual(list(login_destinations()), ["normal_edge", "normal_chrome", "normal_firefox", "normal_brave",
+                                                                  "edge", "chrome", "firefox", "brave", "copy"])
                 for dest, exe, flag in (("edge", "msedge.exe", "--inprivate"),
                                         ("chrome", "chrome.exe", "--incognito"),
                                         ("firefox", "firefox.exe", "-private-window"),
@@ -37,11 +38,14 @@ class LoginOptions(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(args[0][-1], URL)
                         self.assertFalse(kwargs.get("shell"))
                         self.assertNotIn("TELEGRAM_BOT_TOKEN", kwargs["env"])
+                        open_login(URL, "normal_" + dest)
+                        self.assertNotIn(flag, start.call_args.args[0])
+                        self.assertEqual(Path(start.call_args.args[0][0]).name, exe)
                 with self.assertRaises(DesktopError):
                     open_login(URL, "C:/personal/bin.exe")
             with self.assertRaises(DesktopError):
                 open_login(URL, "edge")
-            self.assertEqual(start.call_count, 4)
+            self.assertEqual(start.call_count, 8)
 
     def test_only_official_links_reach_pc_and_cannot_be_echoed_in_history(self):
         with (patch("core.usage_rpc.copy_login", return_value=37) as copy,

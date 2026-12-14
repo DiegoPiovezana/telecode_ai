@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 
-from bot.desktop_ui import ACCOUNTS, HOME, quick_keys, styled
+from bot.desktop_ui import ACCOUNTS, HOME, order_button, ordering, quick_keys, styled
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
@@ -22,8 +22,9 @@ async def respond(message, text, keyboard=None, *, protect=True):
     await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
 
 
-def pages(blocks):
+def pages(blocks, priority=True):
     body = time.strftime("📊 Limites do Codex\n🕒 %d/%m às %H:%M · horário do PC")
+    body += "\n" + ("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
     for block in blocks:
         lines = block.splitlines()
         if len(lines) > 1:
@@ -42,7 +43,7 @@ async def show_login_options(update, context, panel, scope):
     buttons = [("📋 " + name if key == "copy" else "🌐 " + name, ("enroll", scope, key))
                for key, name in login_destinations().items()]
     await panel(update, context, "➕ Adicionar conta\n\nOnde quer fazer o login?\n\n"
-                "Escolha uma janela privada ou copie o link no PC para usar outro navegador. "
+                "As primeiras opções usam o navegador normal e podem aproveitar um login existente. Confira a conta no PC. "
                 "Confirme no Windows. O link fica no computador.\n\n"
                 "O cadastro libera apenas a consulta de limites.", buttons + [ACCOUNTS, HOME])
 
@@ -55,7 +56,7 @@ async def show_usage(message, data, owner, scope, *, destination=None):
         verify_scope(gate, owner, scope)
         if destination:
             prompt = ("Aguarde o aviso de cópia antes de colar o link no PC. A cópia substituirá a anterior."
-                      if destination == "copy" else "Escolha o espaço na janela privada aberta no PC.")
+                      if destination == "copy" else "Confira a conta e escolha o espaço na janela aberta no PC.")
             await respond(message, "🔐 Confirme no PC em até 90 segundos\n\n"
                           f"{prompt}\n\nConfira o cadastro no computador. Não envie códigos, senhas ou links aqui.")
             verify_scope(gate, owner, scope)
@@ -63,7 +64,7 @@ async def show_usage(message, data, owner, scope, *, destination=None):
             async def copied():
                 verify_scope(gate, owner, scope)
                 await respond(message, "📋 Link copiado no PC\n\n"
-                              f"Cole na barra de endereço de uma janela privada deste PC em até {COPY_SECONDS} segundos. "
+                              f"Cole na barra de endereço de uma janela deste PC em até {COPY_SECONDS} segundos. "
                               "Não compartilhe o link.")
 
             tag, kind = await enroll(gate, owner, scope, from_telegram=True, destination=destination, on_copied=copied)
@@ -73,14 +74,15 @@ async def show_usage(message, data, owner, scope, *, destination=None):
                           "Em Contas, escolha um apelido e autorize o projeto para enviar mensagens.", back)
             return
         project = project_key(service.project) if hasattr(type(service), "routes") else None
+        priority = ordering(data, scope)
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
-                                     nicknames=names(gate, owner))
-        parts = list(pages(blocks))
+                                     nicknames=names(gate, owner), priority=priority)
+        parts = list(pages(blocks, priority))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
             await respond(message, part, protect=not copy_allowed(gate, owner))
         verify_scope(gate, owner, scope)
-        keyboard = quick_keys([[("🔄 Atualizar limites", "usage")],
+        keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, parts[-1], keyboard, protect=not copy_allowed(gate, owner))
     except Exception as exc:

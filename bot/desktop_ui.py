@@ -19,10 +19,27 @@ PRIVACY = ("🔐 Permissões", ("privacy",))
 # Somente destinos sem parâmetros ou efeitos de escrita. O bot consulta os
 # dados atuais ao abrir a tela, inclusive depois de um reinício.
 NAV = {
+    "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
+    "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),
     "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
     "usage": ("usage",), "help": ("help",), "current": ("current",),
     "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",),
 }
+
+
+def ordering(data, scope):
+    saved = data.get("account_order")
+    return saved[1] if saved and saved[0] == scope else True
+
+
+def order_button(priority, menu):
+    return ("🔤 Ordenar por apelido", menu + "_alpha") if priority else ("⚡ Prioridade de uso", menu + "_rank")
+
+
+def account_status(status):
+    if not status:
+        return "⚪ Disponibilidade não confirmada"
+    return status.compact
 
 
 def quick_keys(rows, prefix="nav"):
@@ -114,7 +131,7 @@ def styled(text, *, body=None):
         line = raw.rstrip("\r\n")
         if line:
             kind = None
-            if i == 0 or line.startswith(("🟢", "🔒", "⚪", "✅", "👤", "📌", "🟣", "👥", "🔹", "💬", "📋")):
+            if i == 0 or line.startswith(("🟢", "🔴", "🟠", "🔒", "⚪", "✅", "👤", "📌", "🟣", "👥", "🔹", "💬", "📋")):
                 kind = MessageEntity.BOLD
             elif line.startswith(("📁", "🕒", "📖", "🗂", "Parte ", "Projeto ·", "Conversa ·")):
                 kind = MessageEntity.ITALIC

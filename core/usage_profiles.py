@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from uuid import uuid4
@@ -14,7 +15,8 @@ from core.access_key import WORKSPACE_TYPES, _valid_label
 from core.desktop_profiles import login, workspace_label, workspace_type
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS
-from core.usage_rpc import LIMIT_PARAMS, login_destinations, profile_connection, retire_profile, usage_root
+from core.limit_display import availability, codex_bucket
+from core.usage_rpc import login_destinations, profile_connection, retire_profile, usage_root
 
 
 @dataclass(frozen=True)
@@ -107,8 +109,9 @@ def identify(gate, owner, identity):
     return gate.desktop_accounts(owner, identity.fingerprint)[1]
 
 
-async def account_emails(gate, owner, scope, accounts, visible):
-    """Só para a página atual de Contas. Nunca persistir o resultado nem consultar cotas."""
+async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None):
+    """Consultar uma vez por sessão. Nunca persistir endereços ou limites."""
+    now = time.time()
     slots = asyncio.Semaphore(4)
     emails = {}
 
@@ -116,30 +119,34 @@ async def account_emails(gate, owner, scope, accounts, visible):
         try:
             async with slots, asyncio.timeout(10):
                 verify_scope(gate, owner, scope)
-                async with profile_connection(row.profile_id) as rpc:
+                channel = profile_connection(row.profile_id) if row.profile_id else desktop(allow_input=False)
+                async with channel as rpc:
                     identity = await login(rpc)
-                email = identity.display_email
-                if (identify(gate, owner, identity) == row.tag
-                        and (not row.kind or identity.workspace_type == row.kind)
-                        and (not row.label or identity.label == row.label)
-                        and email):
-                    emails[row.tag] = email
+                    if (identify(gate, owner, identity) != row.tag
+                            or (row.kind and identity.workspace_type != row.kind)
+                            or (row.label and identity.label != row.label)):
+                        return
+                    if email := identity.display_email:
+                        emails[row.tag] = email
+                    if limits is not None:
+                        data = await checked_limits(rpc, gate, owner, scope, row.tag, identity, details=True)
+                        limits[row.tag] = availability(data, now)
         except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
             # Uma sessão expirada não impede a seleção das outras.
             return
 
-    await asyncio.gather(*(read(row) for row in accounts if row.profile_id and row.tag in visible))
+    await asyncio.gather(*(read(row) for row in accounts if row.tag in visible and (row.profile_id or (desktop and row.tag == active))))
     if accounts != list_accounts(gate, owner, scope):
         raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
     return emails
 
 
-async def checked_limits(rpc, gate, owner, scope, tag, identity):
+async def checked_limits(rpc, gate, owner, scope, tag, identity, *, details=False):
     """Vincular a cota à identidade antes e depois da consulta, inclusive em troca de sessão."""
     verify_scope(gate, owner, scope)
     if identify(gate, owner, identity) != tag:
         raise DesktopError("O perfil conectado pertence a outro espaço.")
-    data = await rpc.call("account/rateLimits/read", LIMIT_PARAMS.copy())
+    data = await rpc.call("account/rateLimits/read", {"excludeResetCreditDetails": not details})
     after = await login(rpc)
     verify_scope(gate, owner, scope)
     expected = json.loads(identity.fingerprint)[1]
@@ -150,16 +157,6 @@ async def checked_limits(rpc, gate, owner, scope, tag, identity):
     if kind and identity.workspace_type and kind != identity.workspace_type:
         raise DesktopError("O plano retornado pertence a outro tipo de espaço.")
     return data
-
-
-def codex_bucket(data):
-    buckets = data.get("rateLimitsByLimitId")
-    snapshot = buckets.get("codex") if isinstance(buckets, dict) else None
-    if snapshot is None and not buckets:
-        snapshot = data.get("rateLimits")
-    if not isinstance(snapshot, dict) or snapshot.get("limitId") not in (None, "codex"):
-        return {}
-    return snapshot
 
 
 @contextmanager
@@ -201,7 +198,7 @@ async def enroll(gate, owner, scope, *, from_telegram=False, destination="edge",
     request = (f"Abrir {browser} neste PC?"
                if destination != "copy" else
                "Substituir a área de transferência deste PC pelo link privado de login?\n\n"
-               f"Aguarde o aviso de cópia. Cole em uma janela privada neste computador em até {COPY_SECONDS} segundos. "
+               f"Aguarde o aviso de cópia. Cole em uma janela neste computador em até {COPY_SECONDS} segundos. "
                "Outros aplicativos podem ler a área de transferência. Não compartilhe o link.")
     with registration_lock():
         if from_telegram and not await asyncio.to_thread(

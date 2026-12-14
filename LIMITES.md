@@ -9,20 +9,35 @@ Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo co
 ```text
 Casa · Pessoal
 Sessão de limites
-5h · 73% disponível · renovação em 1h 15min (03/02 16:00)
-Semanal · 41% disponível · renovação em 3d 2h (06/02 16:45)
-Resets bancados · 1
+🟢 Disponível
+5h · 73% disponível · renova em 1h 15min (03/02 16:00)
+▰▰▰▰▰▰▰▱▱▱
+Semanal · 41% disponível
+▰▰▰▰▱▱▱▱▱▱
+Resets bancados · 1 · expira em 1d (04/02 14:45)
 
 Trabalho · Business
 Sessão de limites · Só limites
-5h · 57% disponível · renovação em 2h (03/02 16:45)
-Semanal · 20% disponível · renovação em 6d (09/02 14:45)
+🟠 Limite 5h esgotado · renova em 2h (03/02 16:45)
 Resets bancados · 0
 ```
 
-- O bot consulta `account/rateLimits/read` do [Codex App Server](https://learn.chatgpt.com/docs/app-server) com `excludeResetCreditDetails=true` e usa o grupo `codex`. As janelas são identificadas pela duração de 300 e 10.080 minutos. O saldo é 100 menos o percentual utilizado, limitado a 0–100%.
+## Disponibilidade e prioridade
+
+- 🔴 Semanal esgotado tem precedência, mesmo se as duas janelas esgotarem. Só aparece a renovação semanal.
+- 🟠 Com saldo semanal e 5h esgotado, aparece apenas a renovação de 5h.
+- 🟢 Com saldo nas duas janelas, o painel mostra os percentuais restantes e a contagem de 5h. A contagem semanal aparece nas últimas 48 horas, inclusive.
+- ⚪ Uma sessão inválida ou dados incompletos impedem confirmar a disponibilidade. A autorização de envio por projeto permanece separada do saldo.
+
+Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. O cálculo estima 48 horas para consumir 100% do saldo semanal. Subtrai das horas até a renovação o tempo necessário para usar o saldo. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
+
+Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
+
+## Dados consultados
+
+- O bot consulta `account/rateLimits/read` do [Codex App Server](https://learn.chatgpt.com/docs/app-server) com `excludeResetCreditDetails=false` nos painéis e usa o grupo `codex`. As janelas são identificadas pela duração de 300 e 10.080 minutos. O saldo é 100 menos o percentual utilizado, limitado a 0–100%.
 - O relógio do PC converte `resetsAt` para data e hora locais. O tempo restante arredonda para o próximo minuto. Um prazo vencido aguarda atualização do servidor.
-- A contagem vem de `rateLimitResetCredits.availableCount`. Zero é um valor informado. Dados ausentes aparecem como indisponíveis. O Desktop não oferece resgate de reset.
+- A contagem vem de `rateLimitResetCredits.availableCount`. A validade é o menor `expiresAt` futuro dos créditos com estado `available`. O painel indica quando há saldo sem prazo informado. Os identificadores dos créditos ficam fora das mensagens. Zero é um valor informado. Dados ausentes aparecem como indisponíveis. O Desktop não oferece resgate de reset.
 - As consultas acontecem sob demanda, com até quatro perfis simultâneos e prazo de 25 segundos por consulta. Uma sessão inválida não esconde o resultado das demais. O bot não grava um histórico dos percentuais.
 - Sem perfil exclusivo, apenas o espaço já autorizado e identificado no servidor local pode fornecer os próprios limites. Outros espaços pedem cadastro. Quando todos estão conectados, a consulta dispensa o proxy de conversas.
 

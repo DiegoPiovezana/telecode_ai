@@ -48,7 +48,7 @@ def _remember(update, context, nonce, now, actions):
 def _keyboard(buttons, nonce):
     rows, previous = [], None
     for i, (label, action) in enumerate(buttons):
-        callback = _STATIC.get(action) if len(action) == 1 or action == ("list", None) else None
+        callback = _STATIC.get(action) if len(action) == 1 or action == ("list", None) or action[0] == "order" else None
         button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
         if (previous, label) in _PAIRS:
             rows[-1].append(button)

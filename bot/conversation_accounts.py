@@ -5,12 +5,13 @@ import logging
 import time
 
 from bot.account_names import account_tools
-from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, edit, quick_keys
+from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, edit, order_button, ordering, quick_keys
 from bot.private_menu import refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
+from core.limit_display import order_key
 from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
@@ -34,26 +35,30 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     owner = update.effective_user.id
     rows = service.routes(owner)
     selected = service.route if service.route in rows else None
-    last = max(0, (len(rows) - 1) // 6)
-    if page is None:
-        page = rows.index(selected) // 6 if selected else 0
-    page = min(page, last)
-    visible = rows[page * 6:page * 6 + 6]
-    if not permissions and visible:
-        scope = scope_for(service.gate, owner)
+    scope = scope_for(service.gate, owner)
+    priority = ordering(context.bot_data, scope)
+    limits = {}
+    if not permissions and rows:
         emails = await account_emails(service.gate, owner, scope, list_accounts(service.gate, owner, scope),
-                                      {row.tag for row in visible})
+                                      {row.tag for row in rows}, limits=limits)
         if rows != service.routes(owner):
             raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
+        rows = sorted(rows, key=lambda row: order_key(row.name, limits.get(row.tag), priority))
+    last = max(0, (len(rows) - 1) // 6)
+    page = min(page or 0, last)
+    visible = rows[page * 6:page * 6 + 6]
     lines = ["🔐 Permissões do projeto" if permissions else "👤 Minhas contas",
              "📁 " + service.project.name[:60], "",
              "Confirme as alterações no PC." if permissions else (
                  f"✅ Envio pelo Telegram · {selected.title}" if selected else "Escolha uma conta para enviar mensagens.")]
+    if not permissions:
+        lines.append("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
     buttons = []
     for row in visible:
-        lines.extend(["", ("🟢 " if selected == row else "🔹 ") + row.title])
+        lines.extend(["", ("✅ " if selected == row else "🔹 ") + row.title])
         if not permissions:
             lines.append("📧 " + emails.get(row.tag, "E-mail indisponível"))
+            lines.append(account_status(limits.get(row.tag)))
         lines.append("Conversas e limites" if row.granted else "Só limites · requer autorização no PC")
         if permissions:
             verb = "Revogar" if row.granted else "Autorizar"
@@ -80,7 +85,9 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     buttons.extend(account_tools(service, owner))
     if rows:
-        buttons.append(("🔐 Permissões do projeto", ("permissions", page)))
+        label, key = order_button(priority, "accounts")
+        buttons.append((label, NAV[key]))
+        buttons.append(("🔐 Permissões do projeto", ("permissions", 0)))
     buttons.extend([("🔄 Atualizar contas", ("accounts",)), USAGE, HOME])
     await panel(update, context, "\n".join(lines), buttons)
 

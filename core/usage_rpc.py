@@ -86,7 +86,8 @@ def _browser(relative):
 
 def login_destinations():
     options = {key: label for key, (label, relative, _) in _BROWSERS.items() if _browser(relative)}
-    return {**options, "copy": "Copiar link no PC"}
+    normal = {"normal_" + key: title.split()[0] for key, title in options.items()}
+    return {**normal, **options, "copy": "Copiar link no PC"}
 
 
 def open_login(url, destination="edge"):
@@ -101,9 +102,13 @@ def open_login(url, destination="edge"):
         raise DesktopError("Endereço de login inesperado.")
     if destination == "copy":
         return copy_login(url)
+    normal = destination.startswith("normal_")
+    destination = destination.removeprefix("normal_")
     if destination not in _BROWSERS:
         raise DesktopError("Destino de login inválido.")
     _, relative, flags = _BROWSERS[destination]
+    if normal:
+        flags = ("-new-window" if destination == "firefox" else "--new-window",)
     browser = _browser(relative)
     if not browser:
         raise DesktopError("Navegador indisponível. Escolha outro em /accounts.")
@@ -157,7 +162,8 @@ class UsageRPC:
         await self._send({"method": "initialized"})
 
     async def call(self, method, params):
-        if (method not in _READ or params != _READ[method]
+        details = method == "account/rateLimits/read" and params == {"excludeResetCreditDetails": False}
+        if (method not in _READ or (not details and params != _READ[method])
                 or any(type(value) is not bool for value in params.values())):
             raise DesktopError("Este perfil aceita somente consultas de limites e identidade.")
         result = await self._request(method, params)

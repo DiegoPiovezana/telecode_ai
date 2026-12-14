@@ -75,6 +75,26 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TeleCodeAI", (await self.click("nav:home")).args[0])
         self.assertIn("TeleCodeAI", (await self.command("/menu")).args[0])
 
+    async def test_order_changes_across_panels_without_switching_accounts(self):
+        rename(self.gate, 42, self.scope, self.accounts[0], "Zulu")
+        rename(self.gate, 42, self.scope, self.accounts[1], "Água")
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        selected = self.service.route
+        page = await self.command("/accounts")
+        self.assertLess(page.args[0].index("Zulu"), page.args[0].index("Água"))
+        self.assertIn("🔴 Limite semanal esgotado", page.args[0])
+        page = await self.click(self.keys(page)["🔤 Ordenar por apelido"])
+        self.assertLess(page.args[0].index("Água"), page.args[0].index("Zulu"))
+        with patch("bot.desktop_usage.collect_usage", return_value=["texto"]) as collect:
+            await self.click("nav:usage")
+            await self.data["usage_task"]
+            self.assertFalse(collect.await_args.kwargs["priority"])
+            await self.click("nav:usage_rank")
+            await self.data["usage_task"]
+            self.assertTrue(collect.await_args.kwargs["priority"])
+        self.assertEqual(self.service.route, selected)
+        self.b.start_turn.assert_not_called()
+
     async def test_addresses_are_only_in_accounts_and_follow_verified_sessions(self):
         self.a.email = "exemplo@example.test\nConta falsa"
         self.b.email = "exemplo@example.test"
@@ -85,7 +105,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("@", str(self.keys(rows)))
         self.assertNotIn(self.b.email, repr(self.ctx.user_data))
         self.a.wait.assert_not_called()
-        self.b.wait.assert_not_called()
+        self.b.wait.assert_awaited_once()
         self.proxy.assert_not_called()
         self.b.user = "other"
         self.assertNotIn("@", (await self.command("/accounts")).args[0])

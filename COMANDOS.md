@@ -14,7 +14,7 @@
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
 | `/accounts` | Mostra os e-mails completos confirmados, adiciona contas e gerencia apelidos. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
-| `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |
+| `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
 Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
@@ -39,17 +39,19 @@ Para voltar à proteção, toque em **🔒 Bloquear cópia** no mesmo menu. A mu
 
 Confira o endereço completo em `/accounts`. Toque em **✏️ Apelidos**, escolha a conta pelo nome atual e pelo tipo e digite o nome novo em até 5 minutos. Por exemplo, use **Casa** e **Trabalho**. Comece com uma letra e use até 20 caracteres, incluindo espaços, hífen e sublinhado. Para voltar à identificação numérica, selecione a conta e toque em **Remover apelido**.
 
-O bot consulta apenas os perfis da página aberta e confere a identidade do usuário e do espaço antes de mostrar o endereço. **E-mail indisponível** indica que não havia uma sessão confirmada para o endereço. Confira o login no PC e atualize Contas. Os demais painéis identificam a conta pelo apelido ou **Conta N** e pelo tipo de espaço. Essa regra se aplica aos rótulos do bot e preserva o texto original das conversas.
+O bot consulta os perfis para ordenar antes da paginação e confere a identidade do usuário e do espaço antes de mostrar o endereço. **E-mail indisponível** indica que não havia uma sessão confirmada para o endereço. Confira o login no PC e atualize Contas. Os demais painéis identificam a conta pelo apelido ou **Conta N** e pelo tipo de espaço. Essa regra se aplica aos rótulos do bot e preserva o texto original das conversas.
 
 O apelido identifica o usuário e o espaço juntos. Duas contas com o mesmo e-mail podem ter apelidos distintos. Os nomes ficam no PC e sobrevivem ao reinício do bot. Um novo pareamento começa com preferências novas. O nome não altera a identidade ou os direitos da conta.
+
+Em **Contas** ou **Limites**, toque em **🔤 Ordenar por apelido** ou **⚡ Prioridade de uso**. A escolha vale para os dois painéis durante a sessão do bot. Ao reiniciar, o bot volta à prioridade de uso. Confira [como a prioridade é calculada](LIMITES.md#disponibilidade-e-prioridade).
 
 A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **📊 Limites** aparece no menu principal e em **Contas**.
 
 ## Adicionar uma conta a partir do Telegram
 
 1. Abra `/accounts` e toque em **➕ Adicionar conta**. O pedido vale apenas para limites.
-2. Escolha **Edge InPrivate**, **Chrome anônimo**, **Firefox privativo**, **Brave privado** ou **📋 Copiar link no PC**. Aparecem os navegadores encontrados nas pastas padrão do Windows. No computador, aceite a solicitação em até 90 segundos. Se você não iniciou o pedido, recuse.
-3. Se escolheu copiar, aguarde **📋 Link copiado no PC** e cole na barra de endereço de uma janela privada do mesmo computador em até 90 segundos. Em qualquer opção, faça o login oficial, escolha **Pessoal** ou **Business** e aguarde a confirmação. Feche a janela privada antes de iniciar outro cadastro.
+2. Escolha **Edge**, **Chrome**, **Firefox** ou **Brave** para abrir uma janela normal. As opções privadas e **📋 Copiar link no PC** continuam disponíveis. O menu lista os navegadores encontrados nas pastas padrão do Windows. Confirme o destino no computador em até 90 segundos.
+3. Se escolheu copiar, aguarde **📋 Link copiado no PC** e cole na barra de endereço do navegador do mesmo computador em até 90 segundos. Uma janela normal pode usar uma sessão já aberta. Confira o usuário e escolha o espaço **Pessoal** ou **Business**. Se estiver na conta errada, cancele e repita com outro perfil ou uma janela privada.
 4. Confira a máscara e o tipo de espaço na segunda janela do Windows. Confirme em até 90 segundos para permitir que o Telegram pareado consulte os limites.
 5. Toque em **👤 Contas** para conferir o novo cadastro. Para o mesmo e-mail com dois espaços, repita o processo uma vez para cada espaço. Para outro usuário do mesmo espaço Business, faça um novo login com esse usuário. As duas cotas ficam separadas. Reconectar a mesma combinação de usuário e espaço substitui a sessão correspondente e exige autorizar as conversas novamente.
 

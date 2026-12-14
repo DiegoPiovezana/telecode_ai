@@ -2,71 +2,23 @@
 
 import asyncio
 import logging
-import math
 import time
-from datetime import datetime
 
+from core.limit_display import Availability, availability, format_limits, order_key
 from core.desktop_profiles import login, workspace_label
 from core.desktop_rpc import DesktopError, connect
 from core.login_clipboard import COPY_SECONDS
-from core.usage_profiles import checked_limits, codex_bucket, identify, list_accounts, scope_for, verify_scope
+from core.usage_profiles import checked_limits, identify, list_accounts, scope_for, verify_scope
 from core.usage_rpc import LoginRequired, login_destinations, profile_connection
 
 logger = logging.getLogger(__name__)
-MISSING = "indisponível"
-
-
-def renewal(timestamp, now):
-    if type(timestamp) is not int or not 0 < timestamp < 253402300800:
-        return MISSING
-    if timestamp <= now:
-        return "aguardando atualização"
-    minutes = math.ceil((timestamp - now) / 60)
-    days, remaining = divmod(minutes, 1440)
-    hours, minutes = divmod(remaining, 60)
-    parts = [f"{amount}{unit}" for amount, unit in ((days, "d"), (hours, "h"), (minutes, "min")) if amount]
-    try:
-        local = datetime.fromtimestamp(timestamp).strftime("%d/%m %H:%M")
-    except (OSError, OverflowError, ValueError):
-        return MISSING
-    return f"em {' '.join(parts)} ({local})"
-
-
-def window_text(window, now):
-    if not window:
-        return MISSING
-    used = window.get("usedPercent")
-    available = MISSING
-    if type(used) in (int, float) and 0 <= used < math.inf:
-        available = f"{max(0, 100 - used):g}% disponível".replace(".", ",")
-    when = renewal(window.get("resetsAt"), now)
-    if when == "aguardando atualização":
-        return when
-    return f"{available} · renovação {when}"
-
-
-def format_limits(data, now):
-    bucket = codex_bucket(data)
-    windows = {}
-    for key in ("primary", "secondary"):
-        item = bucket.get(key)
-        if isinstance(item, dict) and type(item.get("windowDurationMins")) is int:
-            windows[item["windowDurationMins"]] = item
-    credits = data.get("rateLimitResetCredits")
-    count = credits.get("availableCount") if isinstance(credits, dict) else None
-    if type(count) is not int or count < 0:
-        count = MISSING
-    return "\n".join((
-        "5h · " + window_text(windows.get(300), now),
-        "Semanal · " + window_text(windows.get(10080), now),
-        f"Resets bancados · {count}",
-    ))
 
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
-                        root=None, timeout=25, project_ref=None, nicknames=None):
+                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
+    now = time.time()
     slots = asyncio.Semaphore(4)
     missing = {account.tag for account in accounts if not account.profile_id}
 
@@ -82,8 +34,8 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
                         tag = identify(gate, owner, identity)
                         if tag not in missing:
                             return
-                    data = await checked_limits(rpc, gate, owner, scope, tag, identity)
-                    results[tag] = (identity.workspace_type, format_limits(data, time.time()))
+                    data = await checked_limits(rpc, gate, owner, scope, tag, identity, details=True)
+                    results[tag] = (identity.workspace_type, availability(data, now))
         except LoginRequired:
             results[tag] = (None, "Sessão expirada. Reconecte este espaço no PC.")
         except TimeoutError:
@@ -106,7 +58,13 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         origin = "Sessão de limites" if account.profile_id else "Servidor de conversas"
         if account.profile_id and (project_ref not in account.projects if project_ref else not account.number):
             origin += " · Só limites"
-        blocks.append(f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{details}")
+        status = details if isinstance(details, Availability) else None
+        body = status.text if status else "⚪ " + details
+        block = f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{body}"
+        blocks.append((order_key(name, status, priority), block))
+    if priority is not None:
+        blocks.sort(key=lambda x: x[0])
+    blocks = [text for _, text in blocks]
     return blocks or ["Nenhum espaço conectado. Adicione uma conta no PC."]
 
 
@@ -132,7 +90,7 @@ async def local_usage(*, add=False):
                 raise DesktopError("Cadastro cancelado.")
 
         async def copied():
-            print(f"Link copiado. Cole em uma janela privada deste PC em até {COPY_SECONDS} segundos.")
+            print(f"Link copiado. Cole em uma janela deste PC em até {COPY_SECONDS} segundos.")
 
         print("Conclua o login no navegador e escolha o espaço desejado.")
         tag, kind = await enroll(gate, owner, scope, destination=destination, on_copied=copied)
