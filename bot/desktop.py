@@ -12,6 +12,7 @@ from bot.access import authorize
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, body_pages, edit, order_button, ordering, styled
+from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
 from core.telegram_settings import copy_allowed, names, preferences, set_copy
 from bot.conversation_accounts import handle_route, send_selected, show_routes, track
@@ -58,14 +59,21 @@ async def show_privacy(update, context):
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     scope = scope_for(service.gate, owner)
-    enabled = preferences(service.gate, owner, scope).get("allow_copy", False)
+    settings = preferences(service.gate, owner, scope)
+    enabled = settings.get("allow_copy", False)
+    restore = settings.get("auto_restore", True)
+    resume_status = "🟢 Retomada automática ativa" if restore else "⚪ Retomada automática desativada"
+    resume_action = "⏸ Desativar retomada" if restore else "▶️ Ativar retomada"
     status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
     action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
-    buttons = [(action, ("set_copy", scope, not enabled))]
+    buttons = [(resume_action, ("set_restore", scope, not restore)), (action, ("set_copy", scope, not enabled))]
     if isinstance(service, AccountDesktop):
         buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
     await panel(update, context,
-                f"🔐 Permissões do Telegram\n\n{status}\n\n"
+                f"🔐 Permissões do Telegram\n\n{resume_status}\n"
+                "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
+                "Desativar apaga a seleção salva e mantém a sessão atual.\n\n"
+                f"{status}\n\n"
                 "Vale para históricos, respostas e limites abertos neste chat. Ao liberar a cópia, "
                 "o Telegram também permite salvar e encaminhar essas mensagens.\n\n"
                 "Contas, confirmações e o fixado continuam protegidos. Mensagens anteriores não mudam. "
@@ -122,6 +130,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     pages = list(body_pages(content))
     index = min(index, len(pages) - 1)
     context.user_data["selected"] = tid
+    remember(context, update.effective_user.id)
     receipt = service.outbox.pending(tid)
     account_mode = isinstance(service, AccountDesktop)
     choose_account = account_mode and not service.route
@@ -363,7 +372,9 @@ async def dispatch(update, context):
             args = []
         if action == "home":
             return await show_home(update, context)
-        if action in ("privacy", "set_copy"):
+        if action in ("privacy", "set_copy", "set_restore"):
+            if action == "set_restore":
+                remember(context, user_id, scope=args[0], enabled=args[1])
             if action == "set_copy":
                 set_copy(service.gate, user_id, *args)
             return await show_privacy(update, context)
@@ -402,6 +413,7 @@ async def dispatch(update, context):
             return await handle_route(update, context, action, args, panel)
         if action == "select":
             number = await context.bot_data["desktop"].select(user_id, args[0])
+            remember(context, user_id)
             previous = context.user_data.get("link")
             context.user_data.pop("target", None)
             buttons = [("Conversas", ("list", None))]
@@ -467,6 +479,9 @@ async def dispatch(update, context):
 
     text = update.message.text or ""
     cmd = text.split(maxsplit=1)[0].split("@")[0].lower() if text.strip() else ""
+    ready_at = context.bot_data.get("ready_at")
+    if ready_at and not cmd.startswith("/") and update.message.date.timestamp() <= ready_at:
+        return await panel(update, context, "🔄 Nada enviado\n\nMensagem anterior à inicialização. Confira /status.", [CHATS, HOME])
     editing = context.user_data.pop("editing_alias", None)
     if editing and not cmd.startswith("/"):
         scope, row, expires = editing
@@ -494,6 +509,8 @@ async def dispatch(update, context):
         return await panel(update, context, "💬 Escolha uma conversa\n\nAbra o histórico para continuar ou atualizar.",
                            [CHATS, HOME])
     target = context.user_data.pop("target", None)
+    if not target:
+        target = await fresh_target(update, context, user_id)
     if not target or time.monotonic() - target[2] > PAGE_TTL:
         service = context.bot_data["desktop"]
         if isinstance(service, AccountDesktop) and tid:

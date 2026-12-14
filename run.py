@@ -122,8 +122,10 @@ def run_desktop(token, project, allow_input):
             raise RuntimeError("Bot com webhook ativo. Não foi alterado.")
         owner = await register_private(application.bot, service.gate)
         application.bot_data["commands_owner"] = owner
-        if owner:
-            await application.bot_data["active_pin"].update(owner)
+        paired = service.gate.paired_user_id()
+        if paired:
+            from bot.selection import restore_selection
+            await restore_selection(application, paired)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
         print("Telecode AI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 

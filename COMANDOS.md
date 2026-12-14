@@ -25,11 +25,19 @@ Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque 
 
 O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. Após respostas, o bot consulta apenas essa conta, no máximo uma vez a cada 30 segundos. Respostas próximas são agrupadas. O bot não consulta saldos em segundo plano quando não há atividade, nem acompanha turnos iniciados exclusivamente no PC.
 
-Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, ele volta a pedir a seleção da conta e da conversa. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
+Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, o bot tenta retomar a seleção e atualizar o fixado. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 
 Os atalhos principais funcionam sem temporizador. Durante a execução do bot, os botões de leitura dos últimos 32 painéis podem ser usados por até 24 horas com o mesmo pareamento, projeto e sessão. O bot confere novamente o acesso e o histórico. Botões antigos que perderam a referência oferecem uma volta ao menu. Envios, cadastros e mudanças de permissão exigem o painel atual, de uso único, com validade máxima de 10 minutos. A [liberação de conversa](CONVERSAS.md#liberar-conversa-do-pc) possui prazos menores.
 
-### Cópia de mensagens
+### Retomada automática
+
+No modo Desktop, escolha uma vez a conta em /accounts e a conversa em /chats. A retomada vem ativa. No próximo reinício, confira o fixado ou /status. Se estiver livre, digite uma nova mensagem e confirme o envio. Use /refresh se o turno mudou. Um envio pendente continua em acompanhamento pelo recibo, sem repetição automática.
+
+Em **/menu → 🔐 Permissões → ⏸ Desativar retomada**, o bot apaga a seleção salva e mantém o uso atual. **▶️ Ativar retomada** volta a guardar a seleção atual. A opção de cópia é independente.
+
+O PC guarda o ID da conversa e verificadores assinados da conta, sessão, projeto e origem da conversa. O registro não contém títulos, mensagens, credenciais, rascunhos ou confirmações. O bot confere o pareamento e o modo, valida a sessão e as permissões atuais, procura a conversa original no projeto e lê o turno mais recente. Em caso de falha, confira /accounts e /chats. O bot não escolhe outra conta de envio. Um novo pareamento não recupera a seleção anterior.
+
+## Cópia de mensagens
 
 Por padrão, as mensagens do Desktop ficam protegidas. Para copiar, abra `/menu` → **🔐 Permissões** → **📋 Permitir cópia e encaminhamento**. Toque em **🔄 Reabrir conversa**, use `/refresh` ou consulte `/usage` novamente. A seleção e a cópia do texto são feitas no aplicativo do Telegram.
 

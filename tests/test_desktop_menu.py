@@ -1,6 +1,7 @@
 """Navegação privada do Desktop com contas e mensagens sintéticas."""
 
 import asyncio
+from datetime import datetime, timezone
 import json
 import unittest
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from telegram.ext import ApplicationHandlerStop
 
 import test_conversation_accounts as fixtures
 from bot.access import authorize
+from bot.selection import remember, restore_selection
 from bot.desktop import dispatch, receive_reply
 from bot.desktop_panels import MAX_READ_PANELS, PAGE_TTL, READ_TTL, panel
 from bot.desktop_ui import body_pages, styled
@@ -318,8 +320,10 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await restored.update(42)
         self.assertNotIn("Outro título", self.bot.edit_message_text.await_args.kwargs["text"])
         self.bot.send_message.assert_awaited_once()
-        raw = next(self.root.glob("*.telegram.json")).read_text()
-        for private in ("Original", "original", "Outro título", "Mensagem"):
+        record = json.loads(next(self.root.glob("*.telegram.json")).read_text())
+        self.assertEqual(record["values"]["selection"].pop("thread_id"), "original")
+        raw = json.dumps(record)
+        for private in ("Original", "original", "Outro título", "Mensagem", "tree\": \"tree", "sid", "2" * 32):
             self.assertNotIn(private, raw)
 
     async def test_status_only_reads_selected_account_and_reuses_limits(self):
@@ -488,3 +492,138 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 if kind == MessageEntity.PRE:
                     formatted.append(raw[2*start:2*end].decode("utf-16-le"))
         self.assertEqual("".join(formatted), code)
+
+    async def restart(self):
+        await self.service.stop_worker()
+        self.data.pop("read_panels", None)
+        self.data["active_pin"] = ActivePin(self.bot, self.service)
+        self.ctx.application.user_data = {42: self.ctx.user_data}
+        await restore_selection(self.ctx.application, 42)
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+        self.proxy.assert_not_called()
+
+    async def test_restart_revalidates_latest_and_requires_new_confirmation(self):
+        await self.enter()
+        draft = await self.command("rascunho antigo")
+        stale = self.keys(draft)["Enviar e receber esta resposta"]
+        self.assertNotIn("rascunho antigo", next(self.root.glob("*.telegram.json")).read_text())
+        self.b.thread.update(name="Título atual", updatedAt=120)
+        self.b.turn["id"] = "latest"
+        await self.restart()
+        state = self.ctx.user_data
+        self.assertEqual(set(state), {"link", "selected", "active_name", "restored_at"})
+        self.assertEqual(state["link"].turn_id, "latest")
+        self.assertEqual(self.service.route.number, 2)
+        self.assertIn("Título atual", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertIsNone(await self.click(stale))
+        self.message.date = datetime.fromtimestamp(state["restored_at"] - 1, timezone.utc)
+        self.assertIn("Nada enviado", (await self.command("atrasada")).args[0])
+        self.message.date = datetime.fromtimestamp(state["restored_at"] + 1, timezone.utc)
+        self.assertIn("Confirmar envio", (await self.command("nova")).args[0])
+        self.b.start_turn.assert_not_called()
+
+    async def test_restart_permission_forgets_and_can_be_reenabled(self):
+        await self.enter()
+        page = await self.click("nav:privacy")
+        page = await self.click(self.keys(page)["⏸ Desativar retomada"])
+        self.assertIn("▶️ Ativar retomada", self.keys(page))
+        self.assertEqual(self.ctx.user_data["selected"], "original")
+        await self.command("/refresh")
+        self.assertNotIn("selection", preferences(self.gate, 42, self.scope))
+        await self.restart()
+        self.assertFalse(self.ctx.user_data)
+        self.assertIsNone(self.service.route)
+        await self.prepare()
+        await self.enter()
+        page = await self.click("nav:privacy")
+        await self.click(self.keys(page)["▶️ Ativar retomada"])
+        await self.restart()
+        self.assertEqual(self.ctx.user_data["selected"], "original")
+
+    async def test_restart_pending_or_busy_is_read_only(self):
+        await self.enter()
+        self.writer.return_value = True
+        await self.restart()
+        self.assertEqual(self.ctx.user_data["link"].availability, "busy")
+        self.writer.return_value = False
+        receipt = self.service.outbox.reserve("original", self.service.route.tag)
+        await self.restart()
+        self.assertIsNone(self.ctx.user_data["link"].method)
+        self.message.date = datetime.fromtimestamp(self.ctx.user_data["restored_at"] + 2, timezone.utc)
+        self.assertIn("Nada enviado", (await self.command("outra")).args[0])
+        self.assertEqual(self.service.outbox.pending("original"), receipt)
+        self.b.start_turn.assert_not_called()
+
+    async def test_restart_rejects_session_change_before_history(self):
+        await self.enter()
+        original = self.b.call
+
+        async def changed(method, params):
+            result = await original(method, params)
+            if method == "accountSession/list":
+                result["activeSessionId"] = result["sessions"][0]["sessionId"] = "different"
+            return result
+
+        self.b.call = changed
+        with patch.object(self.service, "history") as read:
+            await self.restart()
+            read.assert_not_called()
+        self.assertIsNone(self.service.route)
+        self.assertFalse(self.ctx.user_data)
+
+    async def test_restart_rejects_wrong_tree_and_revocation(self):
+        await self.enter()
+        row = self.service.route
+        self.b.thread["sessionId"] = "other"
+        await self.restart()
+        self.assertIsNone(self.service.route)
+        self.assertFalse(self.ctx.user_data)
+        self.b.thread["sessionId"] = "tree"
+        await self.service.permission(42, row, False)
+        await self.restart()
+        self.assertIsNone(self.service.route)
+        self.assertFalse(self.ctx.user_data)
+
+    async def test_restart_account_only_and_new_pair(self):
+        remember(self.ctx, 42)
+        await self.restart()
+        self.assertEqual(self.service.route.number, 2)
+        self.assertFalse(self.ctx.user_data)
+        await self.enter()
+        self.gate.unpair()
+        self.gate.pair(42, desktop_identity="owner")
+        await self.restart()
+        self.assertIsNone(self.service.route)
+        self.assertFalse(self.ctx.user_data)
+
+    async def test_restart_rejects_tampered_selection(self):
+        await self.enter()
+        path = next(self.root.glob("*.telegram.json"))
+        path.write_text(path.read_text().replace("original", "forged"))
+        with patch.object(self.service, "choose") as choose:
+            await self.restart()
+            choose.assert_not_called()
+        self.assertFalse(self.ctx.user_data)
+
+    async def test_restart_wrong_project_never_opens_profile(self):
+        await self.enter()
+        self.service.project = self.root.parent
+        with patch.object(self.service, "choose") as choose:
+            await self.restart()
+            choose.assert_not_called()
+        self.assertFalse(self.ctx.user_data)
+
+    async def test_restart_with_real_application_and_changed_turn(self):
+        from bot.desktop import build_desktop_application
+        await self.enter()
+        await self.service.stop_worker()
+        app = build_desktop_application("42:sample", self.service)
+        app.bot_data["active_pin"] = ActivePin(self.bot, self.service)
+        await restore_selection(app, 42)
+        self.ctx.user_data = app.user_data[42]
+        self.ctx.bot_data = app.bot_data
+        self.message.date = datetime.fromtimestamp(self.ctx.user_data["restored_at"] + 1, timezone.utc)
+        self.b.turn["id"] = "another"
+        self.assertIn("Nada enviado", (await self.command("nova")).args[0])
+        self.b.start_turn.assert_not_called()

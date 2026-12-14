@@ -6,6 +6,7 @@ import time
 
 from bot.account_names import account_tools
 from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, edit, order_button, ordering, quick_keys
+from bot.selection import forget_route, remember
 from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
@@ -95,6 +96,8 @@ async def show_routes(update, context, page, panel, *, permissions=False):
 async def permission_prompt(service, owner, row, grant, message):
     try:
         await service.permission(owner, row, grant)
+        if not grant:
+            forget_route(service, owner, row)
         text = ("Conversas autorizadas. Use /accounts e escolha a conta."
                 if grant else "Autorização retirada. Os limites continuam disponíveis.")
     except Exception as exc:
@@ -126,6 +129,7 @@ async def handle_route(update, context, action, args, panel):
         track(context, permission_prompt(service, owner, row, args[1], message))
         return
     await service.choose(owner, row)
+    remember(context, owner)
     await refresh_pin(context, owner)
     buttons = [("Conversas", ("list", None)), ACCOUNTS, HOME]
     if previous:

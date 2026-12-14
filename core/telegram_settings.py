@@ -47,6 +47,20 @@ def preferences(gate, owner, scope):
             raise DesktopError(_INVALID)
         if type(values.get("allow_copy", False)) is not bool:
             raise DesktopError(_INVALID)
+        if type(values.get("auto_restore", True)) is not bool:
+            raise DesktopError(_INVALID)
+        if "selection" in values:
+            saved = values["selection"]
+            if (not values.get("auto_restore", True)
+                    or set(saved) != {"account", "session", "thread_id", "tree"}
+                    or not all(re.fullmatch("[a-f0-9]{64}", saved[k]) for k in ("account", "session"))):
+                raise DesktopError(_INVALID)
+            tid = saved["thread_id"]
+            if tid is None:
+                if saved["tree"] is not None:
+                    raise DesktopError(_INVALID)
+            elif not re.fullmatch("[a-zA-Z0-9_-]{1,128}", tid) or not re.fullmatch("[a-f0-9]{64}", saved["tree"]):
+                raise DesktopError(_INVALID)
         for tag, label in values["names"].items():
             if not re.fullmatch("[a-f0-9]{64}", tag) or nickname(label) != label:
                 raise DesktopError(_INVALID)
@@ -123,4 +137,19 @@ def set_copy(gate, owner, scope, enabled):
     if type(enabled) is not bool or values.get("allow_copy", False) == enabled:
         raise DesktopError("Permissão alterada. Abra o menu novamente.")
     values["allow_copy"] = enabled
+    _save(gate, owner, scope, values)
+
+
+def save_selection(gate, owner, scope, selection, *, enabled=None):
+    values = preferences(gate, owner, scope)
+    if enabled is not None:
+        if type(enabled) is not bool or values.get("auto_restore", True) == enabled:
+            raise DesktopError("Permissão alterada. Abra o menu novamente.")
+        values["auto_restore"] = enabled
+    elif not values.get("auto_restore", True) or values.get("selection") == selection:
+        return
+    if selection and values.get("auto_restore", True):
+        values["selection"] = selection
+    else:
+        values.pop("selection", None)
     _save(gate, owner, scope, values)
