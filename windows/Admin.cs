@@ -1,0 +1,210 @@
+using System;
+using System.Linq;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Web.Script.Serialization;
+
+namespace Telecode {
+    public sealed class Choice {
+        public string id { get; set; }
+        public string name { get; set; }
+        public string kind { get; set; }
+        public string label { get; set; }
+        public bool active { get; set; }
+        public bool granted { get; set; }
+        public string Title { get { return name + " · " + kind; } }
+    }
+    public sealed class PanelData {
+        public string revision { get; set; }
+        public string message { get; set; }
+        public string group { get; set; }
+        public string cursor { get; set; }
+        public bool linked { get; set; }
+        public bool other { get; set; }
+        public bool restoring { get; set; }
+        public bool automatic { get; set; }
+        public Choice[] rows { get; set; }
+        public Choice[] topics { get; set; }
+        public Choice[] browsers { get; set; }
+        public Choice[] chats { get; set; }
+        public string[] limits { get; set; }
+    }
+    sealed partial class Shell {
+        PanelData panel;
+        string cursor, quotaRevision;
+        DateTime lastQuery;
+        bool loading;
+        ComboBox ListBoxFor(string name) { return Find<ComboBox>(name); }
+        Choice Selected(string name) { return ListBoxFor(name).SelectedItem as Choice; }
+        string Input(string name) { return Find<TextBox>(name).Text.Trim(); }
+
+        async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null) {
+#if TEST
+            await Task.CompletedTask;
+            var demo = new Choice { name="Trabalho", kind="Business", id="a", granted=true, label="t***@example.org" };
+            return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
+                topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
+                linked=true, restoring=true, group="-1001234567890", revision="demo",
+                limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0","Limites indisponíveis"} };
+#else
+            var options = new { op=op, value=value, revision=panel == null ? null : panel.revision,
+                account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
+            using (var child = new Worker(profile, "admin", null, options)) {
+                string result = await child.Read(null);
+                if (result.StartsWith("NOTICE|")) { Info(result.Substring(7)); return null; }
+                if (!result.StartsWith("DATA|")) { Info("Operação não confirmada. Verifique o cadastro e a conexão."); return null; }
+                return new JavaScriptSerializer().Deserialize<PanelData>(result.Substring(5));
+            }
+#endif
+        }
+        void Fill(string name, Choice[] rows) {
+            var box = ListBoxFor(name);
+            box.ItemsSource = rows;
+            box.SelectedIndex = rows.Length > 0 ? 0 : -1;
+        }
+        async Task LoadAccounts() {
+            var previous = Selected("AccountList");
+            loading = true;
+            Label("Counts").Text = "Consultando cadastro local…";
+            Find<TabControl>("ManageTabs").IsEnabled = false;
+            try {
+                panel = await Admin("panel");
+                if (panel == null) { Label("Counts").Text = "Cadastro indisponível"; return; }
+                Label("Counts").Text = panel.rows.Length + (panel.rows.Length == 1 ? " conta cadastrada" : " contas cadastradas") + "   ·   " +
+                    panel.rows.Count(x=>x.granted) + " com envio autorizado";
+                Fill("AccountList",panel.rows);
+                if (previous != null && panel.rows.Any(x=>x.id==previous.id))
+                    ListBoxFor("AccountList").SelectedItem = panel.rows.First(x=>x.id==previous.id);
+                Details();
+                Fill("Browser",panel.browsers);
+                Btn("Add").IsEnabled = panel.browsers.Length > 0;
+                Btn("Switch").Content = panel.automatic ? "Desativar troca automática" : "Ativar troca automática";
+                Btn("Switch").IsEnabled = profile.Input;
+                Label("Topics").Text = panel.linked ? "Grupo privado · " + panel.topics.Length + (panel.topics.Length == 1 ? " tópico" : " tópicos") : "Vincular grupo privado";
+                Label("TopicHelp").Text = panel.other ? "O grupo está vinculado a outro projeto." :
+                    !profile.Input ? "Habilite os envios em Meu bot → Configurar." :
+                    !panel.linked ? "Crie um supergrupo privado com tópicos, só você e o bot. Dê ao bot acesso para gerir tópicos e fixar mensagens. Informe o ID iniciado por -100." :
+                    !panel.restoring ? "Ative a retomada automática para vincular conversas." :
+                    "Selecione a conta de envio e a conversa original. O título e os saldos aparecerão no grupo.";
+                Find<TextBox>("GroupId").Text = panel.group;
+                Find<TextBox>("GroupId").IsReadOnly = panel.linked;
+                Btn("GroupAction").Content = panel.linked ? "Desvincular grupo" : "Vincular grupo";
+                Btn("GroupAction").IsEnabled = !panel.other && (panel.linked || profile.Input);
+                Find<StackPanel>("TopicTools").Visibility = panel.linked ? Visibility.Visible : Visibility.Collapsed;
+                Fill("TopicAccount",panel.rows.Where(r=>r.granted).ToArray());
+                Fill("TopicList",panel.topics);
+                ClearChats();
+                Btn("Detach").IsEnabled = panel.topics.Length > 0;
+                Btn("Change").IsEnabled = panel.topics.Length > 0 && Selected("TopicAccount") != null && profile.Input && panel.restoring;
+                Btn("Chats").IsEnabled = Selected("TopicAccount") != null && profile.Input && panel.restoring;
+                if (quotaRevision != panel.revision) Find<StackPanel>("QuotaRows").Children.Clear();
+                Find<TabControl>("ManageTabs").IsEnabled = true;
+                if (Find<TabControl>("ManageTabs").SelectedIndex == 1) await Limits();
+            } finally { loading = false; }
+        }
+        void Details() {
+            var row = Selected("AccountList");
+            bool ok = row != null && !String.IsNullOrEmpty(row.id);
+            Label("Details").Text = row == null ? "Conecte uma conta abaixo." : row.label + "   ·   " +
+                (!ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
+            Find<TextBox>("Alias").Text = ok && !row.name.StartsWith("Conta ") ? row.name : "";
+            Btn("Rename").IsEnabled = Btn("ForgetAccount").IsEnabled = ok;
+            Btn("SelectPrivate").IsEnabled = ok && row.granted && panel.restoring && profile.Input;
+            Btn("Grant").IsEnabled = ok && (profile.Input || row.granted);
+            Btn("Grant").Content = ok && row.granted ? "Revogar envio" : "Autorizar envio";
+        }
+        async Task Limits() {
+            var rows = Find<StackPanel>("QuotaRows");
+            if (panel == null) return;
+            if (DateTime.UtcNow < lastQuery.AddSeconds(60)) {
+                Say("Aguarde um minuto entre consultas de limites.");
+                if (rows.Children.Count == 0) Label("QuotaTime").Text = "Aguarde um minuto e clique em Atualizar.";
+                return;
+            }
+            lastQuery = DateTime.UtcNow;
+            Label("QuotaTime").Text = "Consultando limites das contas…";
+            var result = await Admin("limits");
+            if (result == null || result.limits.Length != panel.rows.Length) {
+                Label("QuotaTime").Text = "Sem atualização. Confira as sessões."; return;
+            }
+            rows.Children.Clear();
+            quotaRevision = panel.revision;
+            for (int i=0;i<panel.rows.Length;i++) {
+                var body = new StackPanel();
+                body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
+                body.Children.Add(new TextBlock { Text=result.limits[i], TextWrapping=TextWrapping.Wrap,
+                    Margin=new Thickness(0,6,0,0), Foreground=System.Windows.Media.Brushes.DarkSlateGray });
+                rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=body });
+            }
+            Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :
+                "Disponibilidade atualizada às " + DateTime.Now.ToString("HH:mm:ss");
+        }
+        void ClearChats() {
+            cursor = "";
+            Fill("ChatList",new Choice[0]);
+            Btn("More").Visibility = Visibility.Collapsed;
+            Find<TextBox>("TopicId").Clear();
+        }
+        async Task Chats(bool more) {
+            var result = await Admin("chats", more ? cursor : "", Selected("TopicAccount"));
+            if (result == null) return;
+            var previous = ListBoxFor("ChatList").ItemsSource as Choice[];
+            Fill("ChatList",more ? previous.Concat(result.chats).ToArray() : result.chats);
+            if (more && result.chats.Length > 0) ListBoxFor("ChatList").SelectedIndex = previous.Length;
+            cursor = result.cursor;
+            Btn("More").Visibility = String.IsNullOrEmpty(cursor) ? Visibility.Collapsed : Visibility.Visible;
+            if (ListBoxFor("ChatList").Items.Count == 0) Say("Nenhuma conversa disponível neste projeto.");
+        }
+        async Task Change(string op, string value="", Choice account=null, Choice chat=null, string question=null) {
+            if (question != null && !Confirm(question)) return;
+            bool resume = worker != null;
+            if (resume && !await Stop()) return;
+            string feedback = null;
+            try {
+                Say(op=="add" ? "Conclua o login no PC e confirme o espaço. O bot aguardará o fim do cadastro." :
+                    "Aguarde a conclusão e confira se há uma confirmação no PC.");
+                var result = await Admin(op,value,account,chat);
+                if (result != null) feedback = result.message;
+                await LoadAccounts();
+            } finally { if (resume && !closing) Start(); }
+            if (feedback != null) {
+                Say(feedback);
+                if (feedback != "Alteração salva.") Info(feedback);
+            }
+        }
+        void BindAdmin() {
+            ListBoxFor("AccountList").SelectionChanged += (s,e)=>Details();
+            ListBoxFor("TopicAccount").SelectionChanged += (s,e)=>ClearChats();
+            ListBoxFor("ChatList").SelectionChanged += (s,e)=>{
+                Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = Selected("ChatList") != null;
+            };
+            Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = false;
+            var tabs = Find<TabControl>("ManageTabs");
+            tabs.SelectionChanged += async (s,e)=>{
+                if (e.OriginalSource == tabs && !loading && tabs.SelectedIndex == 1) await Run(Limits);
+            };
+            Bind("Reload",LoadAccounts);
+            Bind("Chats",()=>Chats(false));
+            Bind("More",()=>Chats(true));
+            Bind("Add",()=>Change("add",Selected("Browser").id,null,null,
+                "Conectar um espaço para limites? Reconectar o mesmo espaço substitui a sessão e exige nova autorização de envio. Se escolher copiar, o link privado substituirá a área de transferência."));
+            Bind("Rename",()=>Change("rename",Input("Alias"),Selected("AccountList")));
+            Bind("SelectPrivate",()=>Change("select","",Selected("AccountList"),null,
+                "Usar " + Selected("AccountList").Title + " no privado? A próxima mensagem confirmada poderá compartilhar o contexto original da conversa com essa conta e espaço."));
+            Bind("Grant",()=>Change("permission","",Selected("AccountList")));
+            Bind("ForgetAccount",()=>Change("remove","",Selected("AccountList"),null,
+                "Remover a sessão de limites de " + Selected("AccountList").Title + "? Revogue os envios antes. O Desktop continuará conectado."));
+            Bind("Switch",()=>Change("switch","",null,null,
+                panel.automatic ? "Desativar a troca automática de conta?" : "Ativar a troca automática entre contas autorizadas quando o limite acabar?"));
+            Bind("GroupAction",()=>Change(panel.linked ? "unlink" : "group",Input("GroupId"),null,null,
+                panel.linked ? "Desvincular o grupo e todos os tópicos? As mensagens e fixados permanecerão no Telegram." : null));
+            Bind("CreateTopic",()=>Change("create","",Selected("TopicAccount"),Selected("ChatList")));
+            Bind("Attach",()=>Change("attach",Input("TopicId"),Selected("TopicAccount"),Selected("ChatList")));
+            Bind("Change",()=>Change("change",Selected("TopicList").id,Selected("TopicAccount")));
+            Bind("Detach",()=>Change("detach",Selected("TopicList").id,null,null,
+                "Desvincular " + Selected("TopicList").name + "? As mensagens e fixados permanecerão no Telegram."));
+        }
+    }
+}

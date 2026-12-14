@@ -189,7 +189,7 @@ def confirm_at_pc(text, title="Telecode AI · Limites do Codex"):
     return prompt(None, text, title, 0x10000 | 0x100 | 0x24, 0, 90000) == 6
 
 
-async def enroll(gate, owner, scope, *, from_telegram=False, destination="edge", on_copied=None):
+async def enroll(gate, owner, scope, *, from_telegram=False, confirm_local=False, destination="edge", on_copied=None):
     """Abrir o fluxo nativo no PC. A página de retorno pertence ao Codex local."""
     verify_scope(gate, owner, scope)
     browser = login_destinations().get(destination)
@@ -226,7 +226,7 @@ async def enroll(gate, owner, scope, *, from_telegram=False, destination="edge",
                         raise DesktopError("O espaço mudou durante o cadastro.")
                     await checked_limits(rpc, gate, owner, scope, tag, saved)
             label = identity.label or "E-mail indisponível"
-            if from_telegram and not await asyncio.to_thread(
+            if (from_telegram or confirm_local) and not await asyncio.to_thread(
                     confirm_at_pc, f"Permitir consultas de limites para {label} · "
                     f"{workspace_label(identity.workspace_type)} no Telegram pareado?\n\n"
                     "O bot não poderá abrir conversas ou usar resets por este vínculo. "

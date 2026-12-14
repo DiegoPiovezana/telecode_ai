@@ -1,0 +1,119 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from bot import windows_admin as admin
+from core.access_key import AccessGate
+from core.desktop_outbox import Outbox
+from core.telegram_settings import preferences, save_forum
+from core.usage_profiles import write_catalog, scope_for, read_catalog
+
+
+@unittest.skipUnless(os.name == "nt", "Windows")
+class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.project = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(self.project)))
+        self.gate = AccessGate(self.project / "access.json")
+        self.gate.pair(42, desktop_identity="local")
+        self.scope = scope_for(self.gate, 42)
+        self.box = Outbox(self.project / "pending.sqlite")
+        self.enterContext(patch("core.desktop.AccessGate", return_value=self.gate))
+        self.enterContext(patch("core.desktop.Outbox", return_value=self.box))
+        self.records = {"c"*64: dict(profile="e"*32, kind="business")}
+        write_catalog(self.gate, 42, self.scope, self.records)
+
+    async def call(self, op, panel=None, value="", **kw):
+        data = dict(op=op, value=value, **kw)
+        if panel:
+            data.update(revision=panel["revision"], account=panel["rows"][0]["id"])
+        return await admin.manage(dict(project=str(self.project), token="123456:TEST", input=True, options=data))
+
+    async def test_select_and_reject_changed_tree(self):
+        self.records["c"*64]["projects"] = [admin.project_key(self.project)]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+
+        async def choose(service, owner, route):
+            service.route, service.session = route, "test-session"
+
+        with patch.object(admin.AccountDesktop, "choose", choose):
+            await self.call("select", panel)
+            self.assertTrue((await self.call("panel"))["rows"][0]["active"])
+            saved = preferences(self.gate, 42, self.scope)["selection"]
+            saved.update(thread_id="chat", tree="f"*64)
+            admin.save_selection(self.gate, 42, self.scope, saved)
+            view = admin.SimpleNamespace(thread_id="chat", session="changed", provider="other")
+            with patch.object(admin.AccountDesktop, "history", AsyncMock(return_value=(view, "", [], None))):
+                with self.assertRaises(admin.PanelError):
+                    await self.call("select", await self.call("panel"))
+            self.assertEqual(preferences(self.gate, 42, self.scope)["selection"], saved)
+
+    async def test_group_authorization_requires_verified_owner_and_confirmation(self):
+        bot = AsyncMock()
+        bot.__aenter__.return_value = bot
+        with patch.object(admin, "Bot", return_value=bot), \
+                patch.object(admin, "inspect_group", AsyncMock(return_value="Grupo")), \
+                patch("bot.forum.inspect_group", AsyncMock(return_value="Grupo")), \
+                patch("bot.forum.confirm_at_pc", return_value=True) as confirm:
+            await self.call("group", await self.call("panel"), "-100123")
+            confirm.assert_called_once()
+        self.assertTrue((await self.call("panel"))["linked"])
+
+    async def test_alias_and_stale_requests(self):
+        panel = await self.call("panel")
+        self.assertNotIn("e"*32, str(panel))
+        await self.call("rename", panel, "Principal")
+        self.assertEqual((await self.call("panel"))["rows"][0]["name"], "Principal")
+        with self.assertRaises(admin.PanelError):
+            await self.call("switch", panel)
+        fresh = await self.call("panel")
+        await self.call("switch", fresh)
+        self.assertTrue((await self.call("panel"))["automatic"])
+
+    async def test_limits_match_usage(self):
+        panel = await self.call("panel")
+        with patch.object(admin, "collect_usage", AsyncMock(return_value=["Conta\nOrigem\n5h · 90%\nSemanal · 20%\nResets bancados · 0"])):
+            result = await self.call("limits", panel)
+        self.assertEqual(result["limits"], ["5h · 90%\nSemanal · 20%\nResets bancados · 0"])
+
+    async def test_queue_grants_and_removal(self):
+        panel = await self.call("panel")
+        receipt = self.box.reserve("thread", "tag")
+        with self.assertRaises(admin.PanelError):
+            await self.call("remove", panel)
+        self.box.finish(receipt)
+        self.records["c"*64]["projects"] = [admin.project_key(self.project)]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        with self.assertRaises(admin.PanelError):
+            await self.call("remove", await self.call("panel"))
+        self.records["c"*64]["projects"] = []
+        write_catalog(self.gate, 42, self.scope, self.records)
+        with patch.object(admin, "retire_profile", AsyncMock(return_value=True)) as retire:
+            await self.call("remove", await self.call("panel"))
+            retire.assert_awaited_once_with("e"*32)
+        self.assertFalse(read_catalog(self.gate, 42, self.scope))
+
+    async def test_topics_preserve_siblings_and_reject_stale_detach(self):
+        panel = await self.call("panel")
+        group = dict(chat=-100123, project=admin.project_key(self.project), key="safe",
+                     topics={k: dict(saved=dict(account=panel["rows"][0]["id"])) for k in ["4","6"]})
+        save_forum(self.gate, 42, self.scope, group)
+        panel = await self.call("panel")
+        with self.assertRaises(admin.PanelError):
+            await self.call("remove", panel)
+        await self.call("detach", panel, "4")
+        with self.assertRaises(admin.PanelError):
+            await self.call("unlink", panel)
+        saved = preferences(self.gate, 42, self.scope)["forum"]
+        self.assertEqual(list(saved["topics"]), ["6"])
+        await self.call("unlink", await self.call("panel"))
+        self.assertNotIn("forum", preferences(self.gate, 42, self.scope))
+
+    async def test_unauthorized_route_and_invalid_group(self):
+        panel = await self.call("panel")
+        for op in ("group", "chats", "create", "select"):
+            with self.assertRaises(admin.PanelError):
+                await self.call(op, panel, "123")

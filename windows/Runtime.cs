@@ -73,7 +73,7 @@ namespace Telecode {
 
     sealed class Worker : IDisposable {
         readonly Process process;
-        public Worker(Profile config, string action, string testRoot = null) {
+        public Worker(Profile config, string action, string testRoot = null, object options = null) {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             var info = new ProcessStartInfo(Path.Combine(root, @"runtime\python.exe"), "-I -B -u -X utf8 bridge.py") {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true,
@@ -88,7 +88,7 @@ namespace Telecode {
             process = Process.Start(info);
             process.BeginErrorReadLine(); // Não persistir dados do transporte.
             Write(new JavaScriptSerializer().Serialize(new {
-                action = action, source = config.Source, scope = config.Scope, token = config.Token, project = config.Project, input = config.Input
+                options = options, action = action, source = config.Source, scope = config.Scope, token = config.Token, project = config.Project, input = config.Input
             }));
         }
         public void Write(string text) {

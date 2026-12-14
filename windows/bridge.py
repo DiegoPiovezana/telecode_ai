@@ -217,27 +217,22 @@ def main():
     if not re.fullmatch(r"\d{5,18}:[a-zA-Z0-9_-]{25,128}", token):
         return emit("INVALID")
     Config.TELEGRAM_BOT_TOKEN = token
-    if action == "summary":
-        from core.usage_profiles import scope_for, read_catalog
-        from core.telegram_settings import preferences, nickname
-        from core.access_key import WORKSPACE_TYPES
-        gate = AccessGate()
-        owner = gate.paired_user_id()
-        scope = scope_for(gate, owner)
-        key = project_key(Path(req["project"]))
-        records = read_catalog(gate, owner, scope)
-        values = preferences(gate, owner, scope)
-        forum = values.get("forum") or {}
-        linked = forum.get("project") == key
-        rows = []
-        for i, (tag, record) in enumerate(records.items(), 1):
-            alias = values["names"].get(tag)
-            name = nickname(alias) if alias else f"Conta {i}"
-            kind = WORKSPACE_TYPES.get(record.get("kind"), "Codex")
-            allowed = req.get("input") is True and key in record.get("projects", [])
-            rows.append(f"{name} · {kind}" + (" · envio autorizado" if allowed else " · só limites"))
-        topics = len(forum["topics"]) if linked else -1
-        return emit(f"SUMMARY|{topics}|" + "|".join(sorted(rows, key=str.casefold)))
+    if action == "admin":
+        from bot.windows_admin import manage, PanelError
+        from core.desktop_rpc import DesktopError
+        write = req["options"]["op"] not in ("panel", "limits", "chats")
+        if write and not acquire_single_instance():
+            return emit("DUPLICATE")
+        try:
+            result = asyncio.run(manage(req))
+            return emit("DATA|" + json.dumps(result, ensure_ascii=True))
+        except PanelError as exc:
+            return emit("NOTICE|" + str(exc))
+        except DesktopError:
+            return emit("NOTICE|Operação recusada. Confira a sessão, o apelido, o projeto e as permissões do grupo.")
+        finally:
+            if write:
+                release_single_instance()
     if action in ("hooks", "remove"):
         if action == "hooks" and not AccessGate().paired_user_id():
             return emit("UNPAIRED")

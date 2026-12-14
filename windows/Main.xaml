@@ -126,17 +126,78 @@
           </StackPanel>
           <StackPanel Name="Accounts">
             <TextBlock Style="{StaticResource Heading}" Text="Contas e tópicos"/>
-            <TextBlock Style="{StaticResource Note}" Text="Configuração do projeto neste computador"/>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Name="Counts" FontWeight="SemiBold" FontSize="16"/>
-              <TextBlock Name="Aliases" Style="{StaticResource Note}" Margin="0,6,0,8"/>
-              <TextBlock Text="Use /accounts no chat privado para adicionar contas, editar apelidos e autorizar envios." Style="{StaticResource Note}" Margin="0"/>
-            </StackPanel></Border>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Name="Topics" FontWeight="SemiBold" FontSize="16"/>
-              <TextBlock Name="TopicHelp" Style="{StaticResource Note}" Margin="0,7,0,0"/>
-            </StackPanel></Border>
-            <WrapPanel><Button Name="Private" Style="{StaticResource Primary}" Content="Abrir chat privado ↗"/><Button Name="Reload" Content="Atualizar dados"/></WrapPanel>
+            <DockPanel Margin="0,0,0,8">
+              <Button DockPanel.Dock="Right" Name="Reload" Content="Atualizar" Margin="0"/>
+              <TextBlock Name="Counts" VerticalAlignment="Center" Foreground="#475970"/>
+            </DockPanel>
+            <TabControl Name="ManageTabs" Background="#F5F7FB" BorderThickness="0" Padding="0,12,0,0">
+              <TabItem Header="Contas" Padding="20,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Conta cadastrada"/>
+                    <ComboBox Name="AccountList" Margin="0,6,0,6" Padding="8" DisplayMemberPath="Title"/>
+                    <TextBlock Name="Details" Foreground="#475970" Margin="0,0,0,8"/>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Name="Rename" Content="Salvar apelido" Margin="8,0,0,0"/>
+                      <TextBox Name="Alias" MaxLength="20" Padding="8" ToolTip="Deixe em branco para remover o apelido"/>
+                    </DockPanel>
+                    <WrapPanel Margin="0,10,0,0">
+                      <Button Name="SelectPrivate" Content="Usar no privado" Style="{StaticResource Primary}"/>
+                      <Button Name="Grant" Content="Autorizar envio"/>
+                      <Button Name="ForgetAccount" Content="Remover" Foreground="#932F41"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Adicionar ou reconectar"/>
+                    <DockPanel Margin="0,6,0,0">
+                      <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Conectar" Margin="8,0,0,0"/>
+                      <ComboBox Name="Browser" DisplayMemberPath="name" Padding="8"/>
+                    </DockPanel>
+                  </StackPanel></Border>
+                  <Button Name="Switch" HorizontalAlignment="Left" Content="Troca automática"/>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="Limites" Padding="20,8">
+                <StackPanel>
+                  <TextBlock Name="QuotaTime" Style="{StaticResource Note}"/>
+                  <StackPanel Name="QuotaRows"/>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="Tópicos" Padding="20,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Name="Topics" FontWeight="SemiBold"/>
+                    <TextBlock Name="TopicHelp" Style="{StaticResource Note}" Margin="0,6,0,8"/>
+                    <DockPanel>
+                      <Button Name="GroupAction" DockPanel.Dock="Right" Content="Vincular grupo" Margin="8,0,0,0"/>
+                      <TextBox Name="GroupId" MaxLength="19" Padding="8" ToolTip="ID do supergrupo, começando por -100"/>
+                    </DockPanel>
+                  </StackPanel></Border>
+                  <StackPanel Name="TopicTools">
+                    <Border Style="{StaticResource Card}"><StackPanel>
+                      <TextBlock Text="Conta autorizada para o tópico" FontWeight="SemiBold"/>
+                      <ComboBox Name="TopicAccount" DisplayMemberPath="Title" Padding="7" Margin="0,6,0,10"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Name="Chats" Content="Listar conversas" Margin="8,0,0,0"/>
+                        <ComboBox Name="ChatList" DisplayMemberPath="name" Padding="7"/>
+                      </DockPanel>
+                      <Button Name="More" Content="Mais conversas" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                      <Button Name="CreateTopic" Style="{StaticResource Primary}" Content="Criar tópico com o nome da conversa" HorizontalAlignment="Left" Margin="0,10,0,8"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Name="Attach" Content="Vincular tópico existente" Margin="8,0,0,0"/>
+                        <TextBox Name="TopicId" MaxLength="10" Padding="7" ToolTip="Número do tópico existente"/>
+                      </DockPanel>
+                      <TextBlock Text="Para um tópico existente, informe o número do tópico." FontSize="12"/>
+                    </StackPanel></Border>
+                    <Border Style="{StaticResource Card}"><StackPanel>
+                      <TextBlock Text="Tópicos vinculados" FontWeight="SemiBold"/>
+                      <ComboBox Name="TopicList" DisplayMemberPath="name" Padding="7" Margin="0,6,0,10"/>
+                      <WrapPanel><Button Name="Change" Content="Usar conta escolhida"/><Button Name="Detach" Content="Desvincular tópico"/></WrapPanel>
+                    </StackPanel></Border>
+                  </StackPanel>
+                </StackPanel>
+              </TabItem>
+            </TabControl>
           </StackPanel>
           <StackPanel Name="Versions">
             <TextBlock Style="{StaticResource Heading}" Text="Atualizações"/>

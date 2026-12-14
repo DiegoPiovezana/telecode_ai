@@ -11,7 +11,7 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace Telecode {
-    sealed class Shell {
+    sealed partial class Shell {
         readonly Window window = (Window)XamlReader.Parse(Updates.Resource("screen"));
         readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
         readonly DispatcherTimer timer = new DispatcherTimer();
@@ -51,30 +51,6 @@ namespace Telecode {
                 };
             }
         }
-        async Task LoadAccounts() {
-            Label("Counts").Text = "Consultando contas…";
-            Label("Aliases").Text = Label("Topics").Text = "";
-            try {
-#if TEST
-                await Task.CompletedTask;
-                string result = "SUMMARY|2|Trabalho · Business · envio autorizado|Casa · Pessoal · só limites";
-#else
-                string result = await Worker.Request(profile, "summary");
-#endif
-                DisplayAccounts(result);
-            } catch (Exception) {
-                Label("Counts").Text = "Dados indisponíveis. Confira o vínculo e o projeto.";
-            }
-        }
-        void DisplayAccounts(string result) {
-            string[] fields = result.Split('|');
-            if (fields.Length < 3 || fields[0] != "SUMMARY") throw new InvalidDataException();
-            int count = fields[2].Length == 0 ? 0 : fields.Length - 2;
-            Label("Counts").Text = count == 1 ? "1 conta cadastrada" : count + " contas cadastradas";
-            Label("Aliases").Text = String.Join("\n", fields, 2, count);
-            Label("Topics").Text = fields[1] == "-1" ? "Nenhum grupo vinculado ao projeto" :
-                "Grupo vinculado · " + fields[1] + (fields[1] == "1" ? " tópico" : " tópicos");
-        }
         void Show(string target) {
             page = target;
             foreach (FrameworkElement item in Find<Grid>("Pages").Children)
@@ -108,11 +84,7 @@ namespace Telecode {
                 Btn("Cancel").Visibility = String.IsNullOrEmpty(profile.Project) ? Visibility.Collapsed : Visibility.Visible;
                 Say("A leitura é o padrão. A conta ativa do Codex Desktop será preservada.");
             }
-            if (page == "Accounts") {
-                Label("TopicHelp").Text = profile.Input ? "Use /topicos no chat privado para vincular o grupo ou criar tópicos de conversas." :
-                    "Para usar tópicos, habilite envios confirmados em Meu bot → Configurar.";
-                Say("A administração das contas e dos tópicos fica no chat privado do bot.");
-            }
+            if (page == "Accounts") Say("As alterações aguardam o bot ficar livre e pausam a conexão temporariamente.");
             if (page == "Versions") {
                 Box("Automatic").IsChecked = profile.Auto;
                 Label("Installed").Text = "Versão instalada · " + Updates.Current;
@@ -399,7 +371,7 @@ namespace Telecode {
             Application.Current.Shutdown();
         }
 #if TEST
-        internal Shell(Profile demo) { LoadIcon(); Navigation(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal Shell(Profile demo) { LoadIcon(); Navigation(); BindAdmin(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
         internal void TestNavigation() {
             Show("Home");
             foreach (var tab in new [] { "Accounts", "Versions", "Home" }) {
@@ -409,8 +381,12 @@ namespace Telecode {
             }
         }
         internal FrameworkElement Preview(string target) {
-            Show(target);
-            if (target == "Accounts") DisplayAccounts("SUMMARY|2|Trabalho · Business · envio autorizado|Casa · Pessoal · só limites");
+            if (target == "Limits" || target == "Topics") {
+                Show("Accounts");
+                Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : 2;
+            } else Show(target);
+            if (target == "Accounts") LoadAccounts().GetAwaiter().GetResult();
+            if (target == "Accounts") Find<TabControl>("ManageTabs").SelectedIndex = 0;
             return (FrameworkElement)window.Content;
         }
 #endif
@@ -461,8 +437,7 @@ namespace Telecode {
             Bind("Toggle", Toggle);
             Bind("Revoke", Revoke);
             Navigation();
-            Btn("Private").Click += (s,e) => Link(profile.Name);
-            Bind("Reload", LoadAccounts);
+            BindAdmin();
             Bind("CheckNow", () => Update(true));
             Bind("SaveAuto", () => {
                 bool previous = profile.Auto;
