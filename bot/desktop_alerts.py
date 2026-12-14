@@ -1,0 +1,320 @@
+"""Monitor privado do Desktop. A navegação e o envio continuam independentes."""
+
+import asyncio
+import hmac
+import logging
+import time
+from collections import deque
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import TelegramError
+
+from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, styled
+from core.account_desktop import AccountDesktop
+from core.alert_signals import read_signals, turn_key
+from core.conversation_routes import project_key
+from core.desktop import Desktop
+from core.desktop_alerts import activity, live_status
+from core.desktop_profiles import profile, workspace_label
+from core.desktop_rpc import DesktopError, canonical_id
+from core.telegram_settings import alerts_enabled, names
+from core.usage_profiles import account_emails, list_accounts, scope_for
+
+logger = logging.getLogger(__name__)
+EVENTS = {
+    "completed": "✅ Turno concluído",
+    "failed": "❌ Falha na conversa",
+    "interrupted": "⏹ Turno interrompido",
+    "approval": "🔐 Aprovação solicitada no PC",
+    "question": "❓ Pedido de resposta no PC",
+}
+BALANCE = {
+    "weekly": "🔴 Limite semanal esgotado",
+    "short": "🟠 Limite de 5h esgotado",
+    "error": "⚠️ Falha ao consultar limites. Confira a sessão em /accounts.",
+}
+
+
+def permitted(service, owner, scope, tag):
+    if not alerts_enabled(service.gate, owner, scope):
+        return False
+    if tag in service.gate.desktop_tags(owner):
+        return True
+    return isinstance(service, AccountDesktop) and any(
+        row.tag == tag and row.granted for row in service.routes(owner))
+
+
+def link(service, owner, scope, tid, tag):
+    proof = service.gate.usage_catalog_proof(owner, "alert:v1:" + scope, [project_key(service.project), tid, tag])
+    return f"alert:{tid}:{proof[:20]}"
+
+
+async def open_alert(update, context, panel, token, cursor=None, index=0):
+    """Ler o turno original em uma sessão separada, sem modificar a conta ou o fixado."""
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    scope = scope_for(service.gate, owner)
+    parts = token.split(":")
+    if len(parts) != 3 or not canonical_id(parts[1]) or not token.isascii():
+        raise DesktopError("Atalho inválido.")
+    tid = parts[1]
+    tags = service.gate.desktop_tags(owner)
+    routes = service.routes(owner) if isinstance(service, AccountDesktop) else ()
+    allowed = set(tags) | {row.tag for row in routes if row.granted}
+    tag = next((t for t in allowed if hmac.compare_digest(token, link(service, owner, scope, tid, t))), None)
+    if not tag or not permitted(service, owner, scope, tag):
+        raise DesktopError("Alerta desativado ou acesso alterado. Confira /accounts.")
+    route = next((r for r in routes if r.tag == tag and r.granted), None)
+    if route:
+        probe = AccountDesktop(service.project, True, gate=service.gate, connector=service.connector,
+                               outbox=service.outbox, worker=service.worker)
+        await probe.choose(owner, route)
+    else:
+        probe = Desktop(service.project, gate=service.gate, connector=service.connector, outbox=service.outbox)
+        current = await probe.accounts(owner)
+        if current.active != tag:
+            raise DesktopError("A sessão original não está acessível. Confira /accounts.")
+        await probe.select(owner, current)
+    view, title, content, older = await probe.history(owner, tid, cursor, structured=True)
+    if view.thread_id != tid or view.stamp[0] != tag or not permitted(service, owner, scope, tag):
+        raise DesktopError("O acesso à conversa mudou.")
+    pages = list(body_pages(content))
+    index = min(index, len(pages) - 1)
+    buttons = []
+    if index:
+        buttons.append(("Parte anterior", ("alert_page", token, cursor, index - 1)))
+    if index + 1 < len(pages):
+        buttons.append(("Próxima parte", ("alert_page", token, cursor, index + 1)))
+    if older:
+        buttons.append(("Turno anterior", ("alert_page", token, older, 0)))
+    buttons.append(("🔄 Atualizar", ("alert_page", token, None, 0)))
+    if getattr(service, "route", None) and service.route.tag == tag:
+        buttons.append(("📌 Selecionar conversa", ("read", tid, None, 0, view)))
+    context.user_data.pop("target", None)
+    context.user_data.pop("editing_alias", None)
+    context.user_data.pop("restored_at", None)
+    await panel(update, context, f"💬 {' '.join(title.split())[:72]}\n👁 Somente leitura · {index + 1}/{len(pages)}"
+                f"\n\n{pages[index].text}", buttons + [ACCOUNTS, HOME])
+
+
+class Alerts:
+    def __init__(self, application):
+        self.app = application
+        self.service = application.bot_data["desktop"]
+        self.reset(None)
+
+    def reset(self, binding):
+        self.binding = binding
+        self.since = int(time.time())
+        self.turns = {}
+        self.waiting = {}
+        self.accounts = {}
+        self.errors = {}
+        self.pending = deque(maxlen=100)
+        self.next_live = 0
+        self.seen_signals = {}
+
+    def bind(self):
+        gate = self.service.gate
+        owner = gate.paired_user_id()
+        if owner:
+            scope = scope_for(gate, owner)
+            if alerts_enabled(gate, owner, scope):
+                return owner, scope
+
+    async def conversations(self, owner, scope):
+        service = self.service
+        if not service.project:
+            return
+        rows = await asyncio.to_thread(activity, service, owner)
+        allowed = set(service.gate.desktop_tags(owner))
+        if isinstance(service, AccountDesktop):
+            allowed.update(row.tag for row in service.routes(owner) if row.granted)
+        latest, legacy = {}, {}
+        for tid, item in rows.items():
+            latest[tid] = (item.turn, item.status, item.tag)
+            before = self.turns.get(tid)
+            if (before == latest[tid] or item.status not in EVENTS
+                    or (not before and (not item.completed or item.completed < self.since))
+                    or (before and before[2] != item.tag) or service.outbox.pending(tid)):
+                continue
+            if item.tag in allowed:
+                self.pending.append((item.tag, item.status, item))
+            elif not item.tag:
+                legacy[tid] = item
+        self.turns = latest
+        try:
+            signals = await asyncio.to_thread(read_signals, service.project)
+        except Exception as exc:
+            logger.debug("Sinais do Codex indisponíveis (%s)", type(exc).__name__)
+            signals = {}
+        requests = {}
+        for tid, item in rows.items():
+            if item.status != "inProgress":
+                continue
+            key = turn_key(item.turn)
+            signal = signals.get(key)
+            if not signal or signal[1] < self.since or self.seen_signals.get(key) == signal:
+                continue
+            if item.tag in allowed:
+                requests[tid] = (item.tag, signal[0])
+            elif not item.tag:
+                legacy[tid] = item
+        if not requests and not legacy and time.monotonic() < self.next_live:
+            return
+        self.next_live = time.monotonic() + 30
+        try:
+            live = await live_status(service, owner, {tid for tid, item in rows.items()
+                                     if not item.tag or item.tag in allowed}, legacy)
+        except (OSError, DesktopError, ValueError, KeyError):
+            live = {tid: (tag, event) for tid, (tag, turn, event) in self.waiting.items()
+                    if tid in rows and rows[tid].turn == turn and rows[tid].status == "inProgress"}
+        for tid, item in legacy.items():
+            if tid in live and live[tid][1] == "visible":
+                if item.status == "inProgress":
+                    requests[tid] = (live[tid][0], signals[turn_key(item.turn)][0])
+                else:
+                    self.pending.append((live[tid][0], item.status, item))
+        live.update(requests)
+        waiting = {}
+        for tid, (tag, event) in live.items():
+            item = rows.get(tid)
+            if (not item or tag not in allowed or item.tag not in (None, tag)
+                    or event not in ("question", "approval")):
+                continue
+            waiting[tid] = (tag, item.turn, event)
+            if tid in requests:
+                key = turn_key(item.turn)
+                self.seen_signals[key] = signals[key]
+            if waiting[tid] != self.waiting.get(tid) or tid in requests:
+                self.pending.append((tag, event, item))
+        self.waiting = waiting
+        self.seen_signals = {key: value for key, value in self.seen_signals.items() if key in signals}
+
+    async def quotas(self, owner, scope):
+        service = self.service
+        gate = service.gate
+        rows = list_accounts(gate, owner, scope)
+        active = None
+        if any(not row.profile_id for row in rows):
+            try:
+                async with service.connector(allow_input=False) as rpc:
+                    active = (await profile(gate, owner, rpc)).active
+            except (DesktopError, OSError, ValueError):
+                pass
+        visible = {row.tag for row in rows if row.profile_id or row.tag == active}
+        limits = {}
+        await account_emails(gate, owner, scope, rows, visible, limits=limits,
+                             active=active, desktop=service.connector)
+        if self.bind() != (owner, scope):
+            return
+        for row in rows:
+            tag = row.tag
+            if tag not in visible:
+                continue
+            status = limits.get(tag)
+            short, week = status.remaining[:2] if status else (None, None)
+            value = ("weekly" if week == 0 else "short" if short == 0 else
+                     "error" if None in (short, week) else "ok")
+            self.errors[tag] = self.errors.get(tag, 0) + 1 if value == "error" else 0
+            if self.errors[tag] == 1:
+                continue
+            previous = self.accounts.get(tag)
+            if value in BALANCE and value != previous and (previous is not None or value == "error"):
+                self.pending.append((tag, value, None))
+            self.accounts[tag] = value
+
+    async def deliver(self, owner, scope):
+        for _ in range(min(5, len(self.pending))):
+            tag, event, item = self.pending.popleft()
+            if self.bind() != (owner, scope) or self.app.bot_data.get("alerts") is not self:
+                return
+            service = self.service
+            if item:
+                if not permitted(service, owner, scope, tag) or service.outbox.pending(item.tid):
+                    continue
+                if self.turns.get(item.tid) != (item.turn, item.status, item.tag):
+                    continue
+                if event in ("approval", "question") and self.waiting.get(item.tid) != (tag, item.turn, event):
+                    continue
+                token = link(service, owner, scope, item.tid, tag)
+                text = f"{EVENTS[event]}\n\n💬 {item.name}\n📁 {service.project.name[:60]}"
+                keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("💬 Abrir conversa", callback_data=token)]])
+            else:
+                rows = list_accounts(service.gate, owner, scope)
+                match = next(((i, r) for i, r in enumerate(rows, 1) if r.tag == tag), None)
+                if not match or self.accounts.get(tag) != event:
+                    continue
+                number, row = match
+                label = names(service.gate, owner).get(tag, f"Conta {number}")
+                text = f"{BALANCE[event]}\n\n👤 {label} · {workspace_label(row.kind)}"
+                keyboard = quick_keys([[("👤 Contas", "accounts")]])
+            try:
+                await self.app.bot.send_message(chat_id=owner, text=text, protect_content=True,
+                                                reply_markup=keyboard, **styled(text))
+            except TelegramError as exc:
+                logger.warning("Alerta não confirmado (%s)", type(exc).__name__)
+            if self.pending:
+                await asyncio.sleep(1.2)
+
+    async def account_loop(self):
+        while True:
+            await asyncio.sleep(20)
+            try:
+                bound = self.bind()
+                if not bound or bound != self.binding or getattr(self.service, "running", None):
+                    continue
+                await self.quotas(*bound)
+            except Exception as exc:
+                logger.warning("Consulta de alertas de conta indisponível (%s)", type(exc).__name__)
+            await asyncio.sleep(280)
+
+    async def close_signals(self):
+        if self.service.project:
+            try:
+                await asyncio.to_thread(read_signals, self.service.project, enabled=False)
+            except Exception as exc:
+                logger.debug("Encerramento dos sinais indisponível (%s)", type(exc).__name__)
+
+    async def run(self):
+        accounts = asyncio.create_task(self.account_loop())
+        try:
+            while True:
+                await asyncio.sleep(15)
+                try:
+                    bound = self.bind()
+                    if self.binding != bound:
+                        if self.binding:
+                            await self.close_signals()
+                        self.reset(bound)
+                    if not bound:
+                        continue
+                    try:
+                        await self.conversations(*bound)
+                    except Exception as exc:
+                        logger.debug("Monitor de conversas indisponível (%s)", type(exc).__name__)
+                    await self.deliver(*bound)
+                except Exception as exc:
+                    logger.warning("Consulta de alertas indisponível (%s)", type(exc).__name__)
+        finally:
+            accounts.cancel()
+            await asyncio.gather(accounts, return_exceptions=True)
+            await self.close_signals()
+
+
+def start_alerts(application):
+    monitor = Alerts(application)
+    try:
+        monitor.reset(monitor.bind())
+    except (OSError, ValueError, DesktopError):
+        logger.warning("Preferências de alertas indisponíveis.")
+    application.bot_data["alerts"] = monitor
+    application.bot_data["alert_task"] = asyncio.create_task(monitor.run())
+
+
+async def stop_alerts(application):
+    application.bot_data.pop("alerts", None)
+    task = application.bot_data.pop("alert_task", None)
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

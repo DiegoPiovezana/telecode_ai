@@ -23,11 +23,26 @@ Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). S
 
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.
 
-O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. Após respostas, o bot consulta apenas essa conta, no máximo uma vez a cada 30 segundos. Respostas próximas são agrupadas. O bot não consulta saldos em segundo plano quando não há atividade, nem acompanha turnos iniciados exclusivamente no PC.
+O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. Após respostas, o bot consulta apenas essa conta, no máximo uma vez a cada 30 segundos. Respostas próximas são agrupadas. A atualização do fixado é independente dos [alertas do Desktop](#alertas-do-desktop).
 
 Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, o bot tenta retomar a seleção e atualizar o fixado. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 
 Os atalhos principais funcionam sem temporizador. Durante a execução do bot, os botões de leitura dos últimos 32 painéis podem ser usados por até 24 horas com o mesmo pareamento, projeto e sessão. O bot confere novamente o acesso e o histórico. Botões antigos que perderam a referência oferecem uma volta ao menu. Envios, cadastros e mudanças de permissão exigem o painel atual, de uso único, com validade máxima de 10 minutos. A [liberação de conversa](CONVERSAS.md#liberar-conversa-do-pc) possui prazos menores.
+
+### Alertas do Desktop
+
+O bot inicia com alertas ativos. Abra **/menu → 🔐 Permissões → 🔕 Desativar alertas** para silenciar o monitor ou **🔔 Ativar alertas** para voltar a receber avisos. A escolha fica nas preferências assinadas do pareamento. Desativar preserva as respostas solicitadas, o acompanhamento de envios e a seleção atual.
+
+- **Contas** — aproximadamente a cada cinco minutos o bot consulta os perfis cadastrados, inclusive os de limites. A primeira medição estabelece a referência. Há aviso quando o saldo de 5h ou semanal zera ou quando duas consultas seguidas não conseguem confirmar a disponibilidade. Uma conta sem perfil independente depende da sessão local correspondente. A verificação aguarda o fim de uma execução do bot.
+- **Conversas** — com projeto definido, o bot confere o último turno das conversas originais autorizadas cerca de cada 15 segundos. Avisa sobre conclusão, interrupção ou falha. Não abre arquivos de histórico nem envia o texto do turno automaticamente. O título e a pasta podem aparecer no chat privado. Os recibos em acompanhamento ficam com o fluxo de envio.
+- **Perguntas e aprovações** — o canal local do Codex é consultado aproximadamente a cada 30 segundos. Só é possível detectar pedidos que esse canal sinaliza enquanto estão ativos. Janelas de outros processos podem ficar invisíveis. Responda ou aprove no PC. O alerta não concede autorização.
+- **💬 Abrir conversa** — verifica o pareamento, a pasta, a permissão e a visibilidade atual do ID. Abre a leitura protegida do turno original no Telegram sem trocar a conta nem o fixado. Ao abrir, o painel anterior de confirmação deixa de valer. Quando a conta de envio coincide, **📌 Selecionar conversa** permite tornar essa conversa ativa.
+
+O [hook local do Codex](https://learn.chatgpt.com/docs/hooks) pode complementar o canal quando o Desktop roda em outro processo. Revise no Codex os eventos **PermissionRequest** e **PreToolUse** do Telecode AI. O segundo é restrito a ferramentas de pergunta compatíveis. O hook não interpreta perguntas em texto livre. O Codex entrega a entrada da chamada localmente. O script isolado descarta os argumentos, não responde ao pedido e grava somente o hash do turno, o tipo e o horário na caixa local do projeto. O monitor exige turno em andamento e autorização de leitura. Um aviso pode chegar após você já ter respondido.
+
+A caixa fica em `%LOCALAPPDATA%\TeleCodeAI\alerts`, separada dos históricos do Codex. O monitor descarta sinais com mais de dois minutos. Sem renovação pelo bot, a gravação para em até 75 segundos. Para desligar a integração no próprio Codex, desative os dois hooks nas configurações de Hooks. Para silenciar os alertas do bot use Permissões no Telegram.
+
+O monitor funciona enquanto o bot e o PC estão ligados. Consultas periódicas podem perder eventos breves ou intermediários. A fila de avisos fica em memória, com até 100 entradas e até cinco envios por ciclo. O bot evita repetir um estado contínuo e não repete entregas incertas. Com pareamento novo, a preferência volta ao padrão.
 
 ### Retomada automática
 

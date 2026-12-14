@@ -71,7 +71,7 @@ async def panel(update, context, text, buttons=(), *, body=None):
     # em histórico, pedido de autorização ou confirmação de um rascunho.
     # O Telegram não muda a proteção ao editar. Nunca converter um histórico
     # copiável em Contas, permissão ou confirmação na mesma mensagem.
-    if (query and not (isinstance(query.data, str) and query.data.startswith("pin:"))
+    if (query and not (isinstance(query.data, str) and query.data.startswith(("pin:", "alert:")))
             and getattr(query, "message", None) is not None
             and bool(getattr(query.message, "has_protected_content", None)) == protect):
         try:

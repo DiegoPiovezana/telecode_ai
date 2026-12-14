@@ -126,6 +126,8 @@ def run_desktop(token, project, allow_input):
         if paired:
             from bot.selection import restore_selection
             await restore_selection(application, paired)
+        from bot.desktop_alerts import start_alerts
+        start_alerts(application)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
         print("Telecode AI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 

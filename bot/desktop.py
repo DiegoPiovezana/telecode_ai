@@ -9,12 +9,13 @@ from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
 from bot.access import authorize
+from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
-from core.telegram_settings import copy_allowed, names, preferences, set_copy
+from core.telegram_settings import copy_allowed, names, preferences, set_alerts, set_copy
 from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
@@ -61,16 +62,24 @@ async def show_privacy(update, context):
     scope = scope_for(service.gate, owner)
     settings = preferences(service.gate, owner, scope)
     enabled = settings.get("allow_copy", False)
+    alerts = settings.get("alerts", True)
+    alert_status = "🔔 Alertas ativos" if alerts else "🔕 Alertas desativados"
+    alert_action = "🔕 Desativar alertas" if alerts else "🔔 Ativar alertas"
     restore = settings.get("auto_restore", True)
     resume_status = "🟢 Retomada automática ativa" if restore else "⚪ Retomada automática desativada"
     resume_action = "⏸ Desativar retomada" if restore else "▶️ Ativar retomada"
     status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
     action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
-    buttons = [(resume_action, ("set_restore", scope, not restore)), (action, ("set_copy", scope, not enabled))]
+    buttons = [(alert_action, ("set_alerts", scope, not alerts)),
+               (resume_action, ("set_restore", scope, not restore)),
+               (action, ("set_copy", scope, not enabled))]
     if isinstance(service, AccountDesktop):
         buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
     await panel(update, context,
-                f"🔐 Permissões do Telegram\n\n{resume_status}\n"
+                f"🔐 Permissões do Telegram\n\n{alert_status}\n"
+                "Avisos de contas e conversas do projeto, mesmo com outra conversa aberta. "
+                "Responda às perguntas e aprove ações no PC.\n\n"
+                f"{resume_status}\n"
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
                 "Desativar apaga a seleção salva e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
@@ -377,6 +386,9 @@ async def dispatch(update, context):
     context.bot_data["interaction"] = object()
     query = update.callback_query
     user_id = update.effective_user.id
+    if query and isinstance(query.data, str) and query.data.startswith("alert:"):
+        await query.answer()
+        return await open_alert(update, context, panel, query.data)
     if query:
         value = await take_action(update, context)
         if not value:
@@ -389,7 +401,14 @@ async def dispatch(update, context):
             args = []
         if action == "home":
             return await show_home(update, context)
-        if action in ("privacy", "set_copy", "set_restore"):
+        if action == "alert_page":
+            return await open_alert(update, context, panel, *args)
+        if action in ("privacy", "set_copy", "set_restore", "set_alerts"):
+            if action == "set_alerts":
+                set_alerts(service.gate, user_id, *args)
+                await stop_alerts(context.application)
+                if args[1]:
+                    start_alerts(context.application)
             if action == "set_restore":
                 remember(context, user_id, scope=args[0], enabled=args[1])
             if action == "set_copy":
@@ -582,10 +601,11 @@ def build_desktop_application(token, desktop):
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
-    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin):"))
+    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert):"))
     app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
+        await stop_alerts(application)
         tasks = list(application.bot_data.get("reply_tasks", ()))
         for task in tasks:
             task.cancel()

@@ -49,6 +49,8 @@ def preferences(gate, owner, scope):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
+        if type(values.get("alerts", True)) is not bool:
+            raise DesktopError(_INVALID)
         projects = values.get("auto_switch", [])
         if not isinstance(projects, list) or any(not re.fullmatch("[a-f0-9]{64}", key) for key in projects):
             raise DesktopError(_INVALID)
@@ -172,4 +174,16 @@ def set_switch(gate, owner, scope, project, enabled):
     else:
         projects.remove(project)
     values["auto_switch"] = sorted(projects)
+    _save(gate, owner, scope, values)
+
+
+def alerts_enabled(gate, owner, scope):
+    return preferences(gate, owner, scope).get("alerts", True)
+
+
+def set_alerts(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if type(enabled) is not bool or values.get("alerts", True) == enabled:
+        raise DesktopError("Permissão alterada. Abra o menu novamente.")
+    values["alerts"] = enabled
     _save(gate, owner, scope, values)
