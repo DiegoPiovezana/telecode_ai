@@ -125,6 +125,8 @@ def availability(data, now):
             margin = hours - WEEKLY_USE_HOURS * week / 100 - bonus
             key = (0, margin, -short, -week)
     summary = [lines[0].split(" (")[0]]
+    if exhausted and week != 0:
+        summary.append(lines[1].split(" (")[0])
     for name, value, reset in (("5h", short, soon), ("Semanal", week, end)):
         if exhausted:
             break
@@ -134,15 +136,15 @@ def availability(data, now):
             label = f"{value:g}% disponível".replace(".", ",")
         line = f"{name} · {label}"
         countdown = _when(reset, now) if reset and reset > now else None
-        if countdown and (name == "5h" or reset - now <= WEEKLY_USE_HOURS * 3600):
+        if countdown:
             summary.append(line + " · " + countdown.split(" (")[0])
         else:
-            summary.append(line)
+            summary.append(line + " · renovação indisponível" if name == "Semanal" and not reset else line)
         lines.append(line + " · " + countdown if countdown else line)
         if value is not None:
             lines.append(_bar(value))
     if count:
-        summary.append(credit.split(" (")[0])
+        summary.append("🎟️ " + credit.split(" (")[0])
     lines.append(credit)
     relative = "\n".join(line.split(" (")[0] for line in lines)
     wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None

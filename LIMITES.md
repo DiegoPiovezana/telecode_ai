@@ -30,8 +30,9 @@ Em `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora
 O painel resumido de `/accounts` segue estas regras.
 
 - 🔴 Semanal esgotado tem precedência, mesmo se as duas janelas esgotarem. Só aparece a renovação semanal.
-- 🟠 Com saldo semanal e 5h esgotado, aparece apenas a renovação de 5h.
-- 🟢 Com saldo nas duas janelas, o painel mostra os percentuais restantes e a contagem de 5h. A contagem semanal aparece nas últimas 48 horas, inclusive.
+- 🟠 Com saldo semanal e 5h esgotado, aparecem os prazos de renovação de 5h e semanal.
+- 🟢 Com saldo nas duas janelas, o painel mostra os percentuais restantes e os prazos de 5h e semanal, mesmo quando faltam mais de 48 horas.
+- 🎟️ Se houver resets bancados disponíveis, aparece o tempo até o primeiro vencimento ou um aviso de validade indisponível.
 - ⚪ Uma sessão inválida ou dados incompletos impedem confirmar a disponibilidade. A autorização de envio por projeto permanece separada do saldo.
 
 Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. O cálculo estima 48 horas para consumir 100% do saldo semanal. Subtrai das horas até a renovação o tempo necessário para usar o saldo. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.

@@ -78,6 +78,19 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Telecode AI", (await self.click("nav:home")).args[0])
         self.assertIn("Telecode AI", (await self.command("/menu")).args[0])
 
+    async def test_accounts_weekly_and_credit_deadlines(self):
+        import time
+        now = int(time.time())
+        for server in (self.a, self.b):
+            server.data["rateLimitsByLimitId"]["codex"]["primary"]["resetsAt"] = now + 5 * 86400
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        self.a.data["rateLimitResetCredits"]["credits"] = [
+            {"status": "available", "expiresAt": now + 7200}]
+        text = (await self.command("/accounts")).args[0]
+        self.assertEqual(text.count("renova em 5d"), 2)
+        self.assertEqual(text.count("Resets bancados"), 1)
+        self.assertIn("Resets bancados · 1 · expira em 2h", text)
+
     async def test_order_changes_across_panels_without_switching_accounts(self):
         rename(self.gate, 42, self.scope, self.accounts[0], "Zulu")
         rename(self.gate, 42, self.scope, self.accounts[1], "Água")

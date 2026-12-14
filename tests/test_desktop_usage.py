@@ -156,7 +156,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         text = format_limits(data, now)
         self.assertIn("🟠 Limite 5h esgotado · renova em 2h 35min", text)
         self.assertIn("Semanal · renova em 2d", text)
-        self.assertNotIn("Semanal", availability(data, now).compact)
+        self.assertIn("Semanal · renova em 2d", availability(data, now).compact)
         self.assertEqual(availability(data, now).remaining[2], "2h35")
         short["usedPercent"] = 31
         text = format_limits(data, now)
@@ -165,7 +165,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Semanal · 80% disponível · renova em 2d", text)
         report = availability(data, now - 1)
         self.assertEqual(report.text.count("renova em"), 2)
-        self.assertEqual(report.compact.count("renova em"), 1)
+        self.assertEqual(report.compact.count("renova em"), 2)
         self.assertEqual(report.relative.count("renova em"), 2)
         self.assertEqual(report.text.count(" ("), 2)
         self.assertNotIn(" (", report.relative)
