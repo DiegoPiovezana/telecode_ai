@@ -1,0 +1,54 @@
+# Telecode AI para Windows
+
+> Um bot exclusivo por pessoa, instalado no perfil do Windows. A interface inclui configuração, bandeja, diagnóstico, inicialização opcional com o Windows e atualização assinada. O aplicativo usa o [modo Desktop](README.md#continuar-uma-conversa-no-desktop) para um projeto por vez.
+
+## Instalar e conectar
+
+1. Use Windows 10 ou 11 x64 com .NET Framework 4.8 e o Codex Desktop conectado. Instale `TelecodeAI-Setup.exe` de uma fonte que você conhece e confira o SHA-256 recebido por um canal confiável. O pacote inclui Python e as bibliotecas do bot. O instalador atual não tem assinatura Authenticode. A assinatura das atualizações tem outra finalidade.
+2. Abra **Telecode AI** no menu Iniciar. No [BotFather](https://t.me/BotFather), use `/newbot` e crie um bot só seu. Cole o token no campo protegido e clique em **Verificar bot**. O assistente rejeita bots com webhook. Não compartilhe o token e não mantenha outra instalação usando esse mesmo bot.
+3. Clique em **Abrir Telegram e vincular**. Toque em **Iniciar** na conversa privada aberta pelo link temporário. Em até dois minutos o aplicativo deve identificar o pedido. Confirme no PC apenas se o ID do Telegram, a conta e o espaço do Codex estiverem corretos. Cancele se houver dúvida. O link sozinho não autoriza acesso.
+4. Selecione a pasta local do projeto. O padrão é somente leitura. Para conversar pelo Telegram, marque **Permitir envios confirmados e tópicos privados**. Escolha se deseja iniciar com o Windows, manter as atualizações automáticas e configurar os hooks opcionais. Clique em **Salvar e iniciar**.
+5. Abra o Telegram pelo painel. Use `/accounts` para adicionar logins, definir apelidos e autorizar o envio por projeto no PC. Use `/chats` para abrir a conversa original. Consulte os [comandos e permissões](COMANDOS.md), o [cadastro de contas](LIMITES.md) e o [guia de tópicos privados](TOPICOS.md). A disponibilidade de envio também depende de versões do Codex validadas para as travas.
+
+## Usar a bandeja
+
+Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o menu de contexto para mostrar o painel, parar ou iniciar o bot, buscar atualização ou sair. **Configurar** interrompe a conexão antes de editar o projeto. O aplicativo posterga uma parada se houver recibo, operação ou cadastro pendente. Confira `/status` e aguarde antes de repetir. Reiniciar o Windows, matar o processo ou desligar o computador pode interromper uma tarefa.
+
+**Diagnóstico** mostra o estado do processo, a pasta selecionada e a presença do servidor do Codex e do diretório de extensões do VS Code. Ele não comprova o funcionamento de cada cliente. Se o vínculo falhar, verifique a sessão do Codex e o canal local com `codex app-server daemon version`. Se o bot tiver sido revogado por `/lock`, pare e inicie o bot para refazer o vínculo.
+
+Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hooks complementares são opcionais. A instalação solicita confirmação e preserva configurações de hooks preexistentes. Se já existir outra definição em `~/.codex/hooks.json`, o assistente não a substitui. Revise o comando no Codex antes de confiar. Para remover os hooks do aplicativo, desmarque a opção antes de excluir a pasta do projeto. O aplicativo só remove uma configuração que corresponde integralmente à que ele gerou.
+
+## Dados e migração
+
+- Instalação por usuário em `%LOCALAPPDATA%\Programs\Telecode AI`. O token, o projeto e as opções ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\profile.bin`, protegidos com DPAPI do usuário atual. Essa proteção não isola programas que já executam com a mesma identidade do Windows. Use perfis do Windows separados.
+- O processo local recebe o token por entrada padrão. A instalação não importa o `.env`, o pareamento ou o banco de recibos do clone. O pareamento e os recibos do aplicativo ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\data`. O catálogo de contas usa o escopo do pareamento e os logins usam o cofre do Windows. O histórico original continua no Codex.
+- Para migrar do script, conclua os envios e encerre a instância anterior antes de conectar o mesmo token. Repita o pareamento e as autorizações no novo ambiente. Não use o bot simultaneamente em dois computadores. Uma versão antiga do script pode não detectar a disputa. Nunca copie o perfil local de outra pessoa.
+- **Desvincular** revoga o pareamento local, remove o perfil salvo e desativa a inicialização automática. Para desinstalar, saia pelo menu da bandeja e use Aplicativos instalados do Windows. A desinstalação preserva os dados locais para uma reinstalação. Antes de entregar o PC a terceiros, desvincule o bot, encerre sessões e revogue as credenciais no provedor.
+
+## Atualizações automáticas
+
+A primeira verificação ocorre aproximadamente dois minutos após o início e depois a cada 12 horas, com o bot conectado. O botão **Buscar atualização** permite consultar manualmente. O canal é a última release pública do repositório GitHub definido ao compilar. O padrão é `akewin/tg-chat-conn`. Sem uma release compatível o aplicativo mantém a versão local. O cliente não envia o token, o projeto ou a conta ao serviço de atualização.
+
+A assinatura RSA de 3072 bits com SHA-256 vincula o produto, o repositório, a versão, o tamanho e o hash do instalador. O cliente aceita somente versões superiores assinadas pela chave do publicador embutida no aplicativo. Confere o hash novamente antes de executar. Uma operação pendente adia a atualização por 15 minutos. A instalação silenciosa solicita que o Windows não reinicie e reabre o aplicativo na bandeja se o bot estava em funcionamento. Se o instalador externo falhar após a saída, reabra o aplicativo ou reinstale o pacote confiável. Não há reversão automática.
+
+## Compilar e publicar
+
+Use Windows x64, PowerShell 7, Git, Python 3.14 x64 e .NET Framework 4.8. Na raiz do clone, prepare uma venv exclusiva para o build. As dependências de distribuição têm versões fixas em [requirements.lock](windows/requirements.lock). O [build](windows/Build.ps1) baixa o Python embarcado e o compilador Inno Setup, verifica seus hashes e usa somente os módulos do bot versionados, os arquivos da aplicação e os pacotes previstos. Os arquivos de build e distribuição ficam fora do Git.
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r windows\requirements.lock
+.\windows\Build.ps1 -Version 1.0.0 -Repository 'SEU_USUARIO/SEU_REPOSITORIO' -NewPublisher -Test
+```
+
+Escolha um repositório público que você controla **antes de distribuir a primeira versão**. Use `-NewPublisher` apenas uma vez. A chave privada de publicação fica protegida por DPAPI em `%LOCALAPPDATA%\TelecodeAI\Publisher\release.key`. Ela é independente do bot e não acompanha o instalador. Preserve o perfil do publicador e um backup recuperável. A cópia isolada do arquivo não basta para descriptografar a chave em outro usuário ou computador. Se perder a chave, será preciso distribuir manualmente uma nova base confiável.
+
+Para as versões seguintes, aumente a versão, mantenha o mesmo repositório e execute no perfil de publicação original.
+
+```powershell
+.\windows\Build.ps1 -Version 1.0.1 -Repository 'SEU_USUARIO/SEU_REPOSITORIO' -Test
+```
+
+O parâmetro `-Test` valida a assinatura, a rejeição de adulterações e versões antigas, a proteção do perfil, o canal com o Python embarcado e a renderização das quatro telas. Executa o instalador e uma reinstalação silenciosa em pasta temporária dentro de `build`, sem atalhos ou registro de desinstalação. Confira os testes Python do [guia de desenvolvimento](AGENTS.md#validação-no-windows) antes de distribuir.
+
+Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<versão>` como ativos da mesma [release mais recente do GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). Preserve os nomes e não altere o executável após assinar o manifesto. Compilar não faz push nem publica releases. Para distribuição pública, configure a assinatura Authenticode do instalador antes de gerar o manifesto e valide as licenças do código e das dependências.

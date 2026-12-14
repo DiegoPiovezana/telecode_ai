@@ -1,0 +1,145 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Telecode AI" Width="850" Height="610" MinWidth="820" MinHeight="600"
+    WindowStartupLocation="CenterScreen" Background="#F5F7FB" FontFamily="Segoe UI" FontSize="14" Foreground="#14243E">
+  <Window.Resources>
+    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="23"/></Style>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#475970"/><Setter Property="Margin" Value="0,0,0,14"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Padding" Value="19,13"/><Setter Property="Margin" Value="0,0,0,14"/>
+      <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="BorderBrush" Value="#DDE4ED"/><Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#E2EAF3"/><Setter Property="Foreground" Value="#183553"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="15,9"/>
+      <Setter Property="Margin" Value="0,0,8,5"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.80"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="0.82"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#00695F"/><Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style TargetType="CheckBox"><Setter Property="Margin" Value="0,6,0,9"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  </Window.Resources>
+  <Grid Background="#F5F7FB">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Background="#10233B" Padding="24,30">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,45">
+            <Border Background="#53E4BA" CornerRadius="10" Padding="9,10">
+              <Path Data="M 0,6 L 7,0 M 0,6 L 7,12 M 14,0 L 21,6 L 14,12" Stroke="#112C41" StrokeThickness="2.8" StrokeLineJoin="Round"/>
+            </Border>
+            <TextBlock Text="Telecode AI" FontWeight="SemiBold" Foreground="White" FontSize="21" VerticalAlignment="Center" Margin="11,0,0,2" LineHeight="30"/>
+          </StackPanel>
+          <TextBlock Name="Section" Text="CONFIGURAÇÃO" Foreground="#8EA9C9" FontSize="11" FontWeight="Bold" Margin="0,0,0,14"/>
+          <TextBlock Name="Nav" Foreground="#EAF2FF" FontSize="15" LineHeight="34"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock Text="Windows  ·  x64" Foreground="#A1B6CE" FontSize="12"/>
+          <TextBlock Name="Version" Foreground="#A1B6CE" FontSize="12"/>
+        </StackPanel>
+        <Grid/>
+      </DockPanel>
+    </Border>
+    <DockPanel Grid.Column="1" Margin="30,24,26,18">
+      <StackPanel DockPanel.Dock="Bottom">
+        <ProgressBar Name="Working" Height="3" IsIndeterminate="True" Foreground="#00866E" Visibility="Hidden"/>
+        <Border CornerRadius="8" Background="#E5EEF6" Margin="0,7,0,0" Padding="13,9">
+          <TextBlock Name="Status" FontSize="13" Foreground="#26455F" LineHeight="19"/>
+        </Border>
+      </StackPanel>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Name="Pages" Margin="0,0,5,0">
+          <StackPanel Name="Bot">
+            <TextBlock Style="{StaticResource Heading}" Text="Conecte seu próprio bot"/>
+            <TextBlock Style="{StaticResource Note}" Text="Você vai usar seu Telegram para acessar as conversas do Codex deste computador."/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="1   Crie um bot no Telegram" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <TextBlock Style="{StaticResource Note}" Text="No @BotFather, envie /newbot e escolha o nome e o usuário. Use um bot exclusivo, sem webhook ou outra instalação ativa."/>
+                <Button Name="Father" HorizontalAlignment="Left" Content="Abrir BotFather ↗"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="2   Cole o token recebido" FontWeight="SemiBold"/>
+                <PasswordBox Name="Token" PasswordChar="●" Padding="10,8" Margin="0,10" BorderBrush="#AEC0D2" MaxLength="160"/>
+                <TextBlock Style="{StaticResource Note}" Text="O Windows protege a chave no seu perfil. Não a compartilhe."/>
+                <Button Name="Verify" Style="{StaticResource Primary}" HorizontalAlignment="Left" Content="Verificar bot   →"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="Pair">
+            <TextBlock Style="{StaticResource Heading}" Text="Vincule seu Telegram"/>
+            <TextBlock Name="BotName" FontSize="17" FontWeight="SemiBold" Foreground="#00695F" Margin="0,4,0,23"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Text="Confirme sua identidade neste PC" Margin="0,0,0,8"/>
+                <TextBlock Style="{StaticResource Note}" Text="Mantenha o Codex Desktop aberto e conectado. Abra o link pessoal e toque em Iniciar no Telegram em até dois minutos."/>
+                <TextBlock Style="{StaticResource Note}" Text="Confira o ID do seu Telegram e a conta do Codex na janela de confirmação. O link expira e deve ficar só com você."/>
+                <WrapPanel><Button Name="Connect" Style="{StaticResource Primary}" Content="Abrir Telegram e vincular ↗"/><Button Name="Back" Content="Voltar"/></WrapPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="Project">
+            <TextBlock Style="{StaticResource Heading}" Text="Defina o acesso ao Codex"/>
+            <TextBlock Style="{StaticResource Note}" Text="O bot ficará restrito à pasta escolhida. Autorize cada conta de envio em /accounts, com confirmação no computador."/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Pasta do projeto" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <DockPanel Margin="0,0,0,10">
+                  <Button Name="Browse" DockPanel.Dock="Right" Content="Escolher…" Margin="8,0,0,0"/>
+                  <TextBox Name="Folder" Padding="9,7" VerticalContentAlignment="Center" BorderBrush="#AEC0D2"/>
+                </DockPanel>
+                <CheckBox Name="Input" Content="Permitir envios confirmados e tópicos privados"/>
+                <CheckBox Name="Startup" Content="Iniciar na bandeja ao entrar no Windows"/>
+                <CheckBox Name="Auto" IsChecked="True" Content="Atualizar automaticamente quando o bot estiver livre"/>
+                <CheckBox Name="Hooks" Content="Configurar hooks de atenção do Codex para este projeto"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Text="Opcional. Os hooks registram apenas sinais técnicos de perguntas e aprovações. Revise-os no Codex antes de confiar."/>
+              </StackPanel>
+            </Border>
+            <WrapPanel><Button Name="Save" Style="{StaticResource Primary}" Content="Salvar e iniciar"/><Button Name="Cancel" Content="Cancelar"/></WrapPanel>
+          </StackPanel>
+          <StackPanel Name="Home">
+            <TextBlock Style="{StaticResource Heading}" Text="Seu Telecode AI"/>
+            <TextBlock Name="Identity" Style="{StaticResource Note}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Name="State" FontWeight="SemiBold" FontSize="17" Foreground="#00695F"/>
+                <TextBlock Name="Destination" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,5,0,12"/>
+                <WrapPanel><Button Name="Toggle" Style="{StaticResource Primary}"/><Button Name="Telegram" Content="Abrir Telegram ↗"/><Button Name="Settings" Content="Configurar"/></WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Text="Próximos passos no chat privado"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,6,0,0" Text="/accounts   Conecte suas contas e autorize o projeto.&#10;/chats          Escolha uma conversa original do PC.&#10;/topicos      Vincule o grupo privado e crie tópicos."/>
+              </StackPanel>
+            </Border>
+            <WrapPanel>
+              <Button Name="Update" Content="Buscar atualização"/><Button Name="Diagnostics" Content="Diagnóstico"/>
+              <Button Name="Revoke" Foreground="#932F41" Content="Desvincular"/>
+            </WrapPanel>
+            <TextBlock Name="Updates" Style="{StaticResource Note}" FontSize="13" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</Window>

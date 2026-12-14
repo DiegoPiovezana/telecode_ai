@@ -6,7 +6,13 @@ Consulte o [guia de comandos](COMANDOS.md), o [cadastro e diagnóstico de limite
 
 Para separar as conversas por tópico, veja [Grupo privado com tópicos](TOPICOS.md). O cadastro do grupo e a escolha das contas passam pelo chat privado.
 
+## Aplicativo para Windows
+
+Com o instalador, abra `TelecodeAI-Setup.exe` e siga o [assistente do Telecode AI](WINDOWS.md). Cada pessoa conecta seu próprio bot e confirma o pareamento no PC. Python e as dependências do modo Desktop já acompanham o instalador. Para compilar o instalador ou preparar uma atualização, consulte [Compilar e publicar](WINDOWS.md#compilar-e-publicar).
+
 ## Início no Windows
+
+As etapas abaixo são para executar o código-fonte. Se você usa o aplicativo, não inicie o script com o mesmo bot.
 
 Use Python 3.11 ou mais recente, Codex com o App Server local disponível e uma conversa privada com o seu bot. No PowerShell, na pasta do projeto, prepare o ambiente na primeira instalação.
 

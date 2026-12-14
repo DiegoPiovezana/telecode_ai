@@ -4,6 +4,8 @@
 
 ## Onde trabalhar
 
+- Para o [aplicativo Windows](WINDOWS.md), consulte `windows/App.cs`, `Main.xaml`, `Runtime.cs` e `bridge.py`. Mantenha os dados do perfil fora da instalação, o token fora da linha de comando e a parada serializada com o fluxo do Telegram. Confira `tests/test_windows.py`. Para distribuir, veja `windows/Build.ps1`, `Release.cs`, `Setup.iss` e `Test-Installer.ps1`. Use `-Test` em builds de validação. Não gere uma nova chave para atualizar instalações existentes. Não publique sem autorização.
+
 - `run.py` seleciona o modo e executa comandos locais. `bot/access.py` valida o proprietário e o chat privado antes dos comandos privados. No Desktop com envio, `bot/forum.py` intercepta os demais chats no grupo de handlers -2 e sempre encerra a atualização. Nunca faça o filtro privado aceitar grupos.
 - Para [tópicos do fórum pessoal](TOPICOS.md), consulte `bot/forum.py`, `bot/topic.py`, `bot/selection.py`, `core/account_desktop.py` e `tests/test_forum.py`. Preserve o vínculo com o projeto, o pareamento, a árvore original e a sessão autorizada. Nunca reutilize user_data do privado em tópicos. O executor e os recibos são compartilhados. Revalide participantes e permissões antes de publicar e antes de iniciar um turno.
 - Desktop usa `bot/desktop.py`, `core/desktop.py`, `core/desktop_profiles.py`, `core/desktop_rpc.py` e `core/desktop_outbox.py`. Mantenha o ID da conversa original, a paginação integral do texto, a confirmação do envio e o recibo de recuperação. Para o seletor de contas leia [CONVERSAS.md](CONVERSAS.md), `bot/conversation_accounts.py`, `core/account_desktop.py`, `core/conversation_routes.py` e `core/conversation_rpc.py`.

@@ -25,12 +25,11 @@ logging.basicConfig(
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("tg_codex_bridge")
-_single_instance_handle = None
+_instance_handles = []
 
 
 def acquire_single_instance() -> bool:
-    """Impede instâncias duplicadas do mesmo projeto no Windows."""
-    global _single_instance_handle
+    """Protege a pasta local e impede dois consumidores do mesmo bot na sessão do Windows."""
     if os.name != "nt":
         return True
 
@@ -40,28 +39,34 @@ def acquire_single_instance() -> bool:
     kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
     kernel32.CloseHandle.restype = ctypes.c_int
 
-    project_path = str(Path(__file__).resolve()).casefold()
-    project_id = hashlib.sha256(project_path.encode("utf-8")).hexdigest()[:24]
-    ctypes.set_last_error(0)
-    handle = kernel32.CreateMutexW(None, False, f"Local\\TelegramCodexBridge-{project_id}")
-    if not handle:
-        raise ctypes.WinError(ctypes.get_last_error())
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        kernel32.CloseHandle(handle)
+    if _instance_handles:
         return False
-
-    _single_instance_handle = handle
+    identities = [str(Path(__file__).resolve()).casefold()]
+    if Config.TELEGRAM_BOT_TOKEN:
+        identities.append("bot:" + Config.TELEGRAM_BOT_TOKEN)
+    for identity in identities:
+        tag = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+        ctypes.set_last_error(0)
+        handle = kernel32.CreateMutexW(None, False, f"Local\\TelegramCodexBridge-{tag}")
+        error = ctypes.get_last_error()
+        if not handle:
+            release_single_instance()
+            raise ctypes.WinError(error)
+        _instance_handles.append(handle)
+        if error == 183:  # ERROR_ALREADY_EXISTS
+            release_single_instance()
+            return False
     return True
 
 
 def release_single_instance() -> None:
-    global _single_instance_handle
-    if _single_instance_handle:
+    if _instance_handles:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
         kernel32.CloseHandle.restype = ctypes.c_int
-        kernel32.CloseHandle(_single_instance_handle)
-        _single_instance_handle = None
+        while _instance_handles:
+            kernel32.CloseHandle(_instance_handles.pop())
+
 
 def run_isolated(token):
     from core.codex_app_server import CodexAppServerClient
@@ -109,7 +114,7 @@ def run_isolated(token):
         logger.info("Servidor do Codex encerrado.")
 
 
-def run_desktop(token, project, allow_input):
+def run_desktop(token, project, allow_input, *, supervise=None):
     from bot.desktop import build_desktop_application
     from bot.private_menu import register_private
     from core.account_desktop import AccountDesktop
@@ -128,6 +133,8 @@ def run_desktop(token, project, allow_input):
             await restore_selection(application, paired)
         from bot.desktop_alerts import start_alerts
         start_alerts(application)
+        if supervise:
+            supervise(application)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
         print("Telecode AI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 

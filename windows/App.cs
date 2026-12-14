@@ -1,0 +1,395 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+
+namespace Telecode {
+    sealed class Shell {
+        readonly Window window = (Window)XamlReader.Parse(Updates.Resource("screen"));
+        readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
+        readonly DispatcherTimer timer = new DispatcherTimer();
+        readonly Forms.ToolStripMenuItem toggle = new Forms.ToolStripMenuItem();
+        Profile profile;
+        Worker worker;
+        TaskCompletionSource<bool> stopping;
+        bool locked, closing, ready, retry;
+        DateTime checkAt = DateTime.UtcNow.AddMinutes(2);
+        DateTime retryAt;
+        string page;
+        T Find<T>(string name) where T : class { return (T)window.FindName(name); }
+        TextBlock Label(string name) { return Find<TextBlock>(name); }
+        Button Btn(string name) { return Find<Button>(name); }
+        CheckBox Box(string name) { return Find<CheckBox>(name); }
+        void Bind(string name, Func<Task> handler) { Btn(name).Click += async (s,e) => await Run(handler); }
+        void Say(string text) { Label("Status").Text = text; }
+        void Open() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }
+        void Link(string destination) {
+            try { Process.Start(new ProcessStartInfo("https://t.me/" + destination) { UseShellExecute = true }); }
+            catch (Exception) { Say("Não foi possível abrir o Telegram. Confira seu navegador padrão."); }
+        }
+        bool Confirm(string text) {
+            return MessageBox.Show(window, text, "Telecode AI", MessageBoxButton.YesNo,
+                                   MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+        void Info(string text) { MessageBox.Show(window, text, "Telecode AI", MessageBoxButton.OK, MessageBoxImage.Information); }
+
+        void Show(string target) {
+            page = target;
+            foreach (FrameworkElement item in Find<Grid>("Pages").Children)
+                item.Visibility = item.Name == page ? Visibility.Visible : Visibility.Collapsed;
+            bool home = page == "Home";
+            Label("Section").Text = home ? "PAINEL" : "CONFIGURAÇÃO";
+            Label("Nav").Text = home ? "●   Meu bot\n     Contas e tópicos\n     Atualizações" :
+                (page == "Bot" ? "●" : "✓") + "   01   Seu bot\n" +
+                (page == "Pair" ? "●" : page == "Bot" ? "○" : "✓") + "   02   Pareamento\n" +
+                (page == "Project" ? "●" : "○") + "   03   Projeto";
+            if (page == "Bot") Say("Você precisa do Telegram e do Codex Desktop conectado neste computador.");
+            if (page == "Pair") {
+                Label("BotName").Text = "@" + profile.Name;
+                Say("Confirme apenas o vínculo que você iniciou.");
+            }
+            if (page == "Project") {
+                Find<TextBox>("Folder").Text = profile.Project ?? "";
+                Box("Input").IsChecked = profile.Input;
+                Box("Startup").IsChecked = Profile.Startup;
+                Box("Auto").IsChecked = profile.Auto;
+                Box("Hooks").IsChecked = profile.Hooks;
+                Btn("Cancel").Visibility = String.IsNullOrEmpty(profile.Project) ? Visibility.Collapsed : Visibility.Visible;
+                Say("A leitura é o padrão. A conta ativa do Codex Desktop será preservada.");
+            }
+            if (home) {
+                Label("Identity").Text = "@" + profile.Name + "    ·    " + (profile.Input ? "Envios com confirmação" : "Somente leitura");
+                Label("Destination").Text = profile.Project;
+                Label("Updates").Text = profile.Auto ? "Atualizações automáticas ativadas" : "Atualizações manuais";
+                Say("Fechar esta janela mantém o aplicativo na bandeja do Windows.");
+            }
+            Refresh();
+        }
+
+        void Refresh() {
+            string state = worker == null ? (retry ? "Aguardando reconexão" : "Bot parado") :
+                            (ready ? "Bot conectado" : "Conectando…");
+            Label("State").Text = state;
+            string text = worker == null ? "Iniciar bot" : "Parar bot";
+            Btn("Toggle").Content = toggle.Text = text;
+            toggle.Enabled = page == "Home" && !locked;
+            tray.Text = "Telecode AI · " + state;
+        }
+        async Task Run(Func<Task> operation) {
+            if (locked || closing) return;
+            locked = true;
+            Find<Grid>("Pages").IsEnabled = false;
+            Find<ProgressBar>("Working").Visibility = Visibility.Visible;
+            Refresh();
+            try { await operation(); }
+            catch (Exception) { Say("Operação não concluída. Confira o acesso ao Windows, ao Codex e à rede."); }
+            finally {
+                locked = false;
+                if (!closing) {
+                    Find<Grid>("Pages").IsEnabled = true;
+                    Find<ProgressBar>("Working").Visibility = Visibility.Hidden;
+                    Refresh();
+                }
+            }
+        }
+
+        void Explain(string code) {
+            switch (code) {
+                case "WEBHOOK": Say("Esse bot usa webhook. Crie um bot exclusivo no BotFather."); break;
+                case "OTHER": Say("Já há um proprietário cadastrado. Volte ao bot original e revogue o vínculo."); break;
+                case "EXPIRED": Say("Link expirado. Clique em Abrir Telegram para gerar outro."); break;
+                case "CANCEL": Say("Pareamento cancelado."); break;
+                case "CODEX": Say("Abra o Codex Desktop e confirme o login no App Server antes de repetir."); break;
+                case "BUSY": Say("Há trabalho pendente. Aguarde e confira /status no Telegram."); break;
+                case "DUPLICATE": Say("Outra instância já usa este bot. Encerre-a antes de continuar."); break;
+                case "PROJECT": Say("Pasta indisponível ou redirecionada. Confira a configuração."); break;
+                case "UNPAIRED": Show("Pair"); Say("Confirme de novo seu vínculo com o Telegram."); Open(); break;
+                default: Say("Não foi possível conectar. Confira o token, o Codex Desktop e a conexão com a internet."); break;
+            }
+        }
+
+        void SetupEvent(string result, Worker child) {
+            string[] fields = result.Split('|');
+            if (fields[0] == "BOT") profile.Name = fields[1];
+            if (fields[0] == "LINK") {
+                Say("No Telegram, toque em Iniciar. Aguardando por até dois minutos…");
+                Link(profile.Name + "?start=" + fields[1]);
+            }
+            if (fields[0] == "CONFIRM") {
+                Open();
+                bool ok = Confirm("Autorizar exclusivamente este usuário do Telegram neste PC?\n\nID " +
+                    fields[1] + "\nCodex · " + fields[2] + " · " + fields[3] +
+                    "\n\nO histórico aberto e os alertas passarão pelo Telegram. Confira se os dados são seus.");
+                child.Write(ok ? "YES" : "NO");
+            }
+        }
+
+        async Task Verify() {
+            profile.Token = Find<PasswordBox>("Token").Password.Trim();
+            Say("Verificando o bot no Telegram…");
+            string result = await Worker.Request(profile, "verify", SetupEvent);
+            if (result.StartsWith("BOT|")) {
+                Find<PasswordBox>("Token").Clear();
+                Show("Pair");
+            } else Explain(result);
+        }
+        async Task Pair() {
+            Say("Preparando o vínculo…");
+            string result = await Worker.Request(profile, "pair", SetupEvent);
+            if (result != "PAIRED") { Explain(result); return; }
+            profile.Save();
+            Show("Project");
+        }
+        void Browse() {
+            using (var dialog = new Forms.FolderBrowserDialog {
+                Description = "Escolha a pasta do projeto autorizado no Codex", ShowNewFolderButton = false
+            }) {
+                if (dialog.ShowDialog() == Forms.DialogResult.OK) Find<TextBox>("Folder").Text = dialog.SelectedPath;
+            }
+        }
+
+        async Task Save() {
+            var folder = Find<TextBox>("Folder").Text.Trim();
+            if (folder.Length < 4 || folder[1] != ':' || folder[2] != '\\' || !Directory.Exists(folder)
+                || Path.GetPathRoot(folder) == folder) {
+                Say("Selecione uma pasta de projeto local existente."); return;
+            }
+            folder = Path.GetFullPath(folder).TrimEnd('\\');
+            bool hooks = Box("Hooks").IsChecked == true;
+            if (profile.Hooks && (!hooks || folder != profile.Project)) {
+                if (!Confirm("Remover somente a configuração de hooks criada por esta instalação para o projeto anterior?")) return;
+                if (await Worker.Request(profile, "remove") != "REMOVED") {
+                    Say("Hooks alterados ou indisponíveis. Revise a configuração local do Codex."); return;
+                }
+                profile.Hooks = false;
+            }
+            profile.Project = folder;
+            profile.Input = Box("Input").IsChecked == true;
+            profile.Auto = Box("Auto").IsChecked == true;
+            if (hooks && !profile.Hooks && Confirm("Instalar os hooks PermissionRequest e PreToolUse no Codex?\n\n" +
+                folder + "\n\nA integração é opcional. A configuração existente será preservada.")) {
+                string result = await Worker.Request(profile, "hooks");
+                profile.Hooks = result == "HOOKS";
+                Info(profile.Hooks ? "Revise os dois hooks nas configurações do Codex." :
+                    "Hooks não instalados. Confira se já há uma configuração no Codex. Os demais alertas continuam disponíveis.");
+            }
+            profile.Save();
+            Profile.Startup = Box("Startup").IsChecked == true;
+            Show("Home");
+            Start();
+        }
+
+        void Start() {
+            if (worker != null || page != "Home") return;
+            retry = false;
+            ready = false;
+            worker = new Worker(profile, "run");
+            Refresh();
+            Say("Aguardando a conexão com o Telegram…");
+            Watch(worker);
+        }
+        async void Watch(Worker child) {
+            string result = "FAILED";
+            try {
+                result = await child.Read((line, sender) => {
+                    if (line == "READY") {
+                        ready = true;
+                        Say("Bot ativo. Feche a janela para continuar usando a bandeja.");
+                        Refresh();
+                    }
+                    if (line == "BUSY" && stopping != null) stopping.TrySetResult(false);
+                });
+            } catch (Exception) { result = "FAILED"; }
+            child.Dispose();
+            worker = null;
+            ready = false;
+            if (stopping != null) {
+                stopping.TrySetResult(true);
+                Say("Bot parado. Suas configurações foram preservadas.");
+            } else {
+                retry = result == "FAILED" || result == "READY";
+                retryAt = DateTime.UtcNow.AddMinutes(2);
+                Explain(result);
+            }
+            Refresh();
+        }
+
+        async Task<bool> Stop() {
+            retry = false;
+            if (worker == null) return true;
+            if (!ready) { Open(); Say("Aguarde o fim da conexão para parar o bot."); return false; }
+            stopping = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try {
+                worker.Write("STOP");
+                var completed = await Task.WhenAny(stopping.Task, Task.Delay(20000));
+                if (completed == stopping.Task && await stopping.Task) return true;
+                Explain("BUSY");
+                Open();
+                return false;
+            } finally { stopping = null; }
+        }
+
+        async Task Toggle() { if (worker == null) Start(); else await Stop(); }
+        async Task Revoke() {
+            if (!Confirm("Desvincular este Telegram, revogar o acesso e remover o token salvo neste computador?")) return;
+            if (!await Stop()) return;
+            if (profile.Hooks && await Worker.Request(profile, "remove") != "REMOVED")
+                Info("O arquivo de hooks mudou. Revise-o nas configurações do Codex.");
+            var r = await Worker.Request(profile, "unpair");
+            if (r != "REMOVED" && r != "UNPAIRED") { Explain(r); return; }
+            Profile.Startup = false;
+            Profile.Forget();
+            profile = new Profile { Auto = true };
+            Show("Bot");
+        }
+        void Diagnostics() {
+            string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            Info("Telecode AI " + Updates.Current + "\n\n" +
+                "Telegram · " + Label("State").Text + "\nProjeto · " +
+                (Directory.Exists(profile.Project) ? "pasta acessível" : "pasta indisponível") +
+                "\nCodex · " + (File.Exists(Path.Combine(home, @"packages\app-server-daemon\current\bin\codex.exe"))
+                   ? "App Server instalado" : "App Server não encontrado") +
+                "\nVS Code · " + (Directory.Exists(Path.Combine(Path.GetDirectoryName(home), @".vscode\extensions"))
+                   ? "pasta de extensões detectada" : "não detectado") +
+                "\nHooks · " + (profile.Hooks ? "configurados pelo aplicativo, confira a confiança no Codex" : "opcionais") +
+                "\n\nO bot verifica a compatibilidade e a trava da conversa antes de cada envio.");
+        }
+
+        async Task Update(bool manual) {
+            checkAt = DateTime.UtcNow.AddHours(12);
+            bool resume = false;
+            var label = Label("Updates");
+            try {
+                label.Text = "Consultando versões assinadas…";
+                var item = await Updates.Check();
+                if (item == null) { label.Text = "Você está com a versão atual."; return; }
+                label.Text = "Baixando versão " + item.Version + "…";
+                var path = await Updates.Stage(item, Path.Combine(Profile.Root, "Updates"));
+                bool wasRunning = worker != null;
+                if (!await Stop()) {
+                    checkAt = DateTime.UtcNow.AddMinutes(15);
+                    label.Text = "Atualização adiada até o bot ficar livre."; return;
+                }
+                resume = wasRunning;
+                using (var input = File.OpenRead(path)) {
+                    item.Match(input);
+                    Process.Start(new ProcessStartInfo(path,
+                        "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /NOCLOSEAPPLICATIONS /AUTOUPDATE=1" +
+                        (wasRunning ? "" : " /STAYSTOPPED=1")) {
+                        UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)
+                    });
+                }
+                Exit();
+            } catch (FileNotFoundException) { label.Text = "Canal de atualização sem versão publicada."; }
+            catch (Exception) {
+                label.Text = "Atualização não aplicada. Verifique a rede e a assinatura da versão.";
+                if (manual) Open();
+            } finally {
+                if (resume && !closing && worker == null) Start();
+            }
+        }
+
+        void Exit() {
+            closing = true;
+            timer.Stop();
+            tray.Visible = false;
+            tray.Dispose();
+            Application.Current.Shutdown();
+        }
+#if TEST
+        internal Shell(Profile demo) { profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal FrameworkElement Preview(string target) {
+            Show(target);
+            return (FrameworkElement)window.Content;
+        }
+#endif
+        public Shell(bool hidden) {
+            profile = Profile.Load();
+            window.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location).Handle,
+                Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            Label("Version").Text = "Versão " + Updates.Current;
+            tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("Abrir Telecode AI", null, (s,e) => Open());
+            toggle.Click += async (s,e) => await Run(Toggle);
+            menu.Items.Add(toggle);
+            menu.Items.Add("Buscar atualização", null, async (s,e) => {
+                Open();
+                if (page == "Home") await Run(() => Update(true));
+            });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Sair", null, async (s,e) => {
+                if (locked) { Open(); return; }
+                await Run(async () => { if (await Stop()) Exit(); });
+            });
+            tray.ContextMenuStrip = menu;
+            tray.DoubleClick += (s,e) => Open();
+            tray.Visible = true;
+            window.Closing += (s,e) => { if (!closing) { e.Cancel = true; window.Hide(); } };
+            Btn("Father").Click += (s,e) => Link("BotFather");
+            Btn("Telegram").Click += (s,e) => Link(profile.Name);
+            Btn("Browse").Click += (s,e) => Browse();
+            Btn("Back").Click += (s,e) => Show("Bot");
+            Btn("Cancel").Click += (s,e) => { Show("Home"); Start(); };
+            Btn("Diagnostics").Click += (s,e) => Diagnostics();
+            Bind("Verify", Verify);
+            Bind("Connect", Pair);
+            Bind("Save", Save);
+            Bind("Toggle", Toggle);
+            Bind("Revoke", Revoke);
+            Bind("Update", () => Update(true));
+            Bind("Settings", async () => { if (await Stop()) Show("Project"); });
+            timer.Interval = TimeSpan.FromSeconds(30);
+            timer.Tick += async (s,e) => {
+                if (page != "Home" || locked) return;
+                if (retry && DateTime.UtcNow >= retryAt) await Run(() => { Start(); return Task.CompletedTask; });
+                if (profile.Auto && ready && DateTime.UtcNow >= checkAt) await Run(() => Update(false));
+            };
+            timer.Start();
+            Show(String.IsNullOrEmpty(profile.Token) ? "Bot" : String.IsNullOrEmpty(profile.Project) ? "Project" : "Home");
+            if (!hidden || page != "Home") Open();
+            if (page == "Home") window.Dispatcher.BeginInvoke((Action)Start);
+        }
+
+        public void Restore() { window.Dispatcher.BeginInvoke((Action)Open); }
+    }
+
+    static class Program {
+        [STAThread]
+        static int Main(string[] args) {
+            try {
+                if (args.Length == 1 && args[0] == "--uninstall") {
+                    Profile.Startup = false;
+                    var config = Profile.Load();
+                    if (config.Hooks && Worker.Request(config, "remove").GetAwaiter().GetResult() == "REMOVED") {
+                        config.Hooks = false;
+                        config.Save();
+                    }
+                    return 0;
+                }
+                bool first;
+                using (var mutex = new Mutex(true, @"Local\TelecodeAI.Windows", out first))
+                using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\TelecodeAI.Show")) {
+                    if (!first) { show.Set(); return 0; }
+                    var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    var shell = new Shell(args.Length == 1 && args[0] == "--tray");
+                    ThreadPool.RegisterWaitForSingleObject(show, (state, timeout) => shell.Restore(), null, -1, false);
+                    return app.Run();
+                }
+            } catch (Exception) {
+                if (args.Length == 1 && args[0] == "--uninstall") return 1;
+                MessageBox.Show("Não foi possível iniciar o Telecode AI. Confira o perfil do Windows e a instalação.",
+                                "Telecode AI", MessageBoxButton.OK, MessageBoxImage.Error);
+                return 1;
+            }
+        }
+    }
+}

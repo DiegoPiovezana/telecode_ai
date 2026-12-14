@@ -15,3 +15,7 @@ data/*.log
 data/codex-home/
 data/codex-cli/
 data/desktop-queue.sqlite*
+
+# Pacotes e ferramentas de build do Windows
+/build/
+/dist/

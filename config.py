@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+INSTALLED = os.environ.get("TELECODEAI_INSTALLED") == "1"
+DATA_DIR = (Path(os.environ["LOCALAPPDATA"]) / "TeleCodeAI" / "Windows" / "data"
+            if INSTALLED else BASE_DIR / "data")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 ENV_FILE = BASE_DIR / ".env"
@@ -27,7 +29,8 @@ def load_env_file(path: Path) -> None:
                 if k not in os.environ:
                     os.environ[k] = v
 
-load_env_file(ENV_FILE)
+if not INSTALLED:
+    load_env_file(ENV_FILE)
 
 
 def resolve_bot_codex_home(value: Optional[str] = None) -> Path:
@@ -48,7 +51,7 @@ ACCOUNTS_FILE = BRIDGE_STATE_DIR / "accounts.json"
 
 
 class Config:
-    TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    TELEGRAM_BOT_TOKEN: str = "" if INSTALLED else os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 
     CODEX_HOME: Path = BOT_CODEX_HOME
     CODEX_AUTH_FILE: Path = CODEX_HOME / "auth.json"
