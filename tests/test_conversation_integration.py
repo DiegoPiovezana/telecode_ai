@@ -16,9 +16,11 @@ from core.access_key import AccessGate
 from core.account_desktop import AccountDesktop
 from core.conversation_routes import project_key
 from core.conversation_lock import ConversationBusy
+from core.conversation_release import check_release, prepare_restore, restore_confirmed, still_locked
 from core.conversation_rpc import ConversationRPC, check_handoff
 from core.desktop_outbox import Outbox
 from core.desktop_profiles import login
+from core.desktop_rpc import LocalRPC
 from core.usage_profiles import identify, scope_for, write_catalog
 from core.usage_rpc import clean_environment, run_profile
 
@@ -86,6 +88,7 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         account.data["ordinaryUsageAllowed"] = True
         gate = AccessGate(base / "pair.json")
         gate.pair(42, desktop_identity="owner")
+        gate.register_account(42, (await login(cli)).fingerprint, "owner")
         tag = identify(gate, 42, await login(account))
         key = "a" * 32
         write_catalog(gate, 42, scope_for(gate, 42), {
@@ -121,7 +124,15 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.availability, "busy")
         self.assertIsNone(view.method)
         self.assertIn("original-test", body)
+        self.assertTrue(view.writer_locked)
+        before = await check_release(service, 42, view)
+        self.assertTrue(before.locked)
+        self.assertTrue(still_locked(before))
         await self.release(first, tid)
+        self.assertFalse(still_locked(before))
+        after = await check_release(service, 42, view, before)
+        self.assertFalse(after.locked)
+        self.assertEqual(before.digest, after.digest)
         view, *_ = await service.history(42, tid)
         self.assertEqual(view.availability, "available")
         self.assertEqual(view.method, "turn/start")
@@ -132,13 +143,35 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
             await service.send(42, view, "blocked-test")
         self.assertFalse(service.outbox.busy())
         self.assertEqual(len(calls), 3)
-        self.assertTrue((worker / "thread-writer-locks").samefile(desktop / "thread-writer-locks"))
-        await self.release(first, tid)
+        self.assertFalse((worker / "thread-writer-locks").exists())
+
+        # Só o próprio Desktop arquiva. A restauração passa pelo perfil nativo,
+        # que tem o mesmo armazenamento do Desktop e outra conexão.
+        @asynccontextmanager
+        async def local(*, allow_input):
+            native = LocalRPC(None, allow_input=allow_input)
+            native._request = cli.call
+            yield native
+
+        service.connector = local
+        busy, *_ = await service.history(42, tid)
+        check = await check_release(service, 42, busy)
+        request = await prepare_restore(service, 42, check)
+        await first.call("thread/archive", {"threadId": tid})
+        self.assertFalse(check.path.exists())
+        restored = await restore_confirmed(service, 42, request)
+        self.assertFalse(restored.locked)
+        self.assertEqual(check.digest, restored.digest)
+        self.assertEqual(check.file_id, restored.file_id)
+        self.assertTrue(check.path.exists())
+        for client, other in others:
+            self.assertIn(other, (await client.call("thread/loaded/list", {}))["data"])
         view, *_ = await service.history(42, tid)
         self.assertEqual(view.availability, "available")
         client_id = await service.send(42, view, "telegram-test")
         await asyncio.wait_for(received.wait(), timeout=10)
         try:
+            self.assertTrue((worker / "thread-writer-locks").samefile(desktop / "thread-writer-locks"))
             for client, other in others:
                 self.assertIn(other, (await client.call("thread/loaded/list", {}))["data"])
             for client in (first, ide, cli):

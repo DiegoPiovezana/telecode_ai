@@ -9,9 +9,8 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from uuid import UUID
 
-from core.desktop_rpc import DesktopError
+from core.desktop_rpc import DesktopError, canonical_id
 from core.usage_rpc import clean_environment
 
 # O layout é interno ao Codex. Validar novamente a exclusão e a retomada antes
@@ -37,13 +36,6 @@ class ConversationBusy(DesktopError):
     def __init__(self):
         super().__init__("🔒 Conversa em uso no PC. Nada enviado.\n"
                          "Libere só esta conversa e aguarde o Codex. Use /refresh antes de confirmar de novo.")
-
-
-def canonical_id(value):
-    try:
-        return isinstance(value, str) and str(UUID(value)) == value
-    except ValueError:
-        return False
 
 
 @lru_cache(maxsize=64)

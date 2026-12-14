@@ -101,11 +101,13 @@ class AccountDesktop(Desktop):
         # Executar na mesma conexão, dentro das verificações de identidade do histórico.
         # notLoaded só descreve este servidor. Outra janela pode deter a trava.
         state = "unknown"
-        if view.status[0] in ("active", "idle") or view.status[1] == "inProgress":
+        locked = False
+        if view.status[0] == "active" or view.status[1] == "inProgress":
             state = "busy"
         else:
             try:
-                if await asyncio.to_thread(writer_in_use, view.thread_id):
+                locked = await asyncio.to_thread(writer_in_use, view.thread_id)
+                if locked or view.status[0] == "idle":
                     state = "busy"
                 elif view.method and view.status == ("notLoaded", "completed"):
                     original_file(thread, Path.home() / ".codex")
@@ -116,7 +118,7 @@ class AccountDesktop(Desktop):
                 # Preservar a leitura, sem liberar o rascunho se a consulta falhar.
                 logger.info("Disponibilidade da conversa não confirmada.")
         method = "turn/start" if self.route and state == "available" else None
-        return replace(view, method=method, availability=state)
+        return replace(view, method=method, availability=state, writer_locked=locked and bool(view.method))
 
     async def history(self, user_id, thread_id, cursor=None, *, previous=None):
         route = self.route
@@ -177,6 +179,10 @@ class AccountDesktop(Desktop):
                     try:
                         async with asyncio.timeout(150):
                             await self.handoff(tid, rpc)
+                            # O PC pode reassumir a conversa depois da liberação. Recusar
+                            # antes de preparar o perfil, sem substituir a trava de resume.
+                            if await asyncio.to_thread(writer_in_use, tid):
+                                raise ConversationBusy()
                     except TimeoutError:
                         raise DesktopError("A verificação do Codex demorou demais. Nada enviado. "
                                            "Use /refresh para conferir o último turno.") from None

@@ -10,6 +10,7 @@
 | `/start`, `/chats` | Lista as conversas originais que o servidor local liberou para o projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
+| **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
 | `/accounts` | Com entrada habilitada, autoriza, seleciona ou revoga o perfil do Telegram por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |

@@ -16,10 +16,30 @@ Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que a
 | Indicador no último turno | Próximo passo |
 | --- | --- |
 | 🟢 Disponível | A conversa estava livre na consulta. Com **Envio** e a conta correta, digite a mensagem no chat privado do bot e confirme o destino. |
-| 🔒 Em uso no PC | Termine o turno e saia dessa conversa no Desktop, na extensão ou no terminal que a mantém aberta. Os aplicativos podem continuar abertos em outras conversas. Aguarde e toque em **Atualizar disponibilidade**. |
+| 🔒 Em uso no PC | Termine o turno e saia dessa conversa no cliente que a mantém aberta. Toque em **Atualizar disponibilidade**. Se a trava continuar, use [🔓 Liberar conversa do PC](#liberar-conversa-do-pc). |
 | ⚪ Disponibilidade não confirmada | A leitura continua disponível. Confira o estado e o histórico original no PC e use `/refresh` antes de digitar. |
 
 O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
+
+## Liberar conversa do PC
+
+Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/accounts` e abra a conversa desejada em `/chats`. Se o último turno estiver concluído e o Windows confirmar a trava, toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
+
+1. Confira o projeto, a conversa e a conta. Toque em **Confirmar e acompanhar** em até 60 segundos. **Cancelar** volta ao histórico.
+2. Aguarde até 2 minutos no mesmo painel ou toque em **Verificar agora**. Se o PC soltar a trava, o bot confere o histórico e mostra **🟢 Disponível**. Toque em **Continuar conversa original** e confira a linha **Envio** antes de escrever. Nada é enviado automaticamente.
+3. Se a trava persistir, toque em **Trava persistente · liberar no PC**. Essa opção exige uma conta autorizada para o projeto. Aguarde a tela **Liberação assistida** antes de arquivar, pois o bot precisa registrar a identidade do arquivo original enquanto a conversa ainda está visível.
+4. No Desktop, confira novamente se é a conversa certa e se está ociosa. Se houver título ambíguo, tarefa, terminal ativo, mensagem na fila, automação ou conversa vinculada, cancele. O [Codex pode arquivar conversas filhas junto com a principal](https://learn.chatgpt.com/docs/app-server#archive-a-thread). Se estiver tudo livre, abra o menu da conversa e escolha **Arquivar**. A posição na barra lateral pode mudar.
+5. No mesmo painel do Telegram, toque em **Já arquivei · confirmar restauração** em até 3 minutos. O bot confere a conversa arquivada, solicita ao servidor local a restauração daquele ID e verifica a integridade de novo. Só prossiga com **🟢 Disponível**. Se aparecer outra trava, aguarde e use `/refresh`.
+
+**Se o painel expirar, o bot reiniciar ou a confirmação falhar**, confira a lista de conversas e as arquivadas no PC. Se a original continuar arquivada, desarquive-a pelo Desktop. Volte por `/chats` e confira o último turno. Não repita o arquivamento para recuperar uma confirmação perdida.
+
+O [cancelamento de inscrição do App Server](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread) vale para a conexão que fez o pedido. Os 60 segundos de inatividade padrão contam depois que a última conexão sai da conversa. Trocar de aba pode deixar o Desktop inscrito. Outro processo não consegue retirar essa inscrição com segurança. O bot nunca arquiva por conta própria, encerra aplicativos ou remove arquivos de trava. O PC é necessário quando o cliente mantém a conversa carregada.
+
+### O que o bot confere
+
+O pedido existe em memória e vale para o proprietário pareado, o painel, o projeto, a conta, a sessão e o último turno selecionado. A confirmação é de uso único. Abrir outra conversa ou usar `/lock` invalida o pedido. O bot verifica a fila, o objetivo, os vínculos de criação e anexos registrados no índice nativo, os recibos de envio e a trava do Windows. O estado de terminais e tarefas em outro cliente exige conferência no PC.
+
+A verificação compara o ID da conversa, a sessão, o provedor, o último turno, o caminho, a identidade do arquivo, o tamanho e o SHA-256 do conteúdo. A restauração pode atualizar os horários do arquivo e da conversa. O bot preserva as demais verificações e recusa dados ausentes ou incompatíveis. Os índices do Codex são consultados em modo de leitura. Somente o servidor local original pode receber `thread/unarchive`. O bot não copia, reescreve nem resume o histórico.
 
 ## Para enviar
 

@@ -1,0 +1,145 @@
+"""Liberação acompanhada no painel privado do último turno."""
+
+import asyncio
+import time
+
+from bot.conversation_accounts import track
+from core.account_desktop import AccountDesktop
+from core.conversation_release import (
+    CHANGED, UNKNOWN, check_release, prepare_restore, restore_confirmed, still_locked,
+)
+from core.desktop_profiles import workspace_label
+from core.desktop_rpc import DesktopError
+from core.usage_profiles import scope_for
+
+CONFIRM_SECONDS = 60
+WATCH_SECONDS = 120
+POLL_SECONDS = 3
+
+
+def _back(view):
+    return "read", view.thread_id, None, 0, view
+
+
+def _label(service, check):
+    view = check.view
+    name = " ".join(check.name.split())[:70]
+    return (f"Conversa · {name}\nProjeto · {service.project.name[:60]}\n"
+            f"Conta {view.number} · {workspace_label(view.workspace_type)}")
+
+
+def _assist_button(service, check):
+    if not service.route:
+        return "Escolher conta de envio", ("accounts",)
+    return "Trava persistente · liberar no PC", ("assist_pc", check)
+
+
+async def _result(update, context, panel, check):
+    service = context.bot_data["desktop"]
+    back = _back(check.view)
+    if not check.locked:
+        return await panel(update, context,
+                           f"🟢 Disponível\n{_label(service, check)}\n\n"
+                           "O ID, o último turno e o arquivo da conversa continuam iguais. "
+                           "Abra a conversa para conferir a conta antes de digitar.",
+                           [("Continuar conversa original", back), ("Conversas", ("list", None))])
+    tip = ("Se a trava persistir, use a opção abaixo." if service.route
+           else "Para a liberação assistida, escolha uma conta de envio.")
+    await panel(update, context,
+                f"🔒 Em uso no PC\n{_label(service, check)}\n\n"
+                "O Codex ainda mantém a conversa carregada. Confira no PC se há tarefas ou terminais "
+                "em execução. Feche apenas a aba dessa conversa, se houver. "
+                f"Trocar de conversa pode manter a trava. {tip}",
+                [("Verificar novamente", ("check_pc", check)), _assist_button(service, check),
+                 ("Voltar à conversa", back)])
+
+
+async def _watch(update, context, check, panel, waiting):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+
+    def current():
+        return (context.user_data.get("panel") is waiting
+                and context.user_data.get("link") is check.view
+                and service.gate.paired_user_id() == owner and scope_for(service.gate, owner) == check.scope)
+
+    deadline = time.monotonic() + WATCH_SECONDS
+    try:
+        while current():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not await asyncio.to_thread(still_locked, check):
+                break
+            await asyncio.sleep(min(POLL_SECONDS, remaining))
+        if not current():
+            return
+        result = await check_release(service, owner, check.view, check)
+    except Exception as exc:
+        if current():
+            reason = str(exc) if isinstance(exc, DesktopError) else UNKNOWN
+            await panel(update, context, "Acompanhamento encerrado.\n" + reason,
+                        [("Atualizar conversa", _back(check.view)), ("Conversas", ("list", None))])
+        return
+    if current():
+        await _result(update, context, panel, result)
+
+
+async def handle_release(update, context, action, args, panel):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    context.user_data.pop("target", None)
+    previous = None if action == "free_pc" else args[0]
+    if action == "restore_pc":
+        previous = args[0].check
+    view = previous.view if previous else args[0]
+    if (not isinstance(service, AccountDesktop) or context.user_data.get("link") is not view
+            or context.user_data.get("selected") != view.thread_id):
+        raise DesktopError(CHANGED)
+
+    def validate_timeout():
+        if action == "confirm_pc" and time.monotonic() > args[1]:
+            raise DesktopError("Confirmação expirada. Atualize a conversa para tentar de novo.")
+
+    try:
+        if action == "restore_pc":
+            check = await restore_confirmed(service, owner, args[0])
+            return await _result(update, context, panel, check)
+        if action == "assist_pc":
+            request = await prepare_restore(service, owner, previous)
+            return await panel(update, context,
+                               f"Liberação assistida\n{_label(service, previous)}\n\n"
+                               "1. No Desktop, confira o título e o projeto. Se houver outra conversa "
+                               "com o mesmo nome, tarefa, terminal, fila ou vínculo, cancele.\n"
+                               "2. Se estiver ociosa, use o menu ⋯ dessa conversa no Desktop e selecione Arquivar. "
+                               "O Codex pode arquivar conversas filhas junto.\n"
+                               "3. Em até 3 minutos, confirme abaixo para restaurar o mesmo ID e conferir o histórico. "
+                               "A posição na barra lateral pode mudar.\n\n"
+                               "Se sair deste painel, restaure pelo PC em Conversas arquivadas.",
+                               [("Já arquivei · confirmar restauração", ("restore_pc", request)),
+                                ("Cancelar", ("list", None))])
+        validate_timeout()
+        check = await check_release(service, owner, view, previous)
+        validate_timeout()
+    except DesktopError as exc:
+        if action == "restore_pc":
+            return await panel(update, context, str(exc) + "\nSe continuar arquivada, restaure pelo PC antes de usar /chats.",
+                               [("Conversas", ("list", None))])
+        return await panel(update, context, "Verificação interrompida.\n" + str(exc),
+                           [("Atualizar conversa", _back(view)), ("Conversas", ("list", None))])
+    if not check.locked or action == "check_pc":
+        return await _result(update, context, panel, check)
+    if action == "free_pc":
+        return await panel(update, context,
+                           f"🔓 Liberar conversa do PC?\n{_label(service, check)}\n\n"
+                           "Vou acompanhar a trava por até 2 minutos e conferir o histórico original. "
+                           "Se o PC mantiver a conversa aberta, você precisará liberá-la por lá. "
+                           "Nenhuma tarefa será interrompida ou mensagem enviada à conversa.\n\n"
+                           "Confirme em até 60 segundos.",
+                           [("Confirmar e acompanhar", ("confirm_pc", check, time.monotonic() + CONFIRM_SECONDS)),
+                            ("Cancelar", _back(view))])
+    await panel(update, context,
+                f"🔒 Aguardando liberação pelo PC\n{_label(service, check)}\n\n"
+                "Vou verificar a trava por até 2 minutos. Mantenha a conversa ociosa. "
+                "Abrir outro painel encerra o acompanhamento.",
+                [("Verificar agora", ("check_pc", check)), _assist_button(service, check),
+                 ("Cancelar", _back(view))])
+    track(context, _watch(update, context, check, panel, context.user_data["panel"]))

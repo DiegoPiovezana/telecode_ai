@@ -5,8 +5,8 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from core.conversation_lock import ConversationBusy, canonical_id, check_clients, check_writer
-from core.desktop_rpc import DesktopError, connect
+from core.conversation_lock import ConversationBusy, check_clients, check_writer
+from core.desktop_rpc import DesktopError, canonical_id, connect
 from core.usage_rpc import UsageRPC, profile_path, run_profile
 
 PROVIDER = "openai"
@@ -82,7 +82,10 @@ class ConversationRPC(UsageRPC):
         return DesktopError("O Codex não confirmou a operação nessa conta.")
 
     async def call(self, method, params):
-        if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list"):
+        if method == "thread/goal/get" and (
+                set(params) != {"threadId"} or not canonical_id(params["threadId"])):
+            raise DesktopError("Consulta inválida para esta conversa.")
+        if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list", "thread/goal/get"):
             if self.bound and params.get("threadId") != self.bound:
                 raise DesktopError("Conversa diferente da retomada.")
             return await self._request(method, params)

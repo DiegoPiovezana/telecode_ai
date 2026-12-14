@@ -10,6 +10,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 
 from bot.access import authorize
 from bot.conversation_accounts import handle_route, send_selected, show_routes, track
+from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
 from bot.desktop_usage import usage_command
 from core.desktop_profiles import workspace_label
@@ -92,8 +93,11 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         mode = "Histórico · volte ao turno mais recente para continuar."
     elif account_mode:
         if revision.availability == "busy":
-            mode = ("🔒 Em uso no PC\nConclua o trabalho no PC e mude de conversa. "
-                    "Aguarde e toque em Atualizar disponibilidade.")
+            mode = "🔒 Em uso no PC\nConclua o trabalho no PC e toque em Atualizar disponibilidade."
+            if (revision.writer_locked and revision.status[1] == "completed"
+                    and not service.running and not service.outbox.busy()):
+                mode = "🔒 Em uso no PC\nO último turno terminou. Toque em Liberar conversa do PC para conferir a trava."
+                buttons.append(("🔓 Liberar conversa do PC", ("free_pc", revision)))
         elif revision.availability != "available":
             mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
         elif choose_account:
@@ -255,6 +259,8 @@ async def dispatch(update, context):
             return await show_chats(update, context, *args)
         if action == "read":
             return await show_history(update, context, *args)
+        if action in ("free_pc", "confirm_pc", "check_pc", "assist_pc", "restore_pc"):
+            return await handle_release(update, context, action, args, panel)
         if action == "accounts":
             return await show_accounts(update, context, *args)
         if action == "usage":
@@ -330,6 +336,7 @@ async def dispatch(update, context):
     if cmd == "/help":
         return await update.effective_message.reply_text(
             "Desktop · comandos privados\n/chats · conversas originais\n/refresh · último turno\n"
+            "🔓 Liberar conversa do PC · acompanha a liberação de uma conversa bloqueada\n"
             "/status · envio confirmado\n/accounts · escolher a conta de conversas\n"
             "/usage · limites e cadastro de contas no PC\n/lock · revogar o pareamento",
             protect_content=True)

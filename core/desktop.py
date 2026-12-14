@@ -32,6 +32,7 @@ class Revision:
     workspace_type: str | None
     # Uma indicação de tela não é a autorização de envio nem parte da revisão.
     availability: str | None = field(default=None, compare=False)
+    writer_locked: bool = field(default=False, compare=False)
 
 
 def revision(thread, turn, account):
@@ -130,11 +131,13 @@ class Desktop:
                 and not thread.get("parentThreadId")
                 and (not self.project or (thread.get("cwd") and Path(thread["cwd"]).resolve() == self.project)))
 
-    async def _list(self, rpc, cursor=None, limit=8):
+    async def _list(self, rpc, cursor=None, limit=8, *, archived=False):
         params = {"limit": limit, "sortKey": "updated_at", "sortDirection": "desc",
                   "useStateDbOnly": True, "sourceKinds": ["vscode", "cli"]}
         if self.project:
             params["cwd"] = str(self.project)
+        if archived:
+            params["archived"] = True
         if cursor:
             params["cursor"] = cursor
         return await rpc.call("thread/list", params)
@@ -146,11 +149,11 @@ class Desktop:
                      for t in page["data"] if self._in_scope(t)]
             return names, page.get("nextCursor")
 
-    async def _visible(self, rpc, tid):
+    async def _visible(self, rpc, tid, *, archived=False):
         # A descoberta do Codex respeita o escopo da conta. Um ID guardado não concede acesso.
         cursor, seen = None, set()
         while True:
-            page = await self._list(rpc, cursor, limit=100)
+            page = await self._list(rpc, cursor, limit=100, archived=archived)
             if any(t.get("id") == tid and self._in_scope(t) for t in page["data"]):
                 return
             cursor = page.get("nextCursor")

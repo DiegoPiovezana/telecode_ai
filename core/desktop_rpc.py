@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import UUID
 
 from wsproto import ConnectionType, WSConnection
 from wsproto.events import AcceptConnection, Ping, Pong, Request, TextMessage
@@ -16,14 +17,23 @@ class DesktopError(Exception):
     """Mensagem segura para exibição, sem o corpo de erros do Codex."""
 
 
+def canonical_id(value):
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
 class LocalRPC:
     READ = frozenset({"initialize", "account/read", "thread/list", "thread/read", "thread/turns/list",
-                      "accountSession/list", "thread/loaded/list", "thread/queue/list", "account/rateLimits/read"})
+                      "accountSession/list", "thread/loaded/list", "thread/queue/list", "thread/goal/get",
+                      "account/rateLimits/read"})
     MAX_MESSAGE = 16 * 1024 * 1024
 
     def __init__(self, process, *, allow_input=False):
         self.process = process
         self.allow_input = allow_input
+        self._restored = False
         self.ws = WSConnection(ConnectionType.CLIENT)
         self.events = self._events()
         self.sequence = 0
@@ -57,6 +67,8 @@ class LocalRPC:
     async def call(self, method, params):
         if method not in self.READ and not (self.allow_input and method == "thread/queue/add"):
             raise DesktopError("Operação não autorizada no Desktop.")
+        if method == "thread/goal/get" and (set(params) != {"threadId"} or not canonical_id(params["threadId"])):
+            raise DesktopError("Consulta inválida para esta conversa.")
         if method == "account/rateLimits/read" and params != {"excludeResetCreditDetails": True}:
             raise DesktopError("A consulta de limites aceita apenas a leitura do saldo.")
         if method == "accountSession/list" and params != {"refreshWorkspaceMetadata": False}:
@@ -68,6 +80,18 @@ class LocalRPC:
                     or set(parts[0]) != {"type", "text"} or parts[0]["type"] != "text"
                     or not isinstance(parts[0]["text"], str) or not parts[0]["text"].strip()):
                 raise DesktopError("A fila aceita somente uma mensagem de texto confirmada.")
+        return await self._request(method, params)
+
+    async def restore_archived(self, tid):
+        """Apenas no perfil nativo. Não há operação de arquivamento no bot."""
+        if not self.allow_input or self._restored or not canonical_id(tid):
+            raise DesktopError("Restauração não autorizada.")
+        self._restored = True
+        result = await self._request("thread/unarchive", {"threadId": tid})
+        if result["thread"]["id"] != tid:
+            raise DesktopError("O Codex não confirmou a restauração da conversa original.")
+
+    async def _request(self, method, params):
         self.sequence += 1
         packet = {"id": self.sequence, "method": method, "params": params}
         await self._send(TextMessage(data=json.dumps(packet)))
