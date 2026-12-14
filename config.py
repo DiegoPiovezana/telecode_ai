@@ -3,7 +3,7 @@
 import os
 import json
 from pathlib import Path
-from typing import Dict, Any, List, Set, Optional
+from typing import Dict, Any, Optional
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -50,15 +50,6 @@ ACCOUNTS_FILE = BRIDGE_STATE_DIR / "accounts.json"
 class Config:
     TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 
-    # Usuário do Telegram (sem @). Acesso exclusivo ao proprietário.
-    OWNER_TELEGRAM_USERNAME: str = os.getenv("OWNER_TELEGRAM_USERNAME", "").strip().lower().lstrip("@")
-
-    # IDs permitidos no Telegram. Lista adicional opcional.
-    _raw_users = os.getenv("ALLOWED_TELEGRAM_USERS", "").strip()
-    ALLOWED_TELEGRAM_USERS: Set[int] = {
-        int(u.strip()) for u in _raw_users.split(",") if u.strip().isdigit()
-    }
-
     CODEX_HOME: Path = BOT_CODEX_HOME
     CODEX_AUTH_FILE: Path = CODEX_HOME / "auth.json"
     CODEX_BIN: str = os.getenv("BOT_CODEX_BIN", "codex").strip() or "codex"
@@ -67,8 +58,8 @@ class Config:
     DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gpt-6.1-sol")
 
     # Política fixa do bot, independente de valores antigos do ambiente ou estado.
-    DEFAULT_SANDBOX: str = "danger-full-access"
-    DEFAULT_APPROVAL_POLICY: str = "never"
+    DEFAULT_SANDBOX: str = "workspace-write"
+    DEFAULT_APPROVAL_POLICY: str = "on-request"
 
     OAUTH_PORT: int = int(os.getenv("OAUTH_PORT", "1455"))
     OPENAI_OAUTH_CLIENT_ID: str = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -92,7 +83,7 @@ class Config:
                 pass
         return {
             "owner_user_id": None,
-            "authorized_users": list(cls.ALLOWED_TELEGRAM_USERS),
+            "authorized_users": [],
             "active_thread_id": None,
             "active_chats": {},  # thread_id -> {project_dir, name, model, last_msg}
             "active_project_dir": str(cls.DEFAULT_PROJECT_DIR if cls.DEFAULT_PROJECT_DIR.exists() else BASE_DIR),
@@ -113,33 +104,10 @@ class Config:
 
     @classmethod
     def is_user_allowed(cls, user_id: int, username: Optional[str] = None) -> bool:
-        """Autoriza @akewin e vincula o ID do proprietário no primeiro acesso."""
-        if (username or "").lower().lstrip("@") != "akewin":
-            return False
-        state = cls.load_state()
-        owner = state.get("owner_user_id")
-        if owner is not None and owner != user_id:
-            return False
-        if owner is None:
-            state["owner_user_id"] = user_id
-            state["authorized_users"] = [user_id]
-            cls.save_state(state)
-        return True
+        """Autoriza somente o ID numérico pareado no computador."""
+        return user_id == cls.get_owner_chat_id() and user_id is not None
 
     @classmethod
     def get_owner_chat_id(cls) -> Optional[int]:
-        """Obtém o ID do proprietário para notificações."""
-        state = cls.load_state()
-        owner = state.get("owner_user_id")
-        if owner:
-            return owner
-        users = state.get("authorized_users", [])
-        return users[0] if users else None
-
-    @classmethod
-    def add_allowed_user(cls, user_id: int) -> None:
-        state = cls.load_state()
-        users = set(state.get("authorized_users", []))
-        users.add(user_id)
-        state["authorized_users"] = list(users)
-        cls.save_state(state)
+        from core.access_key import AccessGate
+        return AccessGate().paired_user_id()

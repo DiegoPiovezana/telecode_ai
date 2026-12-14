@@ -1,9 +1,6 @@
-"""Inicialização do Telegram Codex Bridge.
+"""TeleCodeAI. Pareamento local e modos Desktop e isolado."""
 
-Uso:
-    python run.py [--token SEU_TOKEN_DO_BOT]
-"""
-
+import argparse
 import sys
 import os
 import hashlib
@@ -19,9 +16,8 @@ if hasattr(sys.stdout, "reconfigure"):
 import asyncio
 import logging
 from pathlib import Path
-from config import Config, ENV_FILE
-from core.codex_app_server import CodexAppServerClient
-from bot.tg_bot import build_application, set_bot_commands
+from config import Config
+from core.access_key import AccessGate
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -67,54 +63,9 @@ def release_single_instance() -> None:
         kernel32.CloseHandle(_single_instance_handle)
         _single_instance_handle = None
 
-def prompt_for_token_if_missing() -> str:
-    """Solicita o token quando ele não estiver configurado."""
-    token = Config.TELEGRAM_BOT_TOKEN
-    if token:
-        return token
-
-    # Verifica argumentos da linha de comando
-    for idx, arg in enumerate(sys.argv):
-        if arg in ("--token", "-t") and idx + 1 < len(sys.argv):
-            token = sys.argv[idx + 1].strip()
-            break
-
-    if token:
-        return token
-
-    print("\n" + "=" * 60)
-    print("🤖 Telegram Codex Bridge — Configuração")
-    print("=" * 60)
-    print("Configure TELEGRAM_BOT_TOKEN no ambiente ou no .env.")
-    print("Para criar seu bot:")
-    print("1. Abra @BotFather no Telegram.")
-    print("2. Envie /newbot e siga as instruções.")
-    print("3. Copie o token fornecido.")
-    print("=" * 60)
-
-    try:
-        token = input("Token do bot: ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\nEncerrando.")
-        sys.exit(1)
-
-    if not token:
-        print("Token ausente. Não foi possível iniciar.")
-        sys.exit(1)
-
-    # Salva no .env
-    try:
-        with open(ENV_FILE, "a", encoding="utf-8") as f:
-            f.write(f"\nTELEGRAM_BOT_TOKEN={token}\n")
-        print(f"Token salvo em {ENV_FILE}")
-    except Exception as e:
-        print(f"Não foi possível salvar o token no .env: {e}")
-
-    Config.TELEGRAM_BOT_TOKEN = token
-    return token
-
-def _run_application():
-    token = prompt_for_token_if_missing()
+def run_isolated(token):
+    from core.codex_app_server import CodexAppServerClient
+    from bot.tg_bot import build_application, set_bot_commands
 
     logger.info("Iniciando o servidor do Codex...")
     logger.info("Ambiente Codex do bot: %s", Config.CODEX_HOME)
@@ -158,14 +109,82 @@ def _run_application():
         logger.info("Servidor do Codex encerrado.")
 
 
+def run_desktop(token, project, allow_input):
+    from bot.desktop import build_desktop_application
+    from core.desktop import Desktop
+    app = build_desktop_application(token, Desktop(project, allow_input))
+
+    async def ready(application):
+        if (await application.bot.get_webhook_info()).url:
+            raise RuntimeError("Bot com webhook ativo. Não foi alterado.")
+        logger.info("Desktop pronto. Fila nativa %s.", "habilitada" if allow_input else "desabilitada")
+        print("TeleCodeAI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
+
+    async def on_error(update, context):
+        logger.warning("Erro no bot (%s)", type(context.error).__name__)
+
+    app.post_init = ready
+    app.add_error_handler(on_error)
+    app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query"])
+
+
 def main():
+    parser = argparse.ArgumentParser(description="TeleCodeAI · histórico do PC ou perfil isolado")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--desktop", action="store_true", help="consultar o Codex deste PC (padrão)")
+    mode.add_argument("--isolated", action="store_true", help="perfil próprio do bot e troca de contas")
+    local = parser.add_mutually_exclusive_group()
+    local.add_argument("--pair", nargs="?", const="", metavar="ID", help="parear no computador e sair")
+    local.add_argument("--register-account", action="store_true", help="autorizar o login atual no PC")
+    local.add_argument("--unpair", action="store_true", help="revogar o pareamento local e sair")
+    parser.add_argument("--project", type=Path, help="restringir o Desktop a uma pasta de projeto")
+    parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na fila original do projeto")
+    args = parser.parse_args()
+    if args.unpair:
+        AccessGate().unpair()
+        print("Pareamento revogado.")
+        return
+    token = Config.TELEGRAM_BOT_TOKEN
+    if not token:
+        parser.error("Configure TELEGRAM_BOT_TOKEN no .env antes de iniciar.")
+    if args.register_account:
+        from core.desktop_profiles import register_local
+        number = asyncio.run(register_local())
+        print(f"Conta {number} autorizada. Confirme a seleção com /accounts no Telegram.")
+        return
+    if args.pair is not None:
+        value = args.pair or input("Digite o número que o bot mostrou com /id no seu chat privado: ").strip()
+        if not value.isascii() or not value.isdigit() or len(value) > 16 or not 0 < int(value) < 2**52:
+            parser.error("ID inválido. Use o número exibido por /id.")
+        if args.isolated:
+            AccessGate().pair(int(value))
+        else:
+            from core.desktop_profiles import pair_desktop
+            asyncio.run(pair_desktop(int(value)))
+        print("Pareamento confirmado localmente. Envie /start no chat privado.")
+        return
+    if args.isolated and (args.allow_input or args.project):
+        parser.error("O filtro de projeto e a entrada confirmada são exclusivos do modo Desktop.")
+    if args.project and not args.project.is_dir():
+        parser.error("Pasta de projeto indisponível.")
+    if args.allow_input and (not args.project or not AccessGate().paired_user_id()):
+        parser.error("Para habilitar entrada, pareie no PC e delimite o projeto com --project.")
     if not acquire_single_instance():
         print("Telegram Codex Bridge já está em execução. Nenhuma nova instância foi iniciada.")
         return
     try:
-        _run_application()
+        if args.isolated:
+            run_isolated(token)
+        else:
+            run_desktop(token, args.project, args.allow_input)
     finally:
         release_single_instance()
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Exceções de transporte podem incluir URLs com credenciais.
+        from core.desktop_rpc import DesktopError
+        detail = str(error) if isinstance(error, DesktopError) else type(error).__name__
+        sys.exit(f"Operação não concluída ({detail}). Confira conexão, pareamento e configuração.")

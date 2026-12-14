@@ -21,12 +21,12 @@ class TestEnvironmentIsolation(unittest.TestCase):
             bot_home = Path(directory) / "bot"
             principal = Path(directory) / "principal"
             environment = dict(os.environ, BOT_CODEX_HOME=str(bot_home), CODEX_HOME=str(principal),
-                               DEFAULT_SANDBOX="read-only", DEFAULT_APPROVAL_POLICY="on-request")
+                               DEFAULT_SANDBOX="danger-full-access", DEFAULT_APPROVAL_POLICY="never")
             result = subprocess.run([sys.executable, "-c", (
                 "import json,config; print(json.dumps([str(config.Config.CODEX_HOME),"
                 "str(config.Config.CODEX_AUTH_FILE),str(config.STATE_FILE),str(config.ACCOUNTS_FILE)]));"
-                "assert config.Config.DEFAULT_SANDBOX == 'danger-full-access';"
-                "assert config.Config.DEFAULT_APPROVAL_POLICY == 'never'"
+                "assert config.Config.DEFAULT_SANDBOX == 'workspace-write';"
+                "assert config.Config.DEFAULT_APPROVAL_POLICY == 'on-request'"
             )], env=environment, cwd=BASE_DIR, capture_output=True, text=True, check=True)
             paths = [Path(value) for value in json.loads(result.stdout)]
             self.assertEqual(paths[0], bot_home)
@@ -49,7 +49,7 @@ class TestEnvironmentIsolation(unittest.TestCase):
                          "CODEX_SQLITE_HOME": str(Path(directory) / "principal-db"),
                          "CODEX_ACCESS_TOKEN": "parent-token", "OPENAI_API_KEY": "parent-key",
                          "OPENAI_FEDERATION_RULE_ID": "parent-rule", "OPENAI_IDENTITY_TOKEN_FILE": "parent-identity",
-                         "CODEX_THREAD_ID": "parent-conversation"}
+                         "CODEX_THREAD_ID": "parent-conversation", "TELEGRAM_BOT_TOKEN": "only-for-bot"}
             with patch.dict(os.environ, inherited), patch.object(Config, "CODEX_HOME", bot_home), \
                     patch("core.codex_app_server.subprocess.Popen") as spawn, \
                     patch("core.codex_app_server.threading.Thread"), \
@@ -57,7 +57,7 @@ class TestEnvironmentIsolation(unittest.TestCase):
                     patch.object(CodexAppServerClient, "send_notification"), \
                     patch("core.codex_app_server.time.sleep"):
                 client = CodexAppServerClient(config_overrides=['cli_auth_credentials_store="keyring"',
-                    'sandbox_mode="read-only"', 'approval_policy="on-request"'])
+                    'sandbox_mode="danger-full-access"', 'approval_policy="never"'])
                 try:
                     client.start()
                     client.restart()
@@ -71,11 +71,12 @@ class TestEnvironmentIsolation(unittest.TestCase):
                         self.assertNotIn("OPENAI_FEDERATION_RULE_ID", environment)
                         self.assertNotIn("OPENAI_IDENTITY_TOKEN_FILE", environment)
                         self.assertNotIn("CODEX_THREAD_ID", environment)
+                        self.assertNotIn("TELEGRAM_BOT_TOKEN", environment)
                         overrides = call.args[0]
-                        self.assertGreater(overrides.index('sandbox_mode="danger-full-access"'),
-                                           overrides.index('sandbox_mode="read-only"'))
-                        self.assertGreater(overrides.index('approval_policy="never"'),
-                                           overrides.index('approval_policy="on-request"'))
+                        self.assertGreater(overrides.index('sandbox_mode="workspace-write"'),
+                                           overrides.index('sandbox_mode="danger-full-access"'))
+                        self.assertGreater(overrides.index('approval_policy="on-request"'),
+                                           overrides.index('approval_policy="never"'))
                         self.assertEqual(call.args[0][-4:], ["-c", 'cli_auth_credentials_store="file"',
                             "-c", "sqlite_home=" + json.dumps(bot_home.as_posix())])
                     self.assertEqual(os.environ["CODEX_HOME"], inherited["CODEX_HOME"])

@@ -7,7 +7,7 @@ import time
 import os
 import subprocess
 from pathlib import Path
-from config import DATA_DIR
+from config import Config, DATA_DIR
 
 KEY_FILE = DATA_DIR / "access_key.json"
 MAX_FAILURES = 5
@@ -57,6 +57,97 @@ class AccessGate:
         with self.path.open("r+", encoding="utf-8") as file:
             json.dump(data, file)
             file.truncate()
+
+    @staticmethod
+    def _pair_proof(key, user_id):
+        bot = hashlib.sha256(Config.TELEGRAM_BOT_TOKEN.encode()).hexdigest()
+        return hmac.new(key.encode("ascii"), f"local-pair:v1:{bot}:{user_id}".encode(), hashlib.sha256).hexdigest()
+
+    def pair(self, user_id, *, desktop_identity=None):
+        """Somente pelo console local. A autorização não depende do nome no Telegram."""
+        if type(user_id) is not int or not 0 < user_id < 2**52 or not Config.TELEGRAM_BOT_TOKEN:
+            raise ValueError("Confira o ID numérico e a configuração do bot.")
+        if not self.path.exists():
+            create_key(self.path)
+        data = self._read()
+        if not data:
+            raise ValueError("O arquivo de acesso está inválido ou desativado.")
+        if data.get("paired_user_id") not in (None, user_id):
+            raise ValueError("Já existe outro proprietário. Revogue o pareamento no PC antes de trocar.")
+        data.pop("desktop_accounts", None)
+        data["paired_user_id"] = user_id
+        data["pair_proof"] = self._pair_proof(data["key"], user_id)
+        if desktop_identity:
+            data["desktop_proof"] = self._desktop_proof(data, desktop_identity)
+        else:
+            data.pop("desktop_proof", None)
+        self._save(data)
+
+    def paired_user_id(self):
+        data = self._read()
+        if not data or not Config.TELEGRAM_BOT_TOKEN:
+            return None
+        user_id = data.get("paired_user_id")
+        proof = data.get("pair_proof")
+        if (type(user_id) is int and 0 < user_id < 2**52 and isinstance(proof, str)
+                and proof.isascii() and hmac.compare_digest(proof, self._pair_proof(data["key"], user_id))):
+            return user_id
+        return None
+
+    @staticmethod
+    def _desktop_proof(data, identity):
+        binding = f"desktop:v1:{data['pair_proof']}:{identity}"
+        return hmac.new(data["key"].encode("ascii"), binding.encode(), hashlib.sha256).hexdigest()
+
+    def allows_desktop(self, user_id, identity):
+        data = self._read()
+        if not data or not identity or not user_id or data.get("paired_user_id") != user_id:
+            return False
+        proof = data.get("desktop_proof")
+        return (isinstance(proof, str) and proof.isascii()
+                and data.get("pair_proof") == self._pair_proof(data["key"], user_id)
+                and hmac.compare_digest(proof, self._desktop_proof(data, identity)))
+
+    def _bound_data(self, user_id):
+        data = self._read() or {}
+        if (not user_id or data.get("paired_user_id") != user_id or not data.get("desktop_proof")
+                or not Config.TELEGRAM_BOT_TOKEN
+                or data.get("pair_proof") != self._pair_proof(data["key"], user_id)):
+            raise ValueError("Pareie o Desktop no PC antes de autorizar contas.")
+        return data
+
+    @staticmethod
+    def _account_proof(data, fingerprint):
+        value = f"desktop-account:v1:{data['pair_proof']}:{data['desktop_proof']}:{fingerprint}"
+        return hmac.new(data["key"].encode("ascii"), value.encode(), hashlib.sha256).hexdigest()
+
+    def desktop_accounts(self, user_id, fingerprint):
+        data = self._bound_data(user_id)
+        proofs = data.get("desktop_accounts", [])
+        tag = self._account_proof(data, fingerprint)
+        return tuple(proofs), tag
+
+    def register_account(self, user_id, fingerprint, legacy_identity, *, original_only=False):
+        """Exclusivo do PC. Autorizações atreladas ao bot, proprietário, usuário ChatGPT e workspace."""
+        data = self._bound_data(user_id)
+        proofs = data.setdefault("desktop_accounts", [])
+        tag = self._account_proof(data, fingerprint)
+        if not proofs and not hmac.compare_digest(
+                data["desktop_proof"], self._desktop_proof(data, legacy_identity)):
+            raise ValueError("Selecione a conta original no Codex para validar o primeiro vínculo.")
+        if original_only and proofs and proofs[0] != tag:
+            raise ValueError("A conta selecionada não corresponde ao vínculo original.")
+        if tag not in proofs:
+            proofs.append(tag)
+            self._save(data)
+        return proofs.index(tag) + 1
+
+    def unpair(self):
+        data = self._read()
+        if data:
+            for key in ("paired_user_id", "pair_proof", "desktop_proof", "desktop_accounts", "authorized_user_id", "authorization_proof"):
+                data.pop(key, None)
+            self._save(data)
 
     def is_unlocked(self, user_id):
         data = self._read()
