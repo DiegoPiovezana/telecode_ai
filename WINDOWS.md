@@ -21,9 +21,18 @@ Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hook
 ## Dados e migração
 
 - Instalação por usuário em `%LOCALAPPDATA%\Programs\Telecode AI`. O token, o projeto e as opções ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\profile.bin`, protegidos com DPAPI do usuário atual. Essa proteção não isola programas que já executam com a mesma identidade do Windows. Use perfis do Windows separados.
-- O processo local recebe o token por entrada padrão. A instalação não importa o `.env`, o pareamento ou o banco de recibos do clone. O pareamento e os recibos do aplicativo ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\data`. O catálogo de contas usa o escopo do pareamento e os logins usam o cofre do Windows. O histórico original continua no Codex.
-- Para migrar do script, conclua os envios e encerre a instância anterior antes de conectar o mesmo token. Repita o pareamento e as autorizações no novo ambiente. Não use o bot simultaneamente em dois computadores. Uma versão antiga do script pode não detectar a disputa. Nunca copie o perfil local de outra pessoa.
+- O processo local recebe o token por entrada padrão na operação normal. O pareamento e os recibos do aplicativo ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\data`. O catálogo de contas usa o escopo do pareamento e os logins usam o cofre do Windows. O histórico original continua no Codex.
 - **Desvincular** revoga o pareamento local, remove o perfil salvo e desativa a inicialização automática. Para desinstalar, saia pelo menu da bandeja e use Aplicativos instalados do Windows. A desinstalação preserva os dados locais para uma reinstalação. Antes de entregar o PC a terceiros, desvincule o bot, encerre sessões e revogue as credenciais no provedor.
+
+### Migrar do script para o aplicativo
+
+1. No mesmo PC e usuário do Windows, aguarde a conclusão das tarefas, confira `/status` e encerre o bot antigo. Desative tarefas que o reiniciem. Mantenha o Desktop aberto. Não faça um novo pareamento.
+2. Abra o aplicativo sem perfil prévio e clique em **Configuração encontrada · Migrar para o aplicativo**. O script atualizado guarda automaticamente a localização, o projeto, o modo e o identificador do escopo em `%LOCALAPPDATA%\TeleCodeAI\desktop-import.bin` protegido por DPAPI ao iniciar com projeto pareado. Sem essa indicação, clique em **Migrar do script neste PC**, escolha a pasta confiável que contém `run.py`, escolha o projeto original e confirme se usava `--allow-input`.
+3. Confira o usuário do bot, o seu ID do Telegram, as pastas, a quantidade de contas e o modo. Cancele se algum dado for inesperado. A transferência lê apenas o token do `.env`, valida o pareamento e os registros assinados, verifica as filas e consulta o Telegram sem consumir mensagens. O código do clone não é executado. Um perfil de destino já configurado bloqueia a operação.
+4. Confirme no PC. O aplicativo preserva o vínculo, abre o painel e conecta o bot. Verifique `/accounts`, `/status` e `/topicos`. As contas continuam sujeitas à validade das sessões. A seleção só volta se a retomada estava habilitada e as validações ainda passam. O histórico, o cofre e os hooks existentes ficam no lugar. Mantenha o interpretador e os scripts usados pelos hooks externos. A opção de instalar hooks no painel gerencia apenas os criados pelo aplicativo.
+5. A origem perde o pareamento ativo e recebe um marcador em `data/access_key.json.migrating`. O `.env` continua contendo o token. Proteja esse arquivo. Não reative o script antigo, não remova o marcador e não compartilhe a pasta. O instalador distribuído não contém seus dados.
+
+Em caso de falha antes da publicação do perfil, o aplicativo tenta restaurar a chave original. Após interrupção abrupta, repita a migração a partir da mesma origem se o aplicativo ainda não tiver perfil. Não tente parear novamente nem mesclar perfis. Caso o aplicativo já abra o painel, confira a conexão e proteja eventuais arquivos residuais na origem. A transferência vale para o modo Desktop local. Não há importação do modo isolado ou de outro usuário do Windows.
 
 ## Atualizações automáticas
 

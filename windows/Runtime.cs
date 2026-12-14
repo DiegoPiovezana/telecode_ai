@@ -15,6 +15,23 @@ namespace Telecode {
         public bool Input { get; set; }
         public bool Auto { get; set; }
         public bool Hooks { get; set; }
+        public bool Migrated { get; set; }
+        public string Source { get; set; }
+        public string Scope { get; set; }
+
+        public static Profile Suggestion() {
+            var file = Path.Combine(Path.GetDirectoryName(Root), "desktop-import.bin");
+            if (File.Exists(FileName) || !File.Exists(file)) return null;
+            try {
+                var bytes = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
+                var hint = new JavaScriptSerializer().Deserialize<Profile>(Encoding.UTF8.GetString(bytes));
+                if (String.IsNullOrEmpty(hint.Scope) || !Directory.Exists(hint.Source) ||
+                    !Directory.Exists(hint.Project)) return null;
+                var key = Path.Combine(hint.Source, "data", "access_key.json");
+                return File.Exists(key) || (File.Exists(key + ".migrating") &&
+                       new FileInfo(key + ".migrating").Length > 40) ? hint : null;
+            } catch (Exception) { return null; }
+        }
 
 #if TEST
         public static readonly string Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TestProfile");
@@ -71,7 +88,7 @@ namespace Telecode {
             process = Process.Start(info);
             process.BeginErrorReadLine(); // Não persistir dados do transporte.
             Write(new JavaScriptSerializer().Serialize(new {
-                action = action, token = config.Token, project = config.Project, input = config.Input
+                action = action, source = config.Source, scope = config.Scope, token = config.Token, project = config.Project, input = config.Input
             }));
         }
         public void Write(string text) {

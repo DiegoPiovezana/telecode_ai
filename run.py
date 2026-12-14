@@ -28,7 +28,7 @@ logger = logging.getLogger("tg_codex_bridge")
 _instance_handles = []
 
 
-def acquire_single_instance() -> bool:
+def acquire_single_instance(legacy=None) -> bool:
     """Protege a pasta local e impede dois consumidores do mesmo bot na sessão do Windows."""
     if os.name != "nt":
         return True
@@ -42,6 +42,8 @@ def acquire_single_instance() -> bool:
     if _instance_handles:
         return False
     identities = [str(Path(__file__).resolve()).casefold()]
+    if legacy is not None:
+        identities.append(str(legacy.resolve()).casefold())
     if Config.TELEGRAM_BOT_TOKEN:
         identities.append("bot:" + Config.TELEGRAM_BOT_TOKEN)
     for identity in identities:
@@ -133,6 +135,12 @@ def run_desktop(token, project, allow_input, *, supervise=None):
             await restore_selection(application, paired)
         from bot.desktop_alerts import start_alerts
         start_alerts(application)
+        if not supervise and os.name == "nt" and project and paired:
+            try:
+                from core.windows_import import remember
+                remember(project, allow_input)
+            except Exception:
+                logger.warning("Não foi possível preparar o atalho de migração.")
         if supervise:
             supervise(application)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
@@ -176,6 +184,8 @@ def main():
     parser.add_argument("--project", type=Path, help="restringir o Desktop a uma pasta de projeto")
     parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na conta escolhida para o projeto")
     args = parser.parse_args()
+    if AccessGate().path.with_suffix(".json.migrating").exists():
+        parser.error("Migração iniciada. Use o aplicativo Windows.")
     if args.unpair:
         asyncio.run(unpair_local())
         print("Pareamento revogado.")

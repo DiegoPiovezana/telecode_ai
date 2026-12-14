@@ -68,6 +68,7 @@
         <Grid Name="Pages" Margin="0,0,5,0">
           <StackPanel Name="Bot">
             <TextBlock Style="{StaticResource Heading}" Text="Conecte seu próprio bot"/>
+            <Button Name="Import" HorizontalAlignment="Left" Margin="0,12,0,8" Content="Migrar do script neste PC   →"/>
             <TextBlock Style="{StaticResource Note}" Text="Você vai usar seu Telegram para acessar as conversas do Codex deste computador."/>
             <Border Style="{StaticResource Card}">
               <StackPanel>

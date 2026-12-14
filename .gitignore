@@ -11,6 +11,7 @@ data/accounts.json
 data/bot_state.json
 
 data/access_key.json
+data/access_key.json.migrating
 data/*.log
 data/codex-home/
 data/codex-cli/

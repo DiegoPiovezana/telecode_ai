@@ -193,6 +193,16 @@ def main():
         raise RuntimeError("Ambiente incorreto")
     req = read_request()
     action = req["action"]
+    if action == "import":
+        from core.windows_import import migrate
+        if not req.get("source") or not req.get("project"):
+            return emit("PROJECT")
+
+        def confirm(message):
+            emit(message)
+            return sys.stdin.buffer.readline(16).strip() == b"YES"
+
+        return emit(asyncio.run(migrate(req, Bot, confirm, acquire_single_instance, release_single_instance)))
     if action == "smoke":
         from bot.desktop import build_desktop_application
         from core.account_desktop import AccountDesktop

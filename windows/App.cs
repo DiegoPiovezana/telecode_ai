@@ -131,6 +131,46 @@ namespace Telecode {
             }
         }
 
+        async Task Import() {
+            var hint = Profile.Suggestion();
+            if (hint == null) {
+                using (var dialog = new Forms.FolderBrowserDialog { ShowNewFolderButton = false }) {
+                    dialog.Description = "Selecione a pasta confiável do Telecode AI que contém run.py e .env";
+                    if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
+                    hint = new Profile { Source = dialog.SelectedPath };
+                    dialog.Description = "Selecione o projeto original autorizado no Codex";
+                    if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
+                    hint.Project = dialog.SelectedPath;
+                    hint.Input = Confirm("O script usava --allow-input neste projeto?\n\n" + hint.Project +
+                        "\n\nSim mantém envios confirmados e tópicos já autorizados. Não usa somente leitura.");
+                }
+            }
+            Say("Verificando o pareamento, as contas e os envios pendentes…");
+            var result = await Worker.Request(hint, "import", (line, child) => {
+                if (!line.StartsWith("IMPORT|")) return;
+                var parts = line.Split('|');
+                Open();
+                bool ok = Confirm("Transferir @" + parts[1] + " para o aplicativo Windows?\n\n" +
+                    "Seu ID no Telegram deve ser " + parts[2] + "\nContas de limites · " + parts[3] +
+                    "\nOrigem · " + hint.Source + "\nProjeto · " + hint.Project +
+                    "\nModo · " + (hint.Input ? "Envios confirmados e tópicos" : "Somente leitura") +
+                    "\n\nConfirme apenas se reconhecer todos os dados. O script perderá o vínculo. " +
+                    "As permissões e os hooks atuais serão preservados.");
+                child.Write(ok ? "YES" : "NO");
+            });
+            if (result == "IMPORTED" || result == "CLEANUP") {
+                profile = Profile.Load();
+                Find<PasswordBox>("Token").Clear();
+                Show("Home");
+                if (result == "CLEANUP") Info("Perfil transferido. Proteja a cópia residual data\\access_key.json.migrating na origem.");
+                Start();
+            } else if (result == "OCCUPIED") Say("Já existe um perfil ou vínculo no destino. Nenhum dado foi substituído.");
+            else if (result == "FAILED" || result == "CHANGED")
+                Say("Migração interrompida. Confira o projeto, a permissão, o vínculo e a rede. Repita a migração.");
+            else if (result == "CANCEL") Say("Migração cancelada. Nenhuma alteração nesta tentativa.");
+            else Explain(result);
+        }
+
         async Task Verify() {
             profile.Token = Find<PasswordBox>("Token").Password.Trim();
             Say("Verificando o bot no Telegram…");
@@ -258,7 +298,7 @@ namespace Telecode {
                    ? "App Server instalado" : "App Server não encontrado") +
                 "\nVS Code · " + (Directory.Exists(Path.Combine(Path.GetDirectoryName(home), @".vscode\extensions"))
                    ? "pasta de extensões detectada" : "não detectado") +
-                "\nHooks · " + (profile.Hooks ? "configurados pelo aplicativo, confira a confiança no Codex" : "opcionais") +
+                "\nHooks · " + (profile.Hooks ? "configurados pelo aplicativo, confira a confiança no Codex" : profile.Migrated ? "externos preservados, confira no Codex" : "opcionais") +
                 "\n\nO bot verifica a compatibilidade e a trava da conversa antes de cada envio.");
         }
 
@@ -340,6 +380,9 @@ namespace Telecode {
             Btn("Back").Click += (s,e) => Show("Bot");
             Btn("Cancel").Click += (s,e) => { Show("Home"); Start(); };
             Btn("Diagnostics").Click += (s,e) => Diagnostics();
+            Bind("Import", Import);
+            if (Profile.Suggestion() != null)
+                Btn("Import").Content = "Configuração encontrada · Migrar para o aplicativo →";
             Bind("Verify", Verify);
             Bind("Connect", Pair);
             Bind("Save", Save);

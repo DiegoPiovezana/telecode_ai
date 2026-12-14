@@ -33,11 +33,47 @@ namespace Telecode {
                 Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(Profile.Root,"profile.bin"))).Contains(demo.Token))
                 return 3;
             Profile.Forget();
+            string hint = Path.Combine(Path.GetDirectoryName(Profile.Root), "desktop-import.bin");
+            Directory.CreateDirectory(Path.Combine(Profile.Root,"data"));
+            File.WriteAllText(Path.Combine(Profile.Root,"data","access_key.json"), "{}");
+            var suggestion = new { Source = Profile.Root, Project = Profile.Root, Scope = "test", Input = true };
+            File.WriteAllBytes(hint, ProtectedData.Protect(Encoding.UTF8.GetBytes(
+                new JavaScriptSerializer().Serialize(suggestion)), null, DataProtectionScope.CurrentUser));
+            if (!Profile.Suggestion().Input) return 5;
+            File.Delete(hint);
+            Console.WriteLine("OK migration hint");
             Console.WriteLine("OK DPAPI");
             using (var worker = new Worker(demo, "smoke", Path.Combine(root, "PipeProbe"))) {
                 if (worker.Read(null).GetAwaiter().GetResult() != "SMOKE") return 4;
             }
             Console.WriteLine("OK local pipe and packaged Python");
+            var isolated = Path.Combine(root, "MigrationProbe");
+            var legacy = Path.Combine(isolated, "clone ã");
+            var data = Path.Combine(legacy, "data");
+            var dest = Path.Combine(isolated, "TeleCodeAI", "Windows", "data");
+            Directory.CreateDirectory(data);
+            Directory.CreateDirectory(dest);
+            File.WriteAllText(Path.Combine(data, "access_key.json"), "synthetic");
+            var probe = new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"runtime\python.exe"),
+                "-I -B -X utf8 -c \"from core.windows_import import transfer; from pathlib import Path; " +
+                "import os; p=Path(os.environ['LOCALAPPDATA']); " +
+                "assert transfer(p/'clone ã'/'data',p/'TeleCodeAI'/'Windows'/'data'," +
+                "dict(Name='demo', Project='Projeto ç', Input=True, Migrated=True),b'synthetic')=='IMPORTED'\"") {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
+            };
+            probe.EnvironmentVariables["TELECODEAI_INSTALLED"] = "1";
+            probe.EnvironmentVariables["LOCALAPPDATA"] = isolated;
+            using (var process = System.Diagnostics.Process.Start(probe)) {
+                process.WaitForExit();
+                if (process.ExitCode != 0) return 6;
+            }
+            File.Copy(Path.Combine(Path.GetDirectoryName(dest), "profile.bin"), Path.Combine(Profile.Root, "profile.bin"));
+            var migrated = Profile.Load();
+            if (!migrated.Input || !migrated.Migrated || migrated.Project != "Projeto ç" || Profile.Suggestion() != null)
+                return 7;
+            Profile.Forget();
+            Console.WriteLine("OK embedded Python to Windows DPAPI migration");
             var app = new Application();
             var shell = new Shell(demo);
             foreach (string page in new [] { "Bot", "Pair", "Project", "Home" }) {
