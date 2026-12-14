@@ -9,6 +9,7 @@ from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
 from bot.access import authorize
+from bot.forum import Forum, TOPICS
 from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
@@ -43,6 +44,8 @@ async def show_home(update, context):
     title = context.user_data.get("active_name")
     lines = ["🏠 Telecode AI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
     buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY]
+    if "forum" in context.bot_data:
+        buttons.insert(1, TOPICS)
     if isinstance(service, AccountDesktop):
         if service.route and service.route in service.routes(update.effective_user.id):
             lines.append(f"👤 Envio · {service.route.name} · {workspace_label(service.route.kind)}")
@@ -81,7 +84,7 @@ async def show_privacy(update, context):
                 "Responda às perguntas e aprove ações no PC.\n\n"
                 f"{resume_status}\n"
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
-                "Desativar apaga a seleção salva e mantém a sessão atual.\n\n"
+                "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
                 "Vale para históricos, respostas e limites abertos neste chat. Ao liberar a cópia, "
                 "o Telegram também permite salvar e encaminhar essas mensagens.\n\n"
@@ -91,6 +94,7 @@ async def show_privacy(update, context):
 
 
 async def show_help(update, context):
+    topics = "🗂 /topicos · Vincule um grupo privado e crie tópicos por conversa.\n" if "forum" in context.bot_data else ""
     await panel(update, context,
                 "❔ Como continuar no Telegram\n\n"
                 "👤 1. Escolha a conta\n/accounts · Adicione o login no PC, defina um apelido e autorize o projeto.\n\n"
@@ -99,7 +103,7 @@ async def show_help(update, context):
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
                 "📊 /usage · Consulte limites e renovações.\n"
-                "📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
+                f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
                 "🔐 /lock · Revogue o pareamento.\n🏠 /menu · Volte ao início.",
                 [CHATS, ACCOUNTS, PRIVACY, HOME])
 
@@ -190,6 +194,8 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         buttons.append(ACCOUNTS)
     elif revision.availability != "available":
         buttons.append(("Escolher conta de envio", ("accounts",)))
+    if "forum" in context.bot_data and service.route:
+        buttons.append(("🗂 Criar ou vincular tópico", ("topics",)))
     buttons.extend([CHATS, HOME])
     where = "Histórico" if cursor else "Último turno"
     body = pages[index]
@@ -399,6 +405,8 @@ async def dispatch(update, context):
             action, priority = args
             context.bot_data["account_order"] = scope_for(service.gate, user_id), priority
             args = []
+        if action.startswith("topics") and "forum" in context.bot_data:
+            return await context.bot_data["forum"].menu(update, context, action, *args)
         if action == "home":
             return await show_home(update, context)
         if action == "alert_page":
@@ -534,6 +542,8 @@ async def dispatch(update, context):
             return await panel(update, context, "⌛ Edição encerrada\n\nEscolha a conta novamente. Nada enviado ao Codex.",
                                [ACCOUNTS, HOME])
         return await finish_alias(update, context, panel, scope, row, text)
+    if cmd == "/topicos" and "forum" in context.bot_data:
+        return await context.bot_data["forum"].menu(update, context)
     if cmd == "/accounts":
         return await show_accounts(update, context)
     if cmd == "/help":
@@ -596,8 +606,13 @@ def build_desktop_application(token, desktop):
     # Atualizações em série evitam que dois toques consumam a mesma confirmação.
     app = Application.builder().token(token).concurrent_updates(False).build()
     app.bot_data["desktop"] = desktop
-    app.bot_data["private_commands"] = DESKTOP_COMMANDS
+    app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
+                                        if c.command != "topicos" or isinstance(desktop, AccountDesktop)]
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
+    if isinstance(desktop, AccountDesktop) and desktop.allow_input:
+        forum = app.bot_data["forum"] = Forum(app.bot, desktop)
+        app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
+        app.add_handler(CommandHandler("topicos", safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))

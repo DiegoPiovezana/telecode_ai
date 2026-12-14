@@ -96,6 +96,8 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         if target and target[2] in balances:
             verify_scope(gate, owner, scope)
             await refresh_pin(context, owner, target=target, started=started, balances=balances[target[2]])
+        if "forum" in data:
+            await data["forum"].refresh_usage(owner, scope, balances, started)
     except Exception as exc:
         logger.warning("Operação de limites interrompida (%s)", type(exc).__name__)
         try:

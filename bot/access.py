@@ -38,6 +38,8 @@ async def authorize(update, context):
     if command == "/lock":
         pin = saved_pin(gate, owner)
         gate.unpair()
+        if "forum" in data:
+            data["forum"].reset()
         for task in list(data.get("reply_tasks", ())):
             task.cancel()
         if service is not None and hasattr(type(service), "stop_worker"):

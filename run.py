@@ -120,7 +120,7 @@ def run_desktop(token, project, allow_input):
     async def ready(application):
         if (await application.bot.get_webhook_info()).url:
             raise RuntimeError("Bot com webhook ativo. Não foi alterado.")
-        owner = await register_private(application.bot, service.gate)
+        owner = await register_private(application.bot, service.gate, application.bot_data["private_commands"])
         application.bot_data["commands_owner"] = owner
         paired = service.gate.paired_user_id()
         if paired:
@@ -136,7 +136,7 @@ def run_desktop(token, project, allow_input):
 
     app.post_init = ready
     app.add_error_handler(on_error)
-    app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query"])
+    app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"])
 
 
 async def unpair_local():

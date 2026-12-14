@@ -1,0 +1,374 @@
+"""Supergrupo sintético, sem rede, diálogos do Windows ou mensagens reais."""
+
+import asyncio
+import time
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+from telegram.error import NetworkError
+from telegram.ext import ApplicationHandlerStop
+
+import test_desktop_menu as menu
+from bot.desktop import build_desktop_application
+from bot.forum import Forum, inspect_group, title_forum
+from bot.selection import remember
+from core.desktop_rpc import DesktopError
+from core.telegram_settings import preferences
+
+
+class PersonalForum(unittest.IsolatedAsyncioTestCase):
+    channel = menu.TelegramMenu.channel
+    prepare = menu.TelegramMenu.prepare
+    command = menu.TelegramMenu.command
+    click = menu.TelegramMenu.click
+    keys = staticmethod(menu.TelegramMenu.keys)
+    enter = menu.TelegramMenu.enter
+
+    async def asyncSetUp(self):
+        await menu.TelegramMenu.asyncSetUp(self)
+        self.bot.id = 900
+        self.bot.username = "synthetic_bot"
+        self.info = NS(id=-100222, title="Trabalho", type="supergroup", is_forum=True, username=None,
+                       active_usernames=(), linked_chat_id=None, location=None)
+        self.bot.get_chat.return_value = self.info
+        self.bot.get_chat_member_count.return_value = 2
+        self.bot.get_chat_member.side_effect = lambda chat, uid: NS(
+            user=NS(id=uid), status="creator" if uid == 42 else "administrator",
+            can_manage_topics=True, can_pin_messages=True)
+        self.bot.create_forum_topic.return_value = NS(message_thread_id=12)
+        self.pc = self.enterContext(patch("bot.forum.confirm_at_pc", return_value=True))
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        self.sent = {}
+
+        async def send(**options):
+            mid = len(self.sent) + 200
+            self.sent[mid] = options
+            return NS(message_id=mid, chat_id=options["chat_id"], message_thread_id=options.get("message_thread_id"))
+
+        self.bot.send_message.side_effect = send
+        self.addAsyncCleanup(self.drain)
+
+    async def drain(self):
+        tasks = list(self.data.get("reply_tasks", ()))
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    def incoming(self, text, *, topic=12, uid=42, chat=-100222, query=None):
+        msg = NS(chat_id=chat, message_id=111, message_thread_id=topic, is_topic_message=bool(topic),
+                 text=text, date=datetime.now(timezone.utc), sender_chat=None, from_user=NS(id=uid),
+                 forward_origin=None, is_automatic_forward=False, via_bot=None, left_chat_member=None,
+                 new_chat_members=())
+        return NS(effective_chat=NS(id=chat, type="supergroup"), effective_user=NS(id=uid, is_bot=False),
+                  message=None if query else msg, callback_query=query, effective_message=msg,
+                  chat_member=None, my_chat_member=None)
+
+    async def dispatch_group(self, update):
+        with self.assertRaises(ApplicationHandlerStop):
+            await self.forum.intercept(update, self.ctx)
+
+    async def group(self, text, **kwargs):
+        update = self.incoming(text, **kwargs)
+        await self.dispatch_group(update)
+        return update.effective_message
+
+    async def callback(self, mid, data, original=None, **kwargs):
+        query = NS(data=data, answer=AsyncMock())
+        update = self.incoming("", query=query, **kwargs)
+        msg = query.message = update.effective_message
+        msg.message_id, msg.from_user, msg.reply_to_message = mid, NS(id=900), original
+        await self.dispatch_group(update)
+        return query
+
+    async def authorize(self):
+        await self.group("/vincular@synthetic_bot", topic=None)
+        page = await self.command("/topicos")
+        await self.click(self.keys(page)["🔐 Autorizar no PC"])
+        self.assertIsNotNone(self.forum.group)
+        self.pc.assert_called_once()
+
+    async def create(self):
+        await self.authorize()
+        await self.enter()
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["➕ Criar tópico da conversa"])
+        self.bot.create_forum_topic.assert_not_called()
+        confirm = self.keys(preview)["Criar tópico"]
+        result = await self.click(confirm)
+        self.assertIn("vinculado", result.args[0])
+        await self.click(confirm)
+        self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
+        return self.forum.sessions[12]
+
+    async def test_private_setup_pin_and_durable_separate_selection(self):
+        app = build_desktop_application("1234:test", self.service)
+        self.assertIn("forum", app.bot_data)
+        self.assertIn(-2, app.handlers)
+        self.assertIn("🗂 Tópicos", self.keys(await self.command("/menu")))
+        session = await self.create()
+        mid = self.forum.group["topics"]["12"]["pin"]
+        pin = self.sent[mid]
+        self.assertTrue(pin["protect_content"])
+        self.assertEqual(pin["message_thread_id"], 12)
+        self.assertIn("Original", pin["text"])
+        self.assertNotIn("Mensagem original", pin["text"])
+        self.bot.pin_chat_message.assert_awaited_with(chat_id=-100222, message_id=mid, disable_notification=True)
+        await self.prepare(0)
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        await self.callback(mid, "topic:open")
+        self.assertEqual(self.forum.sessions[12].service.route, session.service.route)
+        self.assertNotEqual(self.service.route, session.service.route)
+        self.assertIn("Mensagem original", list(self.sent.values())[-1]["text"])
+        self.assertEqual(self.data["desktop"].route.number, 1)
+        self.assertNotIn("Mensagem original", str(preferences(self.gate, 42, self.scope)))
+        self.assertEqual(self.ctx.user_data["selected"], "original")
+
+    async def test_no_admin_forward_general_other_group_or_stolen_callback(self):
+        session = await self.create()
+        baseline = len(self.sent)
+        await self.group("/accounts")
+        await self.group("/lock")
+        await self.group("/status", topic=None)
+        await self.group("/refresh", topic=34)
+        await self.group("/refresh", uid=43)
+        await self.group("/refresh", chat=-999)
+        await self.group("/status@other_bot")
+        update = self.incoming("texto")
+        update.message.forward_origin = True
+        await self.dispatch_group(update)
+        await self.callback(22, "nav:accounts")
+        self.assertEqual(baseline, len(self.sent))
+        self.assertEqual(42, self.gate.paired_user_id())
+        self.assertIsNone(session.pending)
+
+    async def test_only_two_members_private_forum_creator_and_admin(self):
+        for field, bad in [("username", "public"), ("active_usernames", ("public",)),
+                           ("linked_chat_id", 888), ("is_forum", False), ("location", True)]:
+            with patch.object(self.info, field, bad), self.assertRaises(DesktopError):
+                await inspect_group(self.bot, 42, -100222)
+        for uid, field in [(42, "status"), (900, "can_manage_topics"), (900, "can_pin_messages")]:
+            normal = self.bot.get_chat_member.side_effect
+
+            def changed(chat, user):
+                member = normal(chat, user)
+                if user == uid:
+                    setattr(member, field, False)
+                return member
+
+            with patch.object(self.bot, "get_chat_member", AsyncMock(side_effect=changed)), self.assertRaises(DesktopError):
+                await inspect_group(self.bot, 42, -100222)
+        self.assertLessEqual(len(title_forum("🌱" * 130).encode("utf-16-le")), 256)
+
+    async def test_denied_at_pc_and_membership_change_during_approval(self):
+        for decision in [False, True]:
+            self.forum.prompt_at = -100
+            await self.group("/vincular", topic=None)
+
+            def choose(*args):
+                if decision:
+                    self.bot.get_chat_member_count.return_value = 3
+                return decision
+
+            self.pc.side_effect = choose
+            with self.assertRaises(DesktopError):
+                await self.forum.authorize_group(42, self.forum.request)
+            self.assertIsNone(self.forum.group)
+        self.bot.create_forum_topic.assert_not_called()
+
+    async def test_group_revocation_invalidates_draft_and_restart(self):
+        session = await self.create()
+        await self.group("não enviar")
+        self.assertIsNotNone(session.pending)
+        update = self.incoming("")
+        update.chat_member = NS(new_chat_member=NS(user=NS(id=99)))
+        await self.dispatch_group(update)
+        self.assertIsNone(Forum(self.bot, self.service).load(42))
+        with self.assertRaises(DesktopError):
+            await session.guard()
+        self.b.start_turn.assert_not_called()
+
+    async def test_no_post_when_member_count_or_network_changes(self):
+        session = await self.create()
+        baseline = len(self.sent)
+        self.bot.get_chat.side_effect = NetworkError("offline")
+        with self.assertRaises(NetworkError):
+            await session.answer("nenhuma resposta")
+        self.bot.get_chat.side_effect = None
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await session.answer("nenhuma resposta")
+        self.assertEqual(baseline, len(self.sent))
+        self.assertIsNone(self.forum.load(42))
+
+    async def test_two_topics_distinct_accounts_and_pins_and_existing_topic(self):
+        first = await self.create()
+        self.a.thread.update(id="other", sessionId="separate", name="Outra")
+        await self.prepare_other()
+        await self.group("/vincular", topic=33)
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico 33"])
+        await self.click(self.keys(preview)["Vincular ao tópico 33"])
+        second = self.forum.sessions[33]
+        self.assertIsNot(first.service, second.service)
+        self.assertIs(first.service._lock, second.service._lock)
+        self.assertIs(first.service._executor, second.service._executor)
+        self.assertNotEqual(first.pinned, second.pinned)
+        self.assertNotEqual(first.tid, second.tid)
+        await self.group("/refresh")
+        self.assertIn("Conta 2", list(self.sent.values())[-1]["text"])
+        await self.group("/refresh", topic=33)
+        self.assertIn("Conta 1", list(self.sent.values())[-1]["text"])
+        self.bot.edit_message_text.reset_mock()
+        await self.forum.refresh_usage(42, self.scope, {second.service.route.tag: (45, 75)}, time.monotonic())
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["message_id"], second.pinned)
+        self.assertIn("45% / 75%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def prepare_other(self):
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        await self.service.choose(42, self.service.routes(42)[0])
+        await self.click(self.keys(await self.command("/chats"))["Outra"])
+
+    async def test_single_use_confirmation_scoped_to_topic_and_original_turn(self):
+        session = await self.create()
+        original = await self.group("continuar")
+        nonce, mid, *_ = session.pending
+        data = f"topic:{nonce}:send"
+        await self.callback(mid, data, original, topic=33)
+        await self.callback(mid, data, original, uid=123)
+        self.b.start_turn.assert_not_called()
+        await self.callback(mid, data, original)
+        await self.drain()
+        await self.callback(mid, data, original)
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[0], "original")
+        self.assertEqual(self.b.start_turn.await_args.args[-1], "continuar")
+        self.a.start_turn.assert_not_called()
+        self.assertIsNone(session.pending)
+
+    async def test_edited_draft_busy_head_change_and_duplicate_attempt(self):
+        session = await self.create()
+        self.writer.return_value = True
+        await self.group("aguarde")
+        self.assertIsNone(session.pending)
+        self.writer.return_value = False
+        for changed in ["edit", "turn", "cancel"]:
+            original = await self.group("não enviar")
+            nonce, mid, *_ = session.pending
+            if changed == "edit":
+                original.text = "alteração"
+            if changed == "turn":
+                self.b.thread["updatedAt"] += 1
+            data = f"topic:{nonce}:"
+            await self.callback(mid, data + ("cancel" if changed == "cancel" else "send"), original)
+            await self.drain()
+            await self.callback(mid, data + "send", original)
+            self.b.start_turn.assert_not_called()
+            self.assertFalse(self.service.outbox.busy())
+
+    async def test_group_change_after_resume_prevents_start_turn(self):
+        session = await self.create()
+        original = await self.group("não enviar")
+        nonce, mid, *_ = session.pending
+
+        def change(thread, project):
+            self.b.load(thread, project)
+            self.bot.get_chat_member_count.return_value = 3
+
+        self.b.resume.side_effect = change
+        await self.callback(mid, f"topic:{nonce}:send", original)
+        await self.drain()
+        self.b.resume.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+        self.assertIsNone(self.forum.group)
+        self.assertFalse(self.service.outbox.busy())
+
+    async def test_wrong_tree_repair_and_restore_disabled(self):
+        session = await self.create()
+        self.b.thread["sessionId"] = "outra"
+        with self.assertRaises(DesktopError):
+            await session.read()
+        remember(self.ctx, 42, enabled=False)
+        self.assertFalse(Forum(self.bot, self.service).load(42)["topics"])
+        self.gate.pair(42, desktop_identity="owner")
+        self.assertIsNone(self.forum.load(42))
+        with self.assertRaises(DesktopError):
+            await session.guard()
+
+    async def test_rebind_account_reuses_pin_and_invalidates_confirmation(self):
+        first = await self.create()
+        await self.group("antigo")
+        old = first.pending
+        await self.prepare(0)
+        await self.command("/refresh")
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["👤 Atualizar conta do tópico 12"])
+        await self.click(self.keys(preview)["Vincular ao tópico 12"])
+        second = self.forum.sessions[12]
+        self.assertIsNot(first, second)
+        self.assertEqual(second.pinned, first.pinned)
+        self.assertEqual(second.service.route.number, 1)
+        self.assertIsNone(first.pending)
+        await self.callback(old[1], f"topic:{old[0]}:send")
+        with self.assertRaises(DesktopError):
+            await first.guard()
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["❌ Desvincular 12 · Original"])
+        await self.click(self.keys(preview)["Desvincular"])
+        with self.assertRaises(DesktopError):
+            await second.guard()
+        self.assertEqual({}, Forum(self.bot, self.service).load(42)["topics"])
+
+    async def test_revoking_account_blocks_history_and_temporary_persistence(self):
+        from bot.selection import forget_route
+        session = await self.create()
+        route = session.service.route
+        remember(self.ctx, 42, enabled=False)
+        self.assertFalse(Forum(self.bot, self.service).load(42)["topics"])
+        remember(self.ctx, 42, enabled=True)
+        self.assertIn("12", Forum(self.bot, self.service).load(42)["topics"])
+        await self.service.permission(42, route, False)
+        forget_route(self.service, 42, route)
+        with self.assertRaises(DesktopError):
+            await session.read()
+        self.assertNotIn("selection", preferences(self.gate, 42, self.scope))
+
+    async def test_real_update_shape_and_paginated_history(self):
+        from telegram import Update
+        await self.create()
+        self.b.turn["items"][0]["text"] = "início " + "🐱" * 2100 + " fim"
+        update = Update.de_json({"update_id": 54, "message": {
+            "message_id": 400, "date": int(time.time()), "text": "/refresh",
+            "from": {"id": 42, "is_bot": False, "first_name": "D"},
+            "chat": {"id": -100222, "type": "supergroup", "is_forum": True},
+            "message_thread_id": 12, "is_topic_message": True}}, None)
+        await self.dispatch_group(update)
+        mid = max(self.sent)
+        self.assertIn("início", self.sent[mid]["text"])
+        key = self.sent[mid]["reply_markup"].inline_keyboard[0][0]
+        await self.callback(mid, key.callback_data)
+        self.assertIn(" fim", self.sent[max(self.sent)]["text"])
+
+    async def test_completed_reply_only_in_original_topic(self):
+        session = await self.create()
+
+        async def complete(tid, client, text):
+            self.b.turn["items"] = [
+                {"type": "userMessage", "clientId": client, "content": [{"type": "text", "text": text}]},
+                {"type": "agentMessage", "phase": "final_answer", "text": "Resposta exclusiva"}]
+            return "new-turn"
+
+        self.b.start_turn.side_effect = complete
+        original = await self.group("concluir")
+        nonce, mid, *_ = session.pending
+        await self.callback(mid, f"topic:{nonce}:send", original)
+        await self.drain()
+        replies = [m for m in self.sent.values() if "Resposta exclusiva" in m["text"]]
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(replies[0]["chat_id"], -100222)
+        self.assertEqual(replies[0]["message_thread_id"], 12)
+        self.assertTrue(replies[0]["protect_content"])
+        self.assertFalse(self.service.outbox.busy())

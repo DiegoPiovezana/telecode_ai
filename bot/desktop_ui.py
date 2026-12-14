@@ -21,7 +21,7 @@ PRIVACY = ("🔐 Permissões", ("privacy",))
 NAV = {
     "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
     "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),
-    "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
+    "topics": ("topics",), "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
     "usage": ("usage",), "help": ("help",), "current": ("current",),
     "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",),
 }

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 DESKTOP_COMMANDS = [
     BotCommand("menu", "🏠 Menu principal"),
+    BotCommand("topicos", "🗂 Grupo privado e tópicos das conversas"),
     BotCommand("chats", "💬 Escolher uma conversa do PC"),
     BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
     BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),

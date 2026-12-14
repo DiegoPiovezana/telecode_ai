@@ -1,6 +1,7 @@
 """Retomada independente. Uma conta explicitamente escolhida e um executor a cada vez."""
 
 import asyncio
+from copy import copy
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -34,6 +35,11 @@ class ExecutionIdentity:
         return self.active, self.session
 
 
+@dataclass
+class _Executor:
+    running: tuple | None = None
+
+
 class AccountDesktop(Desktop):
     """Sem seleção, conserva a leitura local. Nenhum envio volta para a fila por engano."""
 
@@ -41,7 +47,19 @@ class AccountDesktop(Desktop):
         super().__init__(*args, **kwargs)
         self.worker, self.handoff = worker, handoff
         self.route = self.session = None
-        self.running = None
+        self._executor = _Executor()
+        self.before_turn = None
+
+    @property
+    def running(self):
+        return self._executor.running
+
+    def topic_session(self, before_turn):
+        """Seleção independente, com o mesmo executor, mutex e recibos do privado."""
+        session = copy(self)
+        session.route = session.session = session.selected = None
+        session.before_turn = before_turn
+        return session
 
     def routes(self, owner):
         return choices(self.gate, owner, self.project)
@@ -234,7 +252,7 @@ class AccountDesktop(Desktop):
             receipt = self.outbox.reserve(expected.thread_id, self.route.tag)
             accepted = asyncio.get_running_loop().create_future()
             task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted))
-            self.running = (receipt, task)
+            self._executor.running = (receipt, task)
         try:
             return await accepted
         except asyncio.CancelledError:
@@ -263,10 +281,14 @@ class AccountDesktop(Desktop):
                     async with asyncio.timeout(65):
                         await self._bound(rpc, owner, route, quota=True)
                         thread = await self._check_head(rpc, owner, route, expected)
+                        if self.before_turn:
+                            await self.before_turn()
                         await rpc.resume(thread, self.project)
                         await self.handoff(tid, rpc)
                         await self._check_head(rpc, owner, route, expected, resumed=True)
                         self._check(owner, route)
+                        if self.before_turn:
+                            await self.before_turn()
                         rpc.verify_writer(tid)
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
@@ -293,7 +315,7 @@ class AccountDesktop(Desktop):
                 self.outbox.finish(receipt)
             if not accepted.done():
                 accepted.cancel()
-            self.running = None
+            self._executor.running = None
 
     async def _watch(self, rpc, turn_id, owner, route, tid):
         pending = asyncio.create_task(rpc.completed(turn_id))

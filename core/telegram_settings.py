@@ -151,6 +151,8 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         if type(enabled) is not bool or values.get("auto_restore", True) == enabled:
             raise DesktopError("Permissão alterada. Abra o menu novamente.")
         values["auto_restore"] = enabled
+        if not enabled and values.get("forum"):
+            values["forum"]["topics"] = {}
     elif not values.get("auto_restore", True) or values.get("selection") == selection:
         return
     if selection and values.get("auto_restore", True):
@@ -186,4 +188,13 @@ def set_alerts(gate, owner, scope, enabled):
     if type(enabled) is not bool or values.get("alerts", True) == enabled:
         raise DesktopError("Permissão alterada. Abra o menu novamente.")
     values["alerts"] = enabled
+    _save(gate, owner, scope, values)
+
+
+def save_forum(gate, owner, scope, forum):
+    values = preferences(gate, owner, scope)
+    if forum is None:
+        values.pop("forum", None)
+    else:
+        values["forum"] = forum if values.get("auto_restore", True) else dict(forum, topics={})
     _save(gate, owner, scope, values)

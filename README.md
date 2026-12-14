@@ -4,6 +4,8 @@ No Windows, o modo Desktop abre as conversas originais do Codex no Telegram e pe
 
 Consulte o [guia de comandos](COMANDOS.md), o [cadastro e diagnóstico de limites](LIMITES.md) e as [orientações para o Codex](AGENTS.md).
 
+Para separar as conversas por tópico, veja [Grupo privado com tópicos](TOPICOS.md). O cadastro do grupo e a escolha das contas passam pelo chat privado.
+
 ## Início no Windows
 
 Use Python 3.11 ou mais recente, Codex com o App Server local disponível e uma conversa privada com o seu bot. No PowerShell, na pasta do projeto, prepare o ambiente na primeira instalação.

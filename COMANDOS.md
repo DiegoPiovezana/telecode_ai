@@ -1,6 +1,6 @@
 # Comandos do Telecode AI
 
-> Use o chat privado com o bot pareado. O modo Desktop é o padrão. Confira [como instalar e parear](README.md#início-no-windows) e [como funcionam os perfis de limites](LIMITES.md).
+> Administre o bot no chat privado pareado. Nos tópicos vinculados, use texto, `/status`, `/refresh` ou `/history`. O pedido de vínculo começa com `/vincular` no grupo. O modo Desktop é o padrão. Confira [como instalar e parear](README.md#início-no-windows) e [como funcionam os perfis de limites](LIMITES.md).
 
 ## Telegram no modo Desktop
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
 | `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
+| `/topicos` | Gerencia o [grupo privado com tópicos](TOPICOS.md) no Desktop com envio habilitado. |
 | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |

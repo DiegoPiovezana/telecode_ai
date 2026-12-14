@@ -4,7 +4,8 @@
 
 ## Onde trabalhar
 
-- `run.py` seleciona o modo e executa comandos locais. `bot/access.py` valida o proprietário e o chat privado antes de qualquer comando.
+- `run.py` seleciona o modo e executa comandos locais. `bot/access.py` valida o proprietário e o chat privado antes dos comandos privados. No Desktop com envio, `bot/forum.py` intercepta os demais chats no grupo de handlers -2 e sempre encerra a atualização. Nunca faça o filtro privado aceitar grupos.
+- Para [tópicos do fórum pessoal](TOPICOS.md), consulte `bot/forum.py`, `bot/topic.py`, `bot/selection.py`, `core/account_desktop.py` e `tests/test_forum.py`. Preserve o vínculo com o projeto, o pareamento, a árvore original e a sessão autorizada. Nunca reutilize user_data do privado em tópicos. O executor e os recibos são compartilhados. Revalide participantes e permissões antes de publicar e antes de iniciar um turno.
 - Desktop usa `bot/desktop.py`, `core/desktop.py`, `core/desktop_profiles.py`, `core/desktop_rpc.py` e `core/desktop_outbox.py`. Mantenha o ID da conversa original, a paginação integral do texto, a confirmação do envio e o recibo de recuperação. Para o seletor de contas leia [CONVERSAS.md](CONVERSAS.md), `bot/conversation_accounts.py`, `core/account_desktop.py`, `core/conversation_routes.py` e `core/conversation_rpc.py`.
 - Limites usam `bot/desktop_usage.py` e `core/desktop_usage.py`. Perfis e transporte ficam em `core/usage_profiles.py` e `core/usage_rpc.py`. Um cadastro para limites não autoriza conversas.
 - Para [menus e apelidos](COMANDOS.md#menu-e-mensagem-fixada), consulte `bot/desktop_panels.py`, `bot/desktop_ui.py`, `bot/account_names.py` e `core/telegram_settings.py`. Prefira entidades nativas e preserve a origem das falas. Cacheie apenas navegação de leitura. Confirmações de envio, permissão, cadastro e restauração continuam de uso único.
