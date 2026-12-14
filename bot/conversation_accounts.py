@@ -5,12 +5,13 @@ import logging
 import time
 
 from bot.account_names import account_tools
-from bot.desktop_ui import ACCOUNTS, HOME, USAGE, edit, quick_keys
+from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, edit, quick_keys
+from bot.private_menu import refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
-from core.usage_profiles import verify_scope
+from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +38,23 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     if page is None:
         page = rows.index(selected) // 6 if selected else 0
     page = min(page, last)
+    visible = rows[page * 6:page * 6 + 6]
+    if not permissions and visible:
+        scope = scope_for(service.gate, owner)
+        emails = await account_emails(service.gate, owner, scope, list_accounts(service.gate, owner, scope),
+                                      {row.tag for row in visible})
+        if rows != service.routes(owner):
+            raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
     lines = ["🔐 Permissões do projeto" if permissions else "👤 Minhas contas",
              "📁 " + service.project.name[:60], "",
              "Confirme as alterações no PC." if permissions else (
-                 f"✅ Envio pelo Telegram · {selected.name}" if selected else "Escolha uma conta para enviar mensagens.")]
+                 f"✅ Envio pelo Telegram · {selected.title}" if selected else "Escolha uma conta para enviar mensagens.")]
     buttons = []
-    for row in rows[page * 6:page * 6 + 6]:
-        lines.extend(["", ("🟢 " if selected == row else "🔹 ") + row.title,
-                      "Conversas e limites" if row.granted else "Só limites · requer autorização no PC"])
+    for row in visible:
+        lines.extend(["", ("🟢 " if selected == row else "🔹 ") + row.title])
+        if not permissions:
+            lines.append("📧 " + emails.get(row.tag, "E-mail indisponível"))
+        lines.append("Conversas e limites" if row.granted else "Só limites · requer autorização no PC")
         if permissions:
             verb = "Revogar" if row.granted else "Autorizar"
             buttons.append((f"{verb} {row.name} · {workspace_label(row.kind)}", ("permission", row, not row.granted)))
@@ -59,7 +69,7 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     if page < last:
         buttons.append(("Próximas", (action, page + 1)))
     if permissions:
-        return await panel(update, context, "\n".join(lines), buttons + [ACCOUNTS, HOME])
+        return await panel(update, context, "\n".join(lines), buttons + [PRIVACY, ACCOUNTS, HOME])
     if rows:
         lines.append("\nO envio pode compartilhar o contexto original com o espaço escolhido. "
                      "A conta do Desktop continua a mesma.")
@@ -104,11 +114,12 @@ async def handle_route(update, context, action, args, panel):
         if now - context.bot_data.get("permission_time", -30) < 30:
             raise DesktopError("Aguarde 30 segundos antes de solicitar outra autorização.")
         context.bot_data["permission_time"] = now
-        await panel(update, context, f"🔐 Confirme no PC\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n\n"
-                    "Confira a conta e o projeto em até 90 segundos.")
-        track(context, permission_prompt(service, owner, row, args[1], update.callback_query.message))
+        message = await panel(update, context, f"🔐 Confirme no PC\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n\n"
+                              "Confira a conta e o projeto em até 90 segundos.")
+        track(context, permission_prompt(service, owner, row, args[1], message))
         return
     await service.choose(owner, row)
+    await refresh_pin(context, owner)
     buttons = [("Conversas", ("list", None)), ACCOUNTS, HOME]
     if previous:
         buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))

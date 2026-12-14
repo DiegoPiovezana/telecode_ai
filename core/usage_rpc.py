@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from core.desktop_rpc import DesktopError
+from core.login_clipboard import COPY_SECONDS, clear_login, copy_login
 
 logger = logging.getLogger(__name__)
 LIMIT_PARAMS = {"excludeResetCreditDetails": True}
@@ -67,24 +68,48 @@ def process_options(home):
     return command, env
 
 
-def open_login(url):
-    parsed = urlsplit(url)
-    if ("\\" in url or any(ord(c) <= 32 for c in url)
-            or parsed.scheme != "https" or parsed.hostname not in {"auth.openai.com", "chatgpt.com", "www.chatgpt.com"}
-            or parsed.port not in (None, 443) or parsed.username or parsed.password):
-        raise DesktopError("Endereço de login inesperado.")
+_BROWSERS = {
+    "edge": ("Edge InPrivate", "Microsoft/Edge/Application/msedge.exe", ("--inprivate", "--new-window")),
+    "chrome": ("Chrome anônimo", "Google/Chrome/Application/chrome.exe", ("--incognito", "--new-window")),
+    "firefox": ("Firefox privativo", "Mozilla Firefox/firefox.exe", ("-private-window",)),
+    "brave": ("Brave privado", "BraveSoftware/Brave-Browser/Application/brave.exe", ("--incognito", "--new-window")),
+}
+
+
+def _browser(relative):
     for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        if key not in os.environ:
-            continue
-        for name, option in (("Microsoft/Edge/Application/msedge.exe", "--inprivate"),
-                             ("Google/Chrome/Application/chrome.exe", "--incognito")):
-            browser = Path(os.environ[key]) / name
-            if browser.is_file():
-                subprocess.Popen([str(browser), option, "--new-window", url], env=clean_environment(),
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, close_fds=True)
-                return
-    raise DesktopError("Instale Edge ou Chrome para abrir o login privado.")
+        if os.environ.get(key):
+            path = Path(os.environ[key]) / relative
+            if path.is_absolute() and path.is_file():
+                return path
+
+
+def login_destinations():
+    options = {key: label for key, (label, relative, _) in _BROWSERS.items() if _browser(relative)}
+    return {**options, "copy": "Copiar link no PC"}
+
+
+def open_login(url, destination="edge"):
+    try:
+        parsed = urlsplit(url)
+        valid = (url.isascii() and url.isprintable() and " " not in url and "\\" not in url
+                 and parsed.scheme == "https" and parsed.hostname in {"auth.openai.com", "chatgpt.com", "www.chatgpt.com"}
+                 and parsed.port in (None, 443) and parsed.username is None and parsed.password is None)
+    except (ValueError, AttributeError, TypeError):
+        valid = False
+    if not valid:
+        raise DesktopError("Endereço de login inesperado.")
+    if destination == "copy":
+        return copy_login(url)
+    if destination not in _BROWSERS:
+        raise DesktopError("Destino de login inválido.")
+    _, relative, flags = _BROWSERS[destination]
+    browser = _browser(relative)
+    if not browser:
+        raise DesktopError("Navegador indisponível. Escolha outro em /accounts.")
+    subprocess.Popen([str(browser), *flags, url], env=clean_environment(),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True)
 
 
 class UsageRPC:
@@ -144,20 +169,30 @@ class UsageRPC:
 class EnrollmentRPC(UsageRPC):
     """Disponível apenas em um perfil vazio criado para um novo login local."""
 
-    async def sign_in(self):
+    async def sign_in(self, destination="edge", *, on_copied=None):
         if (await self._request("account/read", {"refreshToken": False})).get("account"):
             raise DesktopError("O perfil de cadastro já tem um login.")
         result = await self._request("account/login/start", {
             "type": "chatgpt", "codexStreamlinedLogin": False, "useHostedLoginSuccessPage": False,
         })
-        open_login(result["authUrl"])
-        while True:
-            msg = await self._receive()
-            if msg.get("method") == "account/login/completed":
-                details = msg["params"]
-                if details.get("loginId") != result["loginId"] or details.get("success") is not True:
-                    raise DesktopError("O login local não foi concluído. Confira o cofre do Windows.")
-                return
+        serial = open_login(result["authUrl"], destination)
+        cleanup = None
+        if serial is not None:
+            cleanup = asyncio.get_running_loop().call_later(COPY_SECONDS, clear_login, serial)
+        try:
+            if cleanup and on_copied:
+                await on_copied()  # Somente o aviso. A URL nunca sai deste fluxo local.
+            while True:
+                msg = await self._receive()
+                if msg.get("method") == "account/login/completed":
+                    details = msg["params"]
+                    if details.get("loginId") != result["loginId"] or details.get("success") is not True:
+                        raise DesktopError("O login local não foi concluído. Confira o cofre do Windows.")
+                    return
+        finally:
+            if cleanup:
+                cleanup.cancel()
+                clear_login(serial)
 
 
 @asynccontextmanager

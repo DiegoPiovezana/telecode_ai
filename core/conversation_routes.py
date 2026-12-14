@@ -33,7 +33,7 @@ class Route:
 
     @property
     def title(self):
-        return f"{self.name} · {workspace_label(self.kind)} · {self.label}"
+        return f"{self.name} · {workspace_label(self.kind)}"
 
 
 def project_key(project):
@@ -98,7 +98,7 @@ async def authorize_project(gate, owner, project, route, *, grant):
             )
         else:
             notice = "Retirar a autorização de conversas deste projeto? O acesso aos limites será mantido."
-        if not await asyncio.to_thread(confirm_at_pc, f"{route.title}\n{project}\n\n{notice}",
+        if not await asyncio.to_thread(confirm_at_pc, f"{route.title} · {route.label}\n{project}\n\n{notice}",
                                        "TeleCodeAI · Conversas do projeto"):
             raise DesktopError("Pedido recusado ou expirado no PC.")
         verify_route(gate, owner, project, route, require_grant=False)

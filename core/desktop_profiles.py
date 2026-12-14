@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 
 from core.access_key import AccessGate, WORKSPACE_TYPES, mask_email
@@ -52,6 +53,15 @@ class Login:
     def label(self):
         return mask_email(json.loads(self.legacy)[0])
 
+    @property
+    def display_email(self):
+        """Somente para /accounts. Recusar endereços mascarados ou com texto adicional."""
+        email = json.loads(self.legacy)[0]
+        if (self.label and len(email) <= 254
+                and re.fullmatch(r"[\w.!#$%&'+/=?^`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", email)):
+            return email
+        return None
+
 
 async def login(rpc):
     info = await rpc.call("account/read", {"refreshToken": False})
@@ -93,10 +103,9 @@ async def profile(gate, user_id, rpc, *, include_labels=False):
         tags, active = gate.desktop_accounts(user_id, account.fingerprint)
         entries = ()
         if include_labels:
-            saved = gate.desktop_labels(user_id)
             kinds = gate.desktop_workspace_types(user_id)
-            entries = tuple((account.label, account.workspace_type) if tag == active
-                            else (saved.get(tag), kinds.get(tag)) for tag in tags)
+            entries = tuple((account.display_email, account.workspace_type) if tag == active
+                            else (None, kinds.get(tag)) for tag in tags)
     except ValueError:
         raise DesktopError("Pareamento revogado. Confira no PC.") from None
     if not tags:

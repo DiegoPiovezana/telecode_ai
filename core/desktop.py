@@ -56,6 +56,7 @@ def check_visible(text):
     # Se aparecer uma credencial reconhecível, recusar o trecho, sem alterar o original no PC.
     if ((Config.TELEGRAM_BOT_TOKEN and Config.TELEGRAM_BOT_TOKEN in text)
             or re.search(r"(?i)(?:\b\d{6,}:[\w-]{30,}|/auth/callback\?\S+|"
+                         r"https://(?:auth\.openai\.com|(?:www\.)?chatgpt\.com)/\S*authorize\?\S+|"
                          r"-----BEGIN (?:\w+ )?PRIVATE KEY-----|\bBearer\s+\S{16,}|"
                          r"\b(?:TELEGRAM_BOT_TOKEN|OPENAI_API_KEY|refresh_token|access_token)\s*[:=]\s*\S{8,})", text)):
         raise DesktopError("Possível credencial no texto. Abra este conteúdo somente no PC.")

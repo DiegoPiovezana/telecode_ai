@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from dataclasses import replace
 
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
@@ -10,16 +11,16 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from bot.access import authorize
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
-from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, USAGE, body_pages, edit, styled
-from bot.private_menu import ActivePin, DESKTOP_COMMANDS
-from core.telegram_settings import names
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, body_pages, edit, styled
+from bot.private_menu import ActivePin, DESKTOP_COMMANDS, refresh_pin
+from core.telegram_settings import copy_allowed, names, preferences, set_copy
 from bot.conversation_accounts import handle_route, send_selected, show_routes, track
 from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
-from bot.desktop_usage import usage_command
+from bot.desktop_usage import show_login_options, usage_command
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
-from core.usage_profiles import list_accounts, scope_for
+from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
 ACCOUNTS_PER_PAGE = 10
@@ -38,7 +39,7 @@ async def show_home(update, context):
     context.user_data.pop("target", None)
     title = context.user_data.get("active_name")
     lines = ["🏠 TeleCodeAI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
-    buttons = [CHATS, ACCOUNTS, USAGE, HELP]
+    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY]
     if isinstance(service, AccountDesktop):
         if service.route and service.route in service.routes(update.effective_user.id):
             lines.append(f"👤 Envio · {service.route.name} · {workspace_label(service.route.kind)}")
@@ -52,6 +53,25 @@ async def show_home(update, context):
     await panel(update, context, "\n".join(lines), buttons)
 
 
+async def show_privacy(update, context):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    scope = scope_for(service.gate, owner)
+    enabled = preferences(service.gate, owner, scope).get("allow_copy", False)
+    status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
+    action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
+    buttons = [(action, ("set_copy", scope, not enabled))]
+    if isinstance(service, AccountDesktop):
+        buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
+    await panel(update, context,
+                f"🔐 Permissões do Telegram\n\n{status}\n\n"
+                "Vale para históricos, respostas e limites abertos neste chat. Ao liberar a cópia, "
+                "o Telegram também permite salvar e encaminhar essas mensagens.\n\n"
+                "Contas, confirmações e o fixado continuam protegidos. Mensagens anteriores não mudam. "
+                "Use /refresh para reabrir a conversa com a nova opção.",
+                buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
+
+
 async def show_help(update, context):
     await panel(update, context,
                 "❔ Como continuar no Telegram\n\n"
@@ -61,8 +81,9 @@ async def show_help(update, context):
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n/status · Acompanhe o envio.\n\n"
                 "📊 /usage · Consulte limites e renovações.\n"
+                "📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
                 "🔐 /lock · Revogue o pareamento.\n🏠 /menu · Volte ao início.",
-                [CHATS, ACCOUNTS, HOME])
+                [CHATS, ACCOUNTS, PRIVACY, HOME])
 
 
 async def show_chats(update, context, cursor=None):
@@ -155,9 +176,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     body = pages[index]
     await panel(update, context, f"{title}\n\n{mode}\n\n📖 {where} · {index + 1}/{len(pages)}\n\n{body.text}",
                 buttons, body=body)
-    pin = context.bot_data.get("active_pin")
-    if pin:
-        await pin.update(update.effective_user.id, revision, name)
+    await refresh_pin(context, update.effective_user.id)
 
 
 async def show_accounts(update, context, page=None):
@@ -165,39 +184,42 @@ async def show_accounts(update, context, page=None):
     context.user_data.pop("target", None)
     if isinstance(service, AccountDesktop):
         return await show_routes(update, context, page, panel)
-    account = await service.accounts(update.effective_user.id)
+    owner = update.effective_user.id
+    scope = scope_for(service.gate, owner)
+    account = await service.accounts(owner)
+    verify_scope(service.gate, owner, scope)
     number = account.number
     # Os espaços só de limites não recebem um número de autorização de conversas.
-    owner = update.effective_user.id
     labels = names(service.gate, owner)
     account_name = labels.get(account.active, f"Conta {number}")
-    extra = []
-    extra_names = []
     try:
-        scope = scope_for(service.gate, owner)
-        for row in list_accounts(service.gate, owner, scope):
-            if row.number is None:
-                extra.append((row.label, row.kind))
-                extra_names.append(labels.get(row.tag))
+        accounts = list_accounts(service.gate, owner, scope)
     except (DesktopError, OSError, ValueError, TypeError):
-        pass  # Preservar o menu de conversas se o cadastro de limites estiver indisponível.
+        accounts = ()  # Preservar o menu se o cadastro de limites estiver indisponível.
+    extra = tuple(row for row in accounts if row.number is None)
     count = len(account.tags)
     last = (count + len(extra) - 1) // ACCOUNTS_PER_PAGE
     if page is None:
         page = ((number or 1) - 1) // ACCOUNTS_PER_PAGE
     page = min(page, last)
     start = page * ACCOUNTS_PER_PAGE
-    visible = (account.entries + tuple(extra))[start:start + ACCOUNTS_PER_PAGE]
-    lines = [f"👤 Contas autorizadas · {count} para conversas", f"Só limites · {len(extra)}" if extra else ""]
+    tags = account.tags + tuple(row.tag for row in extra)
+    visible = (account.entries + tuple((None, row.kind) for row in extra))[start:start + ACCOUNTS_PER_PAGE]
+    needed = {tags[i] for i, (email, _) in enumerate(visible, start) if not email}
+    emails = await account_emails(service.gate, owner, scope, accounts, needed) if accounts and needed else {}
+    verify_scope(service.gate, owner, scope)
+    lines = [f"👤 Contas autorizadas · {count} para conversas"]
+    if extra:
+        lines.append(f"Só limites · {len(extra)}")
     buttons = []
-    for index, (label, category) in enumerate(visible, start=start + 1):
-        if index <= count:
-            title = labels.get(account.tags[index - 1], f"Conta {index}")
-        else:
-            short = extra_names[index - count - 1]
-            title = f"{short} · Só limites" if short else "Só limites"
-        row = f"{title} · {label or 'E-mail indisponível'} · {workspace_label(category)}"
-        lines.append(f"✅ {row} · Ativa no servidor local" if index == number else row)
+    for index, (email, category) in enumerate(visible, start=start + 1):
+        tag = tags[index - 1]
+        title = labels.get(tag, f"Conta {index}")
+        row = f"{title} · {workspace_label(category)}"
+        if index > count:
+            row += " · Só limites"
+        lines.extend(["", f"✅ {row} · Ativa no servidor local" if index == number else "🔹 " + row,
+                      "📧 " + (email or emails.get(tag) or "E-mail indisponível")])
     if last:
         lines.append(f"\nPágina {page + 1} de {last + 1}")
         if page:
@@ -215,10 +237,10 @@ async def show_accounts(update, context, page=None):
                 buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
         else:
             lines.append(f"Confirme a {account_name} para usá-la no Telegram.")
-            buttons.append((f"Confirmar {account_name}", ("select", account)))
+            buttons.append((f"Confirmar {account_name}", ("select", replace(account, entries=()))))
     else:
         lines.append("A conta ativa no servidor local ainda não está autorizada. Use registrar_conta.cmd no PC.")
-    if any(label is None or category is None for label, category in visible[:max(0, count - start)]):
+    if any(category is None for _, category in visible[:max(0, count - start)]):
         lines.append("Para atualizar um cadastro antigo, selecione o espaço no PC e execute registrar_conta.cmd.")
     lines.append("\nO servidor de conversas pode usar uma conta diferente da janela do Codex.")
     buttons.extend(account_tools(service, owner))
@@ -274,7 +296,11 @@ async def receive_reply(service, user_id, tid, client_id, message):
                 if state in ("completed", "failed", "interrupted"):
                     if service.gate.paired_user_id() == user_id:
                         text, body = result_text(state, answer)
-                        await edit(message, text, body=body)
+                        if body is not None and copy_allowed(service.gate, user_id):
+                            await message.reply_text(text, protect_content=False, **styled(text, body=body))
+                            await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.")
+                        else:
+                            await edit(message, text, body=body)
                     return
     except TimeoutError:
         return  # /status pode ser consultado depois. Não repetir a escrita.
@@ -293,6 +319,10 @@ async def dispatch(update, context):
         service = context.bot_data["desktop"]
         if action == "home":
             return await show_home(update, context)
+        if action in ("privacy", "set_copy"):
+            if action == "set_copy":
+                set_copy(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action == "help":
             return await show_help(update, context)
         if action in ("current", "active_status"):
@@ -308,8 +338,10 @@ async def dispatch(update, context):
             return await start_alias(update, context, panel, *args)
         if action == "alias_remove":
             return await finish_alias(update, context, panel, *args)
+        if action == "login_options":
+            return await show_login_options(update, context, panel, args[0])
         if action == "enroll":
-            return await usage_command(update, context, enrollment_scope=args[0])
+            return await usage_command(update, context, enrollment_scope=args[0], destination=args[1])
         if action == "permissions" and isinstance(service, AccountDesktop):
             return await show_routes(update, context, args[0], panel, permissions=True)
         if action == "list":
@@ -360,30 +392,30 @@ async def dispatch(update, context):
                 row = service.route
                 if not row or revision.method != "turn/start" or row.tag != revision.stamp[0]:
                     raise DesktopError("Conta alterada. Abra /accounts.")
-                await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
-                            "A primeira verificação do Codex pode levar até 2 min 30 s.")
+                message = await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
+                                      "A primeira verificação do Codex pode levar até 2 min 30 s.")
                 checking = context.user_data["panel"]
 
                 async def on_busy(notice):
                     # Uma resposta tardia não deve invalidar um painel mais recente.
                     if context.user_data.get("panel") is not checking:
-                        return await edit(query.message, notice)
+                        return await edit(message, notice)
                     await panel(update, context, notice, [
                         ("Atualizar conversa", ("read", revision.thread_id, None, 0, revision)),
                         ("Escolher outra conversa", ("list", None)),
                     ])
 
-                track(context, send_selected(service, user_id, row, revision, text, query.message,
+                track(context, send_selected(service, user_id, row, revision, text, message,
                                              action == "send_reply", receive_reply, on_busy))
                 return
             client_id = await service.send(user_id, revision, text)
             notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
             if action == "send_reply":
                 notice += "\nAguardando esta resposta por até 2 min 30 s."
-            await panel(update, context, notice, [("Consultar envio", ("status", revision.thread_id))])
+            message = await panel(update, context, notice, [("Consultar envio", ("status", revision.thread_id))])
             if action == "send_reply":
                 tasks = context.bot_data.setdefault("reply_tasks", set())
-                task = asyncio.create_task(receive_reply(service, user_id, revision.thread_id, client_id, query.message))
+                task = asyncio.create_task(receive_reply(service, user_id, revision.thread_id, client_id, message))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
             return

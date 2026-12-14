@@ -4,17 +4,17 @@
 
 ## O que aparece
 
-Cada espaço mostra a máscara do e-mail e o tipo confirmado pelo Codex. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.
+Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo confirmado pelo Codex. Consulte o endereço completo em `/accounts`. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.
 
 ```text
-Conta 1 · Pessoal · exe***lo@example.test
+Casa · Pessoal
 Sessão de limites
 5h · 73% disponível · renovação em 1h 15min (03/02 16:00)
 Semanal · 41% disponível · renovação em 3d 2h (06/02 16:45)
 Resets bancados · 1
 
-Só limites · Business · exe***lo@example.test
-Sessão de limites
+Trabalho · Business
+Sessão de limites · Só limites
 5h · 57% disponível · renovação em 2h (03/02 16:45)
 Semanal · 20% disponível · renovação em 6d (09/02 14:45)
 Resets bancados · 0
@@ -30,11 +30,11 @@ Resets bancados · 0
 
 ## Acesso e armazenamento
 
-O usuário pareado inicia o cadastro por um botão temporário no privado. O Windows solicita consentimento antes de abrir o navegador e novamente antes de publicar o vínculo. O login local iniciado por `--usage-login` abre o navegador diretamente. O retorno OAuth é tratado pelo Codex no próprio computador. Não envie o endereço ao bot.
+O usuário pareado inicia o cadastro por um botão temporário no privado. O Windows solicita consentimento antes de abrir o navegador ou copiar o link no PC e novamente antes de publicar o vínculo. O assistente local `--usage-login` oferece a mesma [escolha de navegador ou cópia local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). O retorno OAuth é tratado pelo Codex no próprio computador. Não envie o endereço ao bot.
 
 Cada login usa um `CODEX_HOME` exclusivo em `%LOCALAPPDATA%\TeleCodeAI\usage\profiles` e exige [armazenamento de credenciais pelo sistema operacional](https://learn.chatgpt.com/docs/auth) com `cli_auth_credentials_store="keyring"`. O bot recusa um perfil com `auth.json` ou `config.toml` na raiz e verifica se o servidor abriu a pasta esperada. A confirmação do cadastro exige reabrir a sessão em outro processo e validar a identidade e a cota.
 
-A autorização de leitura é aplicada pelo código do bot. O login do Codex é uma sessão normal do usuário. Proteja o computador e o usuário do Windows. Os dados exibidos no chat passam pelo Telegram, mesmo com a proteção contra encaminhamento.
+A autorização de leitura é aplicada pelo código do bot. O login do Codex é uma sessão normal do usuário. Proteja o computador e o usuário do Windows. Os dados exibidos no chat passam pelo Telegram. Os relatórios seguem a [permissão de cópia](COMANDOS.md#cópia-de-mensagens).
 
 O índice de limites contém identificadores opacos, e-mails mascarados e tipos. Uma assinatura HMAC liga o índice ao pareamento. A atualização usa um arquivo temporário e substituição atômica. O bot revalida o usuário, o espaço, a sessão e a conta dos limites antes de publicar. O cadastro não chama a seleção de conta do Desktop e não altera a fila das conversas. A autorização adicional em [Contas para conversas](CONVERSAS.md) inclui no índice assinado um identificador da pasta permitida. Reconectar o perfil exige autorizá-lo novamente.
 

@@ -6,6 +6,7 @@ from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, Me
 from telegram.error import BadRequest, TelegramError
 
 from bot.desktop_ui import quick_keys, styled
+from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import preferences, save_pin
 from core.usage_profiles import scope_for, verify_scope
@@ -83,6 +84,14 @@ def _keys(active):
     return quick_keys(rows, "pin")
 
 
+async def refresh_pin(context, owner):
+    pin = context.bot_data.get("active_pin")
+    view = context.user_data.get("link")
+    title = context.user_data.get("active_name")
+    if pin and view and title:
+        await pin.update(owner, view, title)
+
+
 class ActivePin:
     """O painel fixado nunca recebe mensagens do histórico, rascunhos ou confirmações."""
 
@@ -98,12 +107,20 @@ class ActivePin:
         gate = self.service.gate
         try:
             scope = scope_for(gate, owner)
-            mid = preferences(gate, owner, scope)["pin"]
+            settings = preferences(gate, owner, scope)
+            mid = settings["pin"]
             if not view and not mid:
                 return
             if view:
                 title = " ".join(name.split())[:85]
-                text = (f"📌 Conversa ativa\n💬 {title}\n\n"
+                route = getattr(self.service, "route", None)
+                if route:
+                    label = settings["names"].get(route.tag, f"Conta {route.number}")
+                    account = f"👤 Envio · {label} · {workspace_label(route.kind)}"
+                else:
+                    label = settings["names"].get(view.stamp[0], f"Conta {view.number}")
+                    account = f"👤 Leitura · {label} · {workspace_label(view.workspace_type)}"
+                text = (f"📌 Conversa ativa\n💬 {title}\n{account}\n\n"
                         "Abra para conferir a conta e a disponibilidade antes de enviar.")
             else:
                 text = "📌 TeleCodeAI\n\nEscolha uma conversa para retomar o trabalho."

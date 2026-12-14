@@ -45,6 +45,8 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
+        if type(values.get("allow_copy", False)) is not bool:
+            raise DesktopError(_INVALID)
         for tag, label in values["names"].items():
             if not re.fullmatch("[a-f0-9]{64}", tag) or nickname(label) != label:
                 raise DesktopError(_INVALID)
@@ -79,6 +81,14 @@ def names(gate, owner):
         return {}
 
 
+def registered_name(gate, owner, scope, tag):
+    labels = names(gate, owner)
+    for number, row in enumerate(list_accounts(gate, owner, scope), 1):
+        if row.tag == tag:
+            return labels.get(tag, f"Conta {number}")
+    raise DesktopError("A conta mudou. Confira /accounts.")
+
+
 def rename(gate, owner, scope, expected, text):
     values = preferences(gate, owner, scope)
     if expected not in list_accounts(gate, owner, scope):
@@ -98,4 +108,19 @@ def rename(gate, owner, scope, expected, text):
 def save_pin(gate, owner, scope, message_id):
     values = preferences(gate, owner, scope)
     values["pin"] = message_id
+    _save(gate, owner, scope, values)
+
+
+def copy_allowed(gate, owner):
+    try:
+        return preferences(gate, owner, scope_for(gate, owner)).get("allow_copy", False)
+    except (DesktopError, OSError, ValueError, TypeError):
+        return False
+
+
+def set_copy(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if type(enabled) is not bool or values.get("allow_copy", False) == enabled:
+        raise DesktopError("Permissão alterada. Abra o menu novamente.")
+    values["allow_copy"] = enabled
     _save(gate, owner, scope, values)

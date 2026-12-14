@@ -20,7 +20,7 @@ Preencha `TELEGRAM_BOT_TOKEN` no `.env` com o token do [BotFather](https://t.me/
 
 1. Envie `/id` ao seu bot no privado. Enquanto não houver pareamento, somente `/id` e `/start` respondem com o ID do próprio remetente.
 2. Toque em **Copiar ID**. No computador, abra [parear_bot.pyw](parear_bot.pyw) e confirme o número que você recebeu. Também é possível executar `.\.venv\Scripts\python.exe run.py --pair` em outro terminal. Nunca envie token, senha ou chave de acesso pelo chat.
-3. Abra o [menu principal](COMANDOS.md#menu-e-mensagem-fixada) com `/menu` ou `/start`. Toque em **💬 Conversas** para escolher um histórico e navegar pelos turnos. O bot mantém uma mensagem de atalhos fixada para a conversa ativa. Use `/refresh` para atualizar.
+3. Abra o [menu principal](COMANDOS.md#menu-e-mensagem-fixada) com `/menu` ou `/start`. Toque em **💬 Conversas** para escolher um histórico e navegar pelos turnos. O bot mantém uma mensagem de atalhos fixada para a conversa ativa. Use `/refresh` para atualizar. Em **🔐 Permissões**, escolha se quer [copiar e encaminhar mensagens](COMANDOS.md#cópia-de-mensagens).
 4. Para revogar o acesso, envie `/lock` ou execute `.\.venv\Scripts\python.exe run.py --unpair`. A revogação remove as autorizações de contas do bot. Uma troca de token também exige novo pareamento. Para mudar apenas a conta do Codex, veja [Trocar de conta](#trocar-de-conta).
 
 O vínculo local confere o ID do Telegram, o bot, o usuário do Codex e o workspace. Não compartilhe o perfil do Windows, o arquivo de pareamento nem o perfil do Codex.
@@ -47,7 +47,7 @@ O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens lon
 
 ## Limites de várias contas
 
-No Telegram privado, abra `/accounts` → **➕ Adicionar conta**, autorize no computador, escolha o espaço no login oficial e confirme a máscara e o tipo no Windows. Repita para cada espaço. Em **✏️ Apelidos**, defina nomes curtos. Você também pode abrir [configurar_uso.cmd](configurar_uso.cmd) no PC. Use `/usage` ou `/quota` para consultar o saldo disponível de 5h e semanal, os horários de renovação e os resets bancados. A consulta preserva a conta do Desktop e a conversa aberta.
+No Telegram privado, abra `/accounts` → **➕ Adicionar conta** e [escolha o navegador ou a cópia do link no PC](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Autorize no computador, escolha o espaço no login oficial e confirme a máscara e o tipo no Windows. Repita para cada espaço. Confira os endereços completos em `/accounts` e defina nomes curtos em **✏️ Apelidos**. Você também pode abrir [configurar_uso.cmd](configurar_uso.cmd) no PC. Use `/usage` ou `/quota` para consultar o saldo disponível de 5h e semanal, os horários de renovação e os resets bancados. A consulta preserva a conta do Desktop e a conversa aberta.
 
 As sessões de limites usam perfis separados do Codex com o cofre do Windows. O botão não concede acesso a conversas. Para conferir localmente execute `.\.venv\Scripts\python.exe run.py --usage-check`. Veja os [comandos e as etapas de login](COMANDOS.md) e as [proteções e limitações](LIMITES.md).
 

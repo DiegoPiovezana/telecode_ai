@@ -9,6 +9,7 @@ from telegram.error import BadRequest, TelegramError
 
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, NAV, USAGE, quick_keys, styled
 from core.desktop_rpc import DesktopError
+from core.telegram_settings import copy_allowed
 from core.usage_profiles import scope_for
 
 PAGE_TTL = 600
@@ -65,19 +66,24 @@ async def panel(update, context, text, buttons=(), *, body=None):
     _remember(update, context, nonce, now, actions)
     options = dict(reply_markup=_keyboard(buttons, nonce), **styled(text, body=body))
     query = update.callback_query
+    protect = body is None or not copy_allowed(context.bot_data["desktop"].gate, update.effective_user.id)
     # Um toque no fixado abre um painel separado. Não converter o fixado
     # em histórico, pedido de autorização ou confirmação de um rascunho.
-    if query and not (isinstance(query.data, str) and query.data.startswith("pin:")):
+    # O Telegram não muda a proteção ao editar. Nunca converter um histórico
+    # copiável em Contas, permissão ou confirmação na mesma mensagem.
+    if (query and not (isinstance(query.data, str) and query.data.startswith("pin:"))
+            and getattr(query, "message", None) is not None
+            and bool(getattr(query.message, "has_protected_content", None)) == protect):
         try:
             await query.edit_message_text(text, **options)
-            return
+            return query.message
         except BadRequest as exc:
             reason = str(exc).lower()
             if "message is not modified" in reason:
-                return
+                return query.message
             if "message to edit not found" not in reason and "message can't be edited" not in reason:
                 raise
-    await update.effective_message.reply_text(text, protect_content=True, **options)
+    return await update.effective_message.reply_text(text, protect_content=protect, **options)
 
 
 def _lookup(query, context, owner):

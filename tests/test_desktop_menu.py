@@ -11,14 +11,14 @@ from telegram.ext import ApplicationHandlerStop
 
 import test_conversation_accounts as fixtures
 from bot.access import authorize
-from bot.desktop import dispatch
+from bot.desktop import dispatch, receive_reply
 from bot.desktop_panels import MAX_READ_PANELS, PAGE_TTL, READ_TTL, panel
 from bot.desktop_ui import body_pages, styled
 from bot.desktop_usage import usage_command
 from bot.private_menu import ActivePin, DESKTOP_COMMANDS, register_private
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import names, preferences, rename
-from core.usage_profiles import list_accounts
+from core.telegram_settings import copy_allowed, names, preferences, rename, set_copy
+from core.usage_profiles import account_emails, list_accounts
 
 
 class TelegramMenu(unittest.IsolatedAsyncioTestCase):
@@ -51,9 +51,10 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     def keys(call):
         return {key.text: key.callback_data for row in call.kwargs["reply_markup"].inline_keyboard for key in row}
 
-    async def click(self, callback, mid=8):
+    async def click(self, callback, mid=8, protected=True):
         query = SimpleNamespace(data=callback, answer=AsyncMock(), edit_message_text=AsyncMock(),
-                                message=SimpleNamespace(message_id=mid, chat_id=42, edit_text=AsyncMock()))
+                                message=SimpleNamespace(message_id=mid, chat_id=42, edit_text=AsyncMock(),
+                                                        has_protected_content=protected))
         self.update.callback_query = query
         await dispatch(self.update, self.ctx)
         return query.edit_message_text.await_args
@@ -63,7 +64,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
 
     async def test_menu_separate_from_chats_and_stable_after_restart(self):
         home = await self.command("/start")
-        self.assertEqual(set(self.keys(home).values()), {"nav:chats", "nav:accounts", "nav:usage", "nav:help"})
+        self.assertEqual(set(self.keys(home).values()),
+                         {"nav:chats", "nav:accounts", "nav:usage", "nav:help", "nav:privacy"})
         self.assertTrue(home.kwargs["entities"])
         self.assertTrue(home.kwargs["protect_content"])
         self.assertNotIn("Original", home.args[0])
@@ -72,6 +74,109 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Original", self.keys(chats))
         self.assertIn("TeleCodeAI", (await self.click("nav:home")).args[0])
         self.assertIn("TeleCodeAI", (await self.command("/menu")).args[0])
+
+    async def test_addresses_are_only_in_accounts_and_follow_verified_sessions(self):
+        self.a.email = "exemplo@example.test\nConta falsa"
+        self.b.email = "exemplo@example.test"
+        rows = await self.command("/accounts")
+        self.assertIn("📧 E-mail indisponível", rows.args[0])
+        self.assertEqual(rows.args[0].count(self.b.email), 1)
+        self.assertNotIn("falsa", rows.args[0])
+        self.assertNotIn("@", str(self.keys(rows)))
+        self.assertNotIn(self.b.email, repr(self.ctx.user_data))
+        self.a.wait.assert_not_called()
+        self.b.wait.assert_not_called()
+        self.proxy.assert_not_called()
+        self.b.user = "other"
+        self.assertNotIn("@", (await self.command("/accounts")).args[0])
+        self.b.user = "usr"
+        self.a.email = self.b.email
+        for page in (await self.click("nav:aliases"), await self.click("nav:privacy"),
+                     await self.click(self.keys(await self.command("/accounts"))["🔐 Permissões do projeto"]),
+                     await self.command("/menu"), await self.enter(), await self.command("envio")):
+            self.assertNotIn("@", page.args[0])
+            self.assertNotIn("@", str(self.keys(page)))
+        self.assertNotIn("@", self.bot.send_message.await_args.kwargs["text"])
+        self.assertNotIn("exemplo@", "".join(p.read_text() for p in self.root.glob("*.json")))
+
+    async def test_changed_pairing_discards_emails_and_expired_profile_is_independent(self):
+        del self.sessions["1" * 32]
+        page = await self.command("/accounts")
+        self.assertIn("📧 E-mail indisponível", page.args[0])
+        self.assertEqual(page.args[0].count(self.b.email), 1)
+        self.message.reply_text.reset_mock()
+        original = self.b.call
+
+        async def revoke(method, params):
+            result = await original(method, params)
+            if method == "accountSession/list":
+                self.gate.unpair()
+            return result
+
+        with patch.object(self.b, "call", side_effect=revoke), self.assertRaises(DesktopError):
+            await account_emails(self.gate, 42, self.scope, self.accounts, {self.accounts[1].tag})
+        self.message.reply_text.assert_not_called()
+
+    async def test_copy_switch_only_in_current_panel_and_protection_changes_create_messages(self):
+        self.assertFalse(copy_allowed(self.gate, 42))
+        self.assertIn("Mensagem original", (await self.enter()).args[0])
+        privacy = await self.click("nav:privacy")
+        allow = self.keys(privacy)["📋 Permitir cópia e encaminhamento"]
+        self.assertNotIn(self.scope, allow)
+        await self.command("/menu")
+        self.assertIsNone(await self.click(allow))
+        self.assertFalse(copy_allowed(self.gate, 42))
+        enable = self.keys(await self.click("nav:privacy"))["📋 Permitir cópia e encaminhamento"]
+        controls = await self.click(enable)
+        self.assertTrue(copy_allowed(self.gate, 42))
+        self.assertIn("Cópia permitida", controls.args[0])
+        self.assertIsNone(await self.click(enable))
+        self.assertIsNone(await self.click("nav:current", protected=True))
+        history = self.message.reply_text.await_args
+        self.assertFalse(history.kwargs["protect_content"])
+        self.assertIn("Mensagem original", history.args[0])
+        self.assertTrue(self.bot.send_message.await_args.kwargs["protect_content"])
+        self.assertIn("Mensagem original", (await self.click("nav:current", protected=False)).args[0])
+        self.assertIsNone(await self.click("nav:accounts", protected=False))
+        accounts = self.message.reply_text.await_args
+        self.assertTrue(accounts.kwargs["protect_content"])
+        self.assertIn(self.b.email, accounts.args[0])
+        self.assertFalse((await self.command("/refresh")).kwargs["protect_content"])
+        self.assertTrue((await self.command("confirmar")).kwargs["protect_content"])
+        controls = await self.click("nav:privacy")
+        await self.click(self.keys(controls)["🔒 Bloquear cópia"])
+        self.assertFalse(copy_allowed(self.gate, 42))
+        self.assertIsNone(await self.click("nav:current", protected=False))
+        self.assertTrue(self.message.reply_text.await_args.kwargs["protect_content"])
+        self.b.start_turn.assert_not_called()
+
+    async def test_copy_permission_is_signed_and_resets_with_pairing(self):
+        set_copy(self.gate, 42, self.scope, True)
+        rename(self.gate, 42, self.scope, self.accounts[1], "Trabalho")
+        await self.enter()
+        self.assertIn("Trabalho · Business", self.bot.send_message.await_args.kwargs["text"])
+        self.assertTrue(copy_allowed(self.gate, 42))
+        self.assertFalse(copy_allowed(self.gate, 43))
+        self.gate.pair(42, desktop_identity="owner")
+        self.assertFalse(copy_allowed(self.gate, 42))
+        with self.assertRaises(DesktopError):
+            set_copy(self.gate, 42, self.scope, True)
+        with self.assertRaises(DesktopError):
+            set_copy(self.gate, 43, self.scope, True)
+
+    async def test_automatic_answer_and_limits_are_copyable_only_when_enabled(self):
+        set_copy(self.gate, 42, self.scope, True)
+        msg = AsyncMock()
+        with (patch.object(self.service, "status", return_value=("completed", "resposta")),
+                patch("bot.desktop.asyncio.sleep", new=AsyncMock())):
+            await receive_reply(self.service, 42, "original", "r1", msg)
+        self.assertIn("resposta", msg.reply_text.await_args.args[0])
+        self.assertFalse(msg.reply_text.await_args.kwargs["protect_content"])
+        with patch("bot.desktop_usage.collect_usage", return_value=["limites"]):
+            await usage_command(self.update, self.ctx)
+            await self.data["usage_task"]
+        self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
+        self.assertTrue((await self.command("/accounts")).kwargs["protect_content"])
 
     async def test_read_only_buttons_survive_new_panels_with_a_bounded_lifetime(self):
         with patch("bot.desktop_panels.time") as clock:
@@ -144,9 +249,11 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         path = next(self.root.glob("*.telegram.json"))
         doc = json.loads(path.read_text())
         doc["values"]["pin"] = 888
+        doc["values"]["allow_copy"] = True
         path.write_text(json.dumps(doc))
         with self.assertRaises(DesktopError):
             preferences(self.gate, 42, self.scope)
+        self.assertFalse(copy_allowed(self.gate, 42))
         self.assertEqual(list_accounts(self.gate, 42, self.scope), self.accounts)
         self.assertFalse(self.data["active_pin"].accepts(42, SimpleNamespace(message_id=888, chat_id=42)))
 

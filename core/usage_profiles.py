@@ -13,7 +13,8 @@ from uuid import uuid4
 from core.access_key import WORKSPACE_TYPES, _valid_label
 from core.desktop_profiles import login, workspace_label, workspace_type
 from core.desktop_rpc import DesktopError
-from core.usage_rpc import LIMIT_PARAMS, profile_connection, retire_profile, usage_root
+from core.login_clipboard import COPY_SECONDS
+from core.usage_rpc import LIMIT_PARAMS, login_destinations, profile_connection, retire_profile, usage_root
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,33 @@ def identify(gate, owner, identity):
     return gate.desktop_accounts(owner, identity.fingerprint)[1]
 
 
+async def account_emails(gate, owner, scope, accounts, visible):
+    """Só para a página atual de Contas. Nunca persistir o resultado nem consultar cotas."""
+    slots = asyncio.Semaphore(4)
+    emails = {}
+
+    async def read(row):
+        try:
+            async with slots, asyncio.timeout(10):
+                verify_scope(gate, owner, scope)
+                async with profile_connection(row.profile_id) as rpc:
+                    identity = await login(rpc)
+                email = identity.display_email
+                if (identify(gate, owner, identity) == row.tag
+                        and (not row.kind or identity.workspace_type == row.kind)
+                        and (not row.label or identity.label == row.label)
+                        and email):
+                    emails[row.tag] = email
+        except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            # Uma sessão expirada não impede a seleção das outras.
+            return
+
+    await asyncio.gather(*(read(row) for row in accounts if row.profile_id and row.tag in visible))
+    if accounts != list_accounts(gate, owner, scope):
+        raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
+    return emails
+
+
 async def checked_limits(rpc, gate, owner, scope, tag, identity):
     """Vincular a cota à identidade antes e depois da consulta, inclusive em troca de sessão."""
     verify_scope(gate, owner, scope)
@@ -164,14 +192,21 @@ def confirm_at_pc(text, title="TeleCodeAI · Limites do Codex"):
     return prompt(None, text, title, 0x10000 | 0x100 | 0x24, 0, 90000) == 6
 
 
-async def enroll(gate, owner, scope, *, from_telegram=False):
+async def enroll(gate, owner, scope, *, from_telegram=False, destination="edge", on_copied=None):
     """Abrir o fluxo nativo no PC. A página de retorno pertence ao Codex local."""
     verify_scope(gate, owner, scope)
+    browser = login_destinations().get(destination)
+    if not browser:
+        raise DesktopError("Destino indisponível. Escolha novamente em /accounts.")
+    request = (f"Abrir {browser} neste PC?"
+               if destination != "copy" else
+               "Substituir a área de transferência deste PC pelo link privado de login?\n\n"
+               f"Aguarde o aviso de cópia. Cole em uma janela privada neste computador em até {COPY_SECONDS} segundos. "
+               "Outros aplicativos podem ler a área de transferência. Não compartilhe o link.")
     with registration_lock():
         if from_telegram and not await asyncio.to_thread(
-                confirm_at_pc, "Você pediu para adicionar uma conta pelo Telegram?\n\n"
-                "Abrir o login privado neste PC para consultar limites? "
-                "A sessão será protegida pelo cofre do Windows. Nenhuma conversa será liberada."):
+                confirm_at_pc, "Você pediu para adicionar uma conta pelo Telegram?\n\n" + request +
+                "\n\nA sessão será usada para limites. Nenhuma conversa será liberada."):
             raise DesktopError("O cadastro não foi autorizado no PC.")
         verify_scope(gate, owner, scope)
         records = read_catalog(gate, owner, scope)
@@ -181,7 +216,8 @@ async def enroll(gate, owner, scope, *, from_telegram=False):
             async with profile_connection(profile_id, enroll=True) as rpc:
                 async with asyncio.timeout(580):
                     created = True
-                    await rpc.sign_in()
+                    verify_scope(gate, owner, scope)
+                    await rpc.sign_in(destination, on_copied=on_copied)
                     identity = await login(rpc)
             # Reabrir o mesmo perfil antes de publicar o vínculo. Isso também testa o cofre.
             verify_scope(gate, owner, scope)
@@ -210,4 +246,4 @@ async def enroll(gate, owner, scope, *, from_telegram=False):
         if previous and previous != profile_id:
             await retire_profile(previous)
         verify_scope(gate, owner, scope)
-        return label, identity.workspace_type
+        return tag, identity.workspace_type

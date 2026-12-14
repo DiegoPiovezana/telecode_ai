@@ -4,6 +4,7 @@ import time
 from dataclasses import replace
 
 from bot.desktop_ui import ACCOUNTS, HOME
+from bot.private_menu import refresh_pin
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import names, rename
@@ -18,7 +19,7 @@ def account_tools(service, owner):
         scope = scope_for(service.gate, owner)
     except DesktopError:
         return []
-    return [("➕ Adicionar conta", ("enroll", scope)), ("✏️ Apelidos", ("aliases",))]
+    return [("➕ Adicionar conta", ("login_options", scope)), ("✏️ Apelidos", ("aliases",))]
 
 
 async def show_aliases(update, context, panel, page=0):
@@ -32,7 +33,7 @@ async def show_aliases(update, context, panel, page=0):
     buttons = []
     for i, row in enumerate(rows[page * PAGE_SIZE: (page + 1) * PAGE_SIZE], page * PAGE_SIZE + 1):
         label = labels.get(row.tag, f"Conta {i}")
-        title = f"{label} · {workspace_label(row.kind)} · {row.label or 'E-mail indisponível'}"
+        title = f"{label} · {workspace_label(row.kind)}"
         buttons.append((title[:64], ("alias_edit", scope, row, title)))
     if page:
         buttons.append(("Anteriores", ("aliases", page - 1)))
@@ -71,6 +72,7 @@ async def finish_alias(update, context, panel, scope, row, text=None):
     selected = getattr(service, "route", None)
     if selected and selected.tag == row.tag:
         service.route = replace(selected, nickname=alias)
+    await refresh_pin(context, owner)
     status = f"✅ Apelido salvo\n\n👤 {alias}" if alias else "✅ Apelido removido\n\n👤 Nome padrão"
-    await panel(update, context, f"{status} · {workspace_label(row.kind)} · {row.label or 'E-mail indisponível'}",
+    await panel(update, context, f"{status} · {workspace_label(row.kind)}",
                 [("✏️ Outros apelidos", ("aliases",)), ACCOUNTS, HOME])

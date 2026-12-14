@@ -8,8 +8,9 @@ from datetime import datetime
 
 from core.desktop_profiles import login, workspace_label
 from core.desktop_rpc import DesktopError, connect
+from core.login_clipboard import COPY_SECONDS
 from core.usage_profiles import checked_limits, codex_bucket, identify, list_accounts, scope_for, verify_scope
-from core.usage_rpc import LoginRequired, profile_connection
+from core.usage_rpc import LoginRequired, login_destinations, profile_connection
 
 logger = logging.getLogger(__name__)
 MISSING = "indisponível"
@@ -82,14 +83,14 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
                         if tag not in missing:
                             return
                     data = await checked_limits(rpc, gate, owner, scope, tag, identity)
-                    results[tag] = (identity.label, identity.workspace_type, format_limits(data, time.time()))
+                    results[tag] = (identity.workspace_type, format_limits(data, time.time()))
         except LoginRequired:
-            results[tag] = (None, None, "Sessão expirada. Reconecte este espaço no PC.")
+            results[tag] = (None, "Sessão expirada. Reconecte este espaço no PC.")
         except TimeoutError:
-            results[tag] = (None, None, "A consulta demorou demais. Tente atualizar.")
+            results[tag] = (None, "A consulta demorou demais. Tente atualizar.")
         except Exception as exc:
             logger.warning("Leitura de limites indisponível (%s)", type(exc).__name__)
-            results[tag] = (None, None, "Limites indisponíveis. Confira a sessão no PC.")
+            results[tag] = (None, "Limites indisponíveis. Confira a sessão no PC.")
 
     tasks = [read(account) for account in accounts if account.profile_id]
     if missing:
@@ -99,29 +100,42 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         raise DesktopError("A lista de contas mudou. Consulte /usage novamente.")
     blocks = []
     for index, account in enumerate(accounts, 1):
-        label, kind, details = results.get(account.tag, (None, None, "Conecte este espaço no PC para consultar."))
+        kind, details = results.get(account.tag, (None, "Conecte este espaço no PC para consultar."))
         alias = (nicknames or {}).get(account.tag)
-        name = alias or (f"Conta {account.number}" if account.number else "Só limites")
-        if project_ref and account.profile_id:
-            name = (alias or f"Conta {index}") + ("" if project_ref in account.projects else " · Só limites")
-        elif alias and not account.number:
-            name += " · Só limites"
-        mask = label or account.label or "E-mail indisponível"
+        name = alias or f"Conta {index}"
         origin = "Sessão de limites" if account.profile_id else "Servidor de conversas"
-        blocks.append(f"{name} · {workspace_label(kind or account.kind)} · {mask}\n{origin}\n{details}")
+        if account.profile_id and (project_ref not in account.projects if project_ref else not account.number):
+            origin += " · Só limites"
+        blocks.append(f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{details}")
     return blocks or ["Nenhum espaço conectado. Adicione uma conta no PC."]
 
 
 async def local_usage(*, add=False):
     from core.access_key import AccessGate
+    from core.telegram_settings import names, registered_name
     from core.usage_profiles import enroll
 
     gate = AccessGate()
     owner = gate.paired_user_id()
     scope = scope_for(gate, owner)
     if add:
-        print("Conclua o login no navegador privado do PC e escolha o espaço desejado.")
-        label, kind = await enroll(gate, owner, scope)
-        print(f"Conta conectada para consultas · {workspace_label(kind)} · {label}")
+        options = list(login_destinations().items())
+        for number, (_, title) in enumerate(options, 1):
+            print(f"{number} · {title}")
+        choice = input("Escolha o destino do login (Enter para o primeiro, C para cancelar) ").strip() or "1"
+        if choice not in {str(i) for i in range(1, len(options) + 1)}:
+            raise DesktopError("Cadastro cancelado.")
+        destination = options[int(choice) - 1][0]
+        if destination == "copy":
+            print("Outros aplicativos podem ler a área de transferência. Não compartilhe o link.")
+            if input("Substituir a cópia atual pelo link privado? [s/N] ").strip().casefold() != "s":
+                raise DesktopError("Cadastro cancelado.")
+
+        async def copied():
+            print(f"Link copiado. Cole em uma janela privada deste PC em até {COPY_SECONDS} segundos.")
+
+        print("Conclua o login no navegador e escolha o espaço desejado.")
+        tag, kind = await enroll(gate, owner, scope, destination=destination, on_copied=copied)
+        print(f"Conta conectada para consultas · {registered_name(gate, owner, scope, tag)} · {workspace_label(kind)}")
     else:
-        print("\n\n".join(await collect_usage(gate, owner, scope)))
+        print("\n\n".join(await collect_usage(gate, owner, scope, nicknames=names(gate, owner))))

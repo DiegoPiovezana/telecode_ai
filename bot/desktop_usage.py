@@ -4,20 +4,22 @@ import asyncio
 import logging
 import time
 
-from bot.desktop_ui import quick_keys, styled
+from bot.desktop_ui import ACCOUNTS, HOME, quick_keys, styled
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.desktop_usage import collect_usage
-from core.telegram_settings import names
+from core.login_clipboard import COPY_SECONDS
+from core.telegram_settings import copy_allowed, names, registered_name
 from core.usage_profiles import enroll, scope_for, verify_scope
+from core.usage_rpc import login_destinations
 
 logger = logging.getLogger(__name__)
 PROMPT_INTERVAL = 30
 
 
-async def respond(message, text, keyboard=None):
-    await message.reply_text(text, protect_content=True, reply_markup=keyboard, **styled(text))
+async def respond(message, text, keyboard=None, *, protect=True):
+    await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
 
 
 def pages(blocks):
@@ -35,20 +37,39 @@ def pages(blocks):
     yield body
 
 
-async def show_usage(message, data, owner, scope, *, add=False):
+async def show_login_options(update, context, panel, scope):
+    verify_scope(context.bot_data["desktop"].gate, update.effective_user.id, scope)
+    buttons = [("📋 " + name if key == "copy" else "🌐 " + name, ("enroll", scope, key))
+               for key, name in login_destinations().items()]
+    await panel(update, context, "➕ Adicionar conta\n\nOnde quer fazer o login?\n\n"
+                "Escolha uma janela privada ou copie o link no PC para usar outro navegador. "
+                "Confirme no Windows. O link fica no computador.\n\n"
+                "O cadastro libera apenas a consulta de limites.", buttons + [ACCOUNTS, HOME])
+
+
+async def show_usage(message, data, owner, scope, *, destination=None):
     service = data["desktop"]
     gate = service.gate
     back = quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
     try:
         verify_scope(gate, owner, scope)
-        if add:
+        if destination:
+            prompt = ("Aguarde o aviso de cópia antes de colar o link no PC. A cópia substituirá a anterior."
+                      if destination == "copy" else "Escolha o espaço na janela privada aberta no PC.")
             await respond(message, "🔐 Confirme no PC em até 90 segundos\n\n"
-                          "Escolha o espaço no navegador privado e confira o cadastro no computador.\n"
-                          "Não envie códigos, senhas ou links aqui.")
+                          f"{prompt}\n\nConfira o cadastro no computador. Não envie códigos, senhas ou links aqui.")
             verify_scope(gate, owner, scope)
-            label, kind = await enroll(gate, owner, scope, from_telegram=True)
+
+            async def copied():
+                verify_scope(gate, owner, scope)
+                await respond(message, "📋 Link copiado no PC\n\n"
+                              f"Cole na barra de endereço de uma janela privada deste PC em até {COPY_SECONDS} segundos. "
+                              "Não compartilhe o link.")
+
+            tag, kind = await enroll(gate, owner, scope, from_telegram=True, destination=destination, on_copied=copied)
+            name = registered_name(gate, owner, scope, tag)
             verify_scope(gate, owner, scope)
-            await respond(message, f"✅ Conta conectada para limites\n\n👤 {workspace_label(kind)} · {label}\n\n"
+            await respond(message, f"✅ Conta conectada para limites\n\n👤 {name} · {workspace_label(kind)}\n\n"
                           "Em Contas, escolha um apelido e autorize o projeto para enviar mensagens.", back)
             return
         project = project_key(service.project) if hasattr(type(service), "routes") else None
@@ -57,11 +78,11 @@ async def show_usage(message, data, owner, scope, *, add=False):
         parts = list(pages(blocks))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
-            await respond(message, part)
+            await respond(message, part, protect=not copy_allowed(gate, owner))
         verify_scope(gate, owner, scope)
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
-        await respond(message, parts[-1], keyboard)
+        await respond(message, parts[-1], keyboard, protect=not copy_allowed(gate, owner))
     except Exception as exc:
         logger.warning("Operação de limites interrompida (%s)", type(exc).__name__)
         try:
@@ -72,7 +93,7 @@ async def show_usage(message, data, owner, scope, *, add=False):
         await respond(message, "⚠️ Não foi possível concluir\n\n" + notice, back)
 
 
-async def usage_command(update, context, *, enrollment_scope=None):
+async def usage_command(update, context, *, enrollment_scope=None, destination=None):
     user, chat = update.effective_user, update.effective_chat
     if not user or user.is_bot or not chat or chat.type != "private" or chat.id != user.id:
         return
@@ -91,6 +112,8 @@ async def usage_command(update, context, *, enrollment_scope=None):
         await query.answer()
     if add and enrollment_scope != scope:
         raise DesktopError("O pareamento mudou. Abra /accounts novamente.")
+    if (add and destination not in login_destinations()) or (not add and destination is not None):
+        raise DesktopError("Escolha novamente o destino em /accounts.")
     now = time.monotonic()
     current = data.get("usage_task")
     if current and not current.done():
@@ -104,7 +127,7 @@ async def usage_command(update, context, *, enrollment_scope=None):
             raise DesktopError("Conclua o envio em /status antes de conectar uma conta.")
         data["usage_prompt"] = now
     tasks = data.setdefault("reply_tasks", set())
-    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, add=add))
+    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, destination=destination))
     data["usage_task"] = task
     tasks.add(task)
 

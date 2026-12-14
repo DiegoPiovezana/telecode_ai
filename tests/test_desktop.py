@@ -215,7 +215,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
 
         self.desktop = Desktop(Path.cwd(), True, gate=self.gate, connector=channel, outbox=self.outbox)
 
-    async def test_accounts_command_masks_locally_registered_logins_and_tracks_active(self):
+    async def test_accounts_discloses_only_verified_addresses_without_saving_them(self):
         gate = self.desktop.gate = AccessGate(self.path.with_name("accounts.json"))
         self.rpc.account["email"] = "fernanda@example.test"
 
@@ -243,8 +243,9 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             reply = update.effective_message.reply_text.await_args
             text = reply.args[0]
             self.assertIn("Contas autorizadas · 2", text)
-            self.assertIn("Conta 1 · fer***da@example.test", text)
-            self.assertIn("✅ Conta 2 · seg***da@example.test · Tipo indisponível · Ativa no servidor local", text)
+            self.assertIn("Conta 1 · Tipo indisponível\n📧 E-mail indisponível", text)
+            self.assertIn("✅ Conta 2 · Tipo indisponível · Ativa no servidor local\n📧 segunda@example.test", text)
+            self.assertNotIn("fernanda@", text)
             self.assertEqual(text.count("✅"), 1)
             self.assertIn("Confirme a Conta 2", text)
             self.assertIs(reply.kwargs["protect_content"], True)
@@ -253,13 +254,14 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all("@" not in row[0].callback_data for row in keys))
             for raw in ("fernanda@example.test", "segunda@example.test"):
                 self.assertNotIn(raw, gate.path.read_text())
-                self.assertNotIn(raw, str(reply))
+                self.assertNotIn(raw, str(reply.kwargs))
+                self.assertNotIn(raw, str(ctx.user_data["panel"][2][0][1].entries))
             self.rpc.active = "a"
             self.rpc.account["email"] = "fernanda@example.test"
             await dispatch(update, ctx)
             text = update.effective_message.reply_text.await_args.args[0]
-            self.assertIn("✅ Conta 1 · fer***da@example.test", text)
-            self.assertIn("Conta 2 · seg***da@example.test", text)
+            self.assertIn("✅ Conta 1 · Tipo indisponível · Ativa no servidor local\n📧 fernanda@example.test", text)
+            self.assertNotIn("segunda@", text)
             self.assertIn("O bot está usando a Conta 1.", text)
             self.assertNotIn("thread/queue/add", dict(self.rpc.calls))
 
@@ -311,10 +313,11 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
             await dispatch(update, ctx)
             text = update.effective_message.reply_text.await_args.args[0]
-            self.assertIn("Conta 1 · exe***lo@example.test · Pessoal", text)
-            self.assertIn("✅ Conta 2 · exe***lo@example.test · Business · Ativa no servidor local", text)
+            self.assertIn("Conta 1 · Pessoal", text)
+            self.assertIn("✅ Conta 2 · Business · Ativa no servidor local\n📧 exemplo@example.test", text)
             self.assertEqual(text.count("✅"), 1)
-            for raw in ("nome privado", "company-id", "private-id", "exemplo@example.test"):
+            self.assertNotIn("exemplo@example.test", gate.path.read_text())
+            for raw in ("nome privado", "company-id", "private-id"):
                 self.assertNotIn(raw, text)
                 self.assertNotIn(raw, gate.path.read_text())
             self.assertEqual(await self.desktop.select(42, second), 2)
@@ -330,8 +333,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             update.message.text = "/accounts"
             await dispatch(update, ctx)
             text = update.effective_message.reply_text.await_args.args[0]
-            self.assertIn("✅ Conta 1 · exe***lo@example.test · Pessoal · Ativa no servidor local", text)
-            self.assertIn("Conta 2 · exe***lo@example.test · Business", text)
+            self.assertIn("✅ Conta 1 · Pessoal · Ativa no servidor local\n📧 exemplo@example.test", text)
+            self.assertIn("Conta 2 · Business", text)
             self.assertNotIn("thread/queue/add", dict(self.rpc.calls))
             self.assertTrue(all(not p["refreshWorkspaceMetadata"] for m, p in self.rpc.calls
                                 if m == "accountSession/list"))
@@ -350,8 +353,9 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await dispatch(update, SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop}))
         reply = update.effective_message.reply_text.await_args
         text = reply.args[0]
-        self.assertIn("Conta 1 · abc***xy@example.test", text)
-        self.assertIn("Conta 2 · E-mail indisponível", text)
+        self.assertIn("Conta 1 · Tipo indisponível", text)
+        self.assertIn("Conta 2 · Tipo indisponível", text)
+        self.assertNotIn("@", text)
         self.assertIn("não está autorizada", text)
         self.assertNotIn("✅", text)
         self.assertNotIn("unk", text)
@@ -369,13 +373,14 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         ctx = SimpleNamespace(user_data={}, bot_data={"desktop": self.desktop})
         await dispatch(update, ctx)
         reply = update.effective_message.reply_text.await_args
-        self.assertIn("✅ Conta 11 · a***@example.test", reply.args[0])
+        self.assertIn("✅ Conta 11 · Tipo indisponível · Ativa no servidor local\n📧 aa@example.test", reply.args[0])
         keys = reply.kwargs["reply_markup"].inline_keyboard
         back = next(row[0] for row in keys if row[0].text == "Contas anteriores")
         update.callback_query = MagicMock(data=back.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
         await dispatch(update, ctx)
         text = update.callback_query.edit_message_text.await_args.args[0]
-        self.assertEqual(text.count("a***@example.test"), 10)
+        self.assertEqual(text.count("E-mail indisponível"), 10)
+        self.assertNotIn("@", text)
         self.assertIn("A Conta 11 está ativa no servidor local.", text)
 
     async def test_reopens_original_history_with_full_items_and_cursors(self):

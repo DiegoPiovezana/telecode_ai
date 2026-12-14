@@ -14,13 +14,14 @@ CHATS = ("💬 Conversas", ("list", None))
 ACCOUNTS = ("👤 Contas", ("accounts",))
 USAGE = ("📊 Limites", ("usage",))
 HELP = ("❔ Ajuda", ("help",))
+PRIVACY = ("🔐 Permissões", ("privacy",))
 
 # Somente destinos sem parâmetros ou efeitos de escrita. O bot consulta os
 # dados atuais ao abrir a tela, inclusive depois de um reinício.
 NAV = {
     "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
     "usage": ("usage",), "help": ("help",), "current": ("current",),
-    "aliases": ("aliases",), "status": ("active_status",),
+    "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",),
 }
 
 

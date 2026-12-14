@@ -7,13 +7,13 @@
 | Comando | O que faz |
 | --- | --- |
 | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
-| `/start`, `/menu` | Abre o menu principal com Conversas, Contas, Limites e Ajuda. |
+| `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
 | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
-| `/accounts` | Adiciona contas e gerencia apelidos. Com entrada habilitada também permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/accounts` | Mostra os e-mails completos confirmados, adiciona contas e gerencia apelidos. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
@@ -21,15 +21,25 @@ Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). S
 
 ## Menu e mensagem fixada
 
-Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Quando você abre um histórico, o bot fixa uma mensagem protegida com o título e atalhos para atualizar, consultar o envio, trocar de conversa, trocar de conta ou voltar ao menu. As respostas e as confirmações ficam fora do fixado.
+Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Quando você abre um histórico, o bot fixa uma mensagem protegida com o título, o apelido, o tipo de conta e atalhos para atualizar, consultar o envio, trocar de conversa, trocar de conta ou voltar ao menu. As respostas e as confirmações ficam fora do fixado.
 
 Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, ele volta a pedir a seleção da conta e da conversa. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 
 Os atalhos principais funcionam sem temporizador. Durante a execução do bot, os botões de leitura dos últimos 32 painéis podem ser usados por até 24 horas com o mesmo pareamento, projeto e sessão. O bot confere novamente o acesso e o histórico. Botões antigos que perderam a referência oferecem uma volta ao menu. Envios, cadastros e mudanças de permissão exigem o painel atual, de uso único, com validade máxima de 10 minutos. A [liberação de conversa](CONVERSAS.md#liberar-conversa-do-pc) possui prazos menores.
 
+### Cópia de mensagens
+
+Por padrão, as mensagens do Desktop ficam protegidas. Para copiar, abra `/menu` → **🔐 Permissões** → **📋 Permitir cópia e encaminhamento**. Toque em **🔄 Reabrir conversa**, use `/refresh` ou consulte `/usage` novamente. A seleção e a cópia do texto são feitas no aplicativo do Telegram.
+
+A permissão vale para históricos, respostas e relatórios de limites do chat pareado, em todas as contas. O [Telegram](https://core.telegram.org/bots/api#sendmessage) também permite salvar e encaminhar essas mensagens. Contas, autorizações, confirmações e a mensagem fixada continuam protegidas. O botão **Copiar ID** em `/id` funciona independentemente dessa preferência.
+
+Para voltar à proteção, toque em **🔒 Bloquear cópia** no mesmo menu. A mudança só vale para mensagens abertas depois dela. Quando a proteção muda, o bot envia uma nova mensagem porque a [edição de texto](https://core.telegram.org/bots/api#editmessagetext) preserva a proteção original. Mensagens já entregues conservam a configuração que tinham. Um novo pareamento volta ao padrão protegido.
+
 ### Apelidos
 
-Em `/accounts`, toque em **✏️ Apelidos**, escolha a conta pela máscara e pelo tipo e digite o nome em até 5 minutos. Por exemplo, use **Casa** e **Trabalho**. Comece com uma letra e use até 20 caracteres, incluindo espaços, hífen e sublinhado. Para voltar à identificação numérica, selecione a conta e toque em **Remover apelido**.
+Confira o endereço completo em `/accounts`. Toque em **✏️ Apelidos**, escolha a conta pelo nome atual e pelo tipo e digite o nome novo em até 5 minutos. Por exemplo, use **Casa** e **Trabalho**. Comece com uma letra e use até 20 caracteres, incluindo espaços, hífen e sublinhado. Para voltar à identificação numérica, selecione a conta e toque em **Remover apelido**.
+
+O bot consulta apenas os perfis da página aberta e confere a identidade do usuário e do espaço antes de mostrar o endereço. **E-mail indisponível** indica que não havia uma sessão confirmada para o endereço. Confira o login no PC e atualize Contas. Os demais painéis identificam a conta pelo apelido ou **Conta N** e pelo tipo de espaço. Essa regra se aplica aos rótulos do bot e preserva o texto original das conversas.
 
 O apelido identifica o usuário e o espaço juntos. Duas contas com o mesmo e-mail podem ter apelidos distintos. Os nomes ficam no PC e sobrevivem ao reinício do bot. Um novo pareamento começa com preferências novas. O nome não altera a identidade ou os direitos da conta.
 
@@ -38,12 +48,14 @@ A consulta de limites não muda a conversa, o destino de envio ou a conta do Cod
 ## Adicionar uma conta a partir do Telegram
 
 1. Abra `/accounts` e toque em **➕ Adicionar conta**. O pedido vale apenas para limites.
-2. No computador, aceite a solicitação em até 90 segundos. Se você não iniciou o pedido, recuse.
-3. No navegador privado aberto pelo Codex, faça o login oficial, escolha **Pessoal** ou **Business** e aguarde a confirmação. Feche a janela privada antes de iniciar outro cadastro.
+2. Escolha **Edge InPrivate**, **Chrome anônimo**, **Firefox privativo**, **Brave privado** ou **📋 Copiar link no PC**. Aparecem os navegadores encontrados nas pastas padrão do Windows. No computador, aceite a solicitação em até 90 segundos. Se você não iniciou o pedido, recuse.
+3. Se escolheu copiar, aguarde **📋 Link copiado no PC** e cole na barra de endereço de uma janela privada do mesmo computador em até 90 segundos. Em qualquer opção, faça o login oficial, escolha **Pessoal** ou **Business** e aguarde a confirmação. Feche a janela privada antes de iniciar outro cadastro.
 4. Confira a máscara e o tipo de espaço na segunda janela do Windows. Confirme em até 90 segundos para permitir que o Telegram pareado consulte os limites.
 5. Toque em **👤 Contas** para conferir o novo cadastro. Para o mesmo e-mail com dois espaços, repita o processo uma vez para cada espaço. Para outro usuário do mesmo espaço Business, faça um novo login com esse usuário. As duas cotas ficam separadas. Reconectar a mesma combinação de usuário e espaço substitui a sessão correspondente e exige autorizar as conversas novamente.
 
 O login deve terminar em menos de 10 minutos. Se o botão expirar, abra `/accounts` novamente. Nunca cole senha, URL de retorno, chave ou código no Telegram.
+
+O link de login fica no PC. Copiar substitui a área de transferência, que pode ser lida por outros programas. O bot pede ao Windows a [exclusão do histórico e da sincronização](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats) e tenta remover a cópia ao concluir, cancelar ou completar 90 segundos. Uma cópia posterior é preservada. Essa opção é independente da permissão de copiar mensagens do Telegram.
 
 **Só limites** indica que o bot não ganhou acesso às conversas desse espaço pelo cadastro. Para autorizar conversas, siga [Trocar de conta](README.md#trocar-de-conta). No modo de envio, o ✅ indica a seleção do Telegram. No modo de leitura, indica o servidor local. A janela do aplicativo pode usar outra conta.
 

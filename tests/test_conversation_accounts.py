@@ -65,6 +65,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("core.account_desktop.registration_lock", return_value=nullcontext()))
         self.enterContext(patch("core.account_desktop.profile_connection", self.channel))
         self.enterContext(patch("core.conversation_routes.profile_connection", self.channel))
+        self.enterContext(patch("core.usage_profiles.profile_connection", self.channel))
         self.consent = self.enterContext(patch("core.conversation_routes.confirm_at_pc", return_value=True))
         self.gate = AccessGate(self.root / "pair.json")
         self.gate.pair(42, desktop_identity="owner")
@@ -330,7 +331,9 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reply.kwargs["protect_content"])
         self.assertIn("Pessoal", reply.args[0])
         self.assertIn("Business", reply.args[0])
-        self.assertNotIn("exemplo@", str(reply))
+        self.assertEqual(reply.args[0].count("📧 exemplo@example.test"), 2)
+        self.assertNotIn("@", str(reply.kwargs))
+        self.assertNotIn("exemplo@", repr(ctx.user_data))
         button = next(r[0] for r in reply.kwargs["reply_markup"].inline_keyboard if r[0].text.startswith("Usar"))
         self.assertNotIn("@", button.callback_data)
         update.callback_query = MagicMock(data=button.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
@@ -347,6 +350,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("contexto original", text)
         self.assertIn("Original", text)
         self.assertIn("outras conversas", text)
+        self.assertNotIn("@", text)
         self.b.start_turn.assert_not_called()
 
     async def test_busy_confirmation_offers_only_read_or_navigation_without_resending(self):

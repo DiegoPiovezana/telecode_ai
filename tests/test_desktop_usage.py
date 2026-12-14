@@ -8,7 +8,7 @@ import unittest
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from bot.desktop import build_desktop_application, dispatch, show_accounts
 from bot.desktop_usage import pages, usage_command
@@ -16,7 +16,7 @@ from config import Config
 from core.access_key import AccessGate
 from core.desktop_profiles import login, profile
 from core.desktop_rpc import DesktopError, LocalRPC
-from core.desktop_usage import collect_usage, format_limits
+from core.desktop_usage import collect_usage, format_limits, local_usage
 from core.usage_profiles import catalog_path, enroll, identify, list_accounts, scope_for, write_catalog
 from core.usage_rpc import EnrollmentRPC, UsageRPC, open_login, process_options, profile_path
 
@@ -64,9 +64,14 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "123:test"))
         self.enterContext(patch("core.usage_profiles.usage_root", return_value=self.root))
+        self.enterContext(patch("core.usage_profiles.login_destinations",
+                                return_value={"edge": "Edge InPrivate", "copy": "Copiar link no PC"}))
+        self.enterContext(patch("bot.desktop_usage.login_destinations",
+                                return_value={"edge": "Edge InPrivate", "copy": "Copiar link no PC"}))
         self.gate = AccessGate(self.root / "pair.json")
         self.personal, self.business = Account("A"), Account("B")
         self.servers = {"a" * 32: self.personal, "b" * 32: self.business}
+        self.enterContext(patch("core.usage_profiles.profile_connection", self.channel))
         self.gate.pair(42, desktop_identity="owner")
         self.scope = scope_for(self.gate, 42)
         self.gate.register_account(42, (await login(self.personal)).fingerprint, "owner")
@@ -95,11 +100,11 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         a, b = await self.collect()
         self.desktop.assert_not_called()
         self.assertIn("Conta 1 · Pessoal", a)
-        self.assertIn("Só limites · Business", b)
+        self.assertIn("Conta 2 · Business", b)
+        self.assertIn("Só limites", b)
         for body, value, resets in ((a, 80, 1), (b, 45, 0)):
             self.assertIn("Sessão de limites", body)
-            self.assertIn("exe***lo@example.test", body)
-            self.assertNotIn("exemplo@", body)
+            self.assertNotIn("@", body)
             self.assertIn(f"5h · {value}%", body)
             self.assertIn("Semanal · 0%", body)
             self.assertIn(f"Resets bancados · {resets}", body)
@@ -125,9 +130,10 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             retire.assert_not_called()
         a, b, c = await self.collect()
         self.assertIn("Pessoal", a)
-        self.assertIn("Business · exe***lo@example.test", b)
+        self.assertIn("Conta 2 · Business", b)
         self.assertIn("45%", b)
-        self.assertIn("Business · ter***ro@example.test", c)
+        self.assertIn("Conta 3 · Business", c)
+        self.assertNotIn("@", a + b + c)
         self.assertIn("99%", c)
         self.assertEqual(len(self.gate.desktop_tags(42)), 1)
 
@@ -206,15 +212,35 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
                 patch("core.usage_profiles.profile_connection", connection), \
                 patch("core.usage_profiles.confirm_at_pc", side_effect=[False, True, True]):
             with self.assertRaises(DesktopError):
-                await enroll(self.gate, 42, self.scope, from_telegram=True)
+                await enroll(self.gate, 42, self.scope, from_telegram=True, destination="copy")
             self.assertEqual(opened, [])
-            await enroll(self.gate, 42, self.scope, from_telegram=True)
+            await enroll(self.gate, 42, self.scope, from_telegram=True, destination="copy")
+            self.business.sign_in.assert_awaited_once_with("copy", on_copied=None)
         first, second = opened
         self.assertEqual(second, (first[0], False))
         self.assertTrue(first[1])
         self.assertEqual(len(self.gate.desktop_tags(42)), 1)
         self.assertIsNone(list_accounts(self.gate, 42, self.scope)[1].number)
         self.assertNotIn("exemplo@", json.dumps([p.read_text() for p in self.root.glob("*.json")]))
+
+    async def test_local_login_prompt_defaults_to_browser_and_requires_opt_in_for_clipboard(self):
+        with (patch("core.access_key.AccessGate", return_value=self.gate),
+              patch("core.desktop_usage.login_destinations",
+                    return_value={"edge": "Edge InPrivate", "copy": "Copiar link no PC"}),
+              patch("core.usage_profiles.enroll", return_value=(next(iter(self.catalog)), "personal")) as add,
+              patch("builtins.input", side_effect=["2", "n", "C", "", "2", "s"]),
+              patch("builtins.print") as output):
+            for _ in range(2):
+                with self.assertRaises(DesktopError):
+                    await local_usage(add=True)
+                add.assert_not_awaited()
+            await local_usage(add=True)
+            self.assertEqual(add.await_args.kwargs["destination"], "edge")
+            await local_usage(add=True)
+            self.assertEqual(add.await_args.kwargs["destination"], "copy")
+            await add.await_args.kwargs["on_copied"]()
+            self.assertIn("Link copiado", str(output.call_args_list))
+            self.assertNotIn("@", str(output.call_args_list))
 
     async def test_rpc_rejects_logins_resets_threads_and_reset_details(self):
         for rpc in (UsageRPC(MagicMock()), LocalRPC(MagicMock())):
@@ -250,14 +276,14 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         rpc._request = AsyncMock(side_effect=[{"account": None}, {"authUrl": "private", "loginId": "first"}])
         rpc._receive = AsyncMock(return_value={"method": "account/login/completed",
                                               "params": {"loginId": "another", "success": True}})
-        with patch("core.usage_rpc.open_login") as browser, self.assertRaises(DesktopError) as failure:
+        with patch("core.usage_rpc.open_login", return_value=None) as browser, self.assertRaises(DesktopError) as failure:
             await rpc.sign_in()
-        browser.assert_called_once_with("private")
+        browser.assert_called_once_with("private", "edge")
         self.assertNotIn("private", str(failure.exception))
 
     async def test_owner_only_single_use_add_and_protected_output(self):
         with patch("bot.desktop_usage.collect_usage", return_value=["limites"]), \
-                patch("bot.desktop_usage.enroll", return_value=("a***@example.test", "personal")) as add:
+                patch("bot.desktop_usage.enroll", return_value=(next(iter(self.catalog)), "personal")) as add:
             await usage_command(self.update, self.context)
             await self.data["usage_task"]
             options = self.message.reply_text.await_args.kwargs
@@ -270,15 +296,29 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             await show_accounts(self.update, self.context)
             keys = self.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard
             key = next(key for row in keys for key in row if key.text == "➕ Adicionar conta")
-            self.update.callback_query = SimpleNamespace(data=key.callback_data, answer=AsyncMock())
+            query = self.update.callback_query = MagicMock(data=key.callback_data, answer=AsyncMock(),
+                                                          edit_message_text=AsyncMock())
+            await dispatch(self.update, self.context)
+            add.assert_not_called()
+            destinations = query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+            query.data = next(b.callback_data for row in destinations for b in row if "Copiar link" in b.text)
+            self.assertNotIn("http", str(destinations))
+            self.assertNotIn("copy", query.data)
             self.update.effective_chat.type = "group"
-            await usage_command(self.update, self.context, enrollment_scope=self.scope)
+            await usage_command(self.update, self.context, enrollment_scope=self.scope, destination="copy")
             add.assert_not_called()
             self.update.effective_chat.type = "private"
             await dispatch(self.update, self.context)
             await self.data["usage_task"]
             await dispatch(self.update, self.context)
-            add.assert_awaited_once_with(self.gate, 42, self.scope, from_telegram=True)
+            add.assert_awaited_once_with(self.gate, 42, self.scope, from_telegram=True, destination="copy",
+                                         on_copied=ANY)
+            self.assertIn("Conta 1 · Pessoal", self.message.reply_text.await_args.args[0])
+            await add.await_args.kwargs["on_copied"]()
+            self.assertIn("Link copiado no PC", self.message.reply_text.await_args.args[0])
+            self.assertTrue(self.message.reply_text.await_args.kwargs["protect_content"])
+            self.assertNotIn("@", self.message.reply_text.await_args.args[0])
+            self.assertNotIn("http", self.message.reply_text.await_args.args[0])
             self.assertEqual(self.context.user_data, {"selected": "untouched"})
             self.assertTrue(self.update.callback_query.answer.await_args.kwargs["show_alert"])
 
@@ -345,8 +385,8 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         await show_accounts(self.update, self.context)
         body = self.message.reply_text.await_args.args[0]
         self.assertIn("Pessoal · Ativa no servidor local", body)
-        self.assertIn("Só limites · exe***lo@example.test · Business", body)
-        self.assertNotIn("Conta 2", body)
+        self.assertIn("Conta 2 · Business · Só limites\n📧 exemplo@example.test", body)
+        self.assertEqual(body.count("exemplo@example.test"), 2)
         self.assertNotIn("Confirmar Conta 2", str(self.message.reply_text.await_args))
 
     async def test_revocation_during_collection_prevents_delivery(self):
