@@ -422,7 +422,7 @@ async def dispatch(update, context):
                     ])
 
                 track(context, send_selected(service, user_id, row, revision, text, message,
-                                             action == "send_reply", receive_reply, on_busy))
+                                             action == "send_reply", receive_reply, on_busy, context))
                 return
             client_id = await service.send(user_id, revision, text)
             notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."

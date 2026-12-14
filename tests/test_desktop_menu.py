@@ -1,5 +1,6 @@
 """Navegação privada do Desktop com contas e mensagens sintéticas."""
 
+import asyncio
 import json
 import unittest
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from bot.desktop import dispatch, receive_reply
 from bot.desktop_panels import MAX_READ_PANELS, PAGE_TTL, READ_TTL, panel
 from bot.desktop_ui import body_pages, styled
 from bot.desktop_usage import usage_command
-from bot.private_menu import ActivePin, DESKTOP_COMMANDS, register_private
+from bot.private_menu import after_turn, pin_target, ActivePin, DESKTOP_COMMANDS, register_private
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import copy_allowed, names, preferences, rename, set_copy
 from core.usage_profiles import account_emails, list_accounts
@@ -320,6 +321,85 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         raw = next(self.root.glob("*.telegram.json")).read_text()
         for private in ("Original", "original", "Outro título", "Mensagem"):
             self.assertNotIn(private, raw)
+
+    async def test_usage_updates_active_pin_without_duplicate_reads_or_edits(self):
+        await self.enter()
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 70
+        from core.desktop_usage import collect_usage
+
+        async def collect(*args, **kwargs):
+            return await collect_usage(*args, **kwargs, isolated=self.channel)
+
+        with patch("bot.desktop_usage.collect_usage", side_effect=collect), patch("bot.private_menu._balances") as read:
+            for _ in range(2):
+                await usage_command(self.update, self.ctx)
+                await self.data["usage_task"]
+            read.assert_not_called()
+        self.bot.edit_message_text.assert_awaited_once()
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "Original · 5h 30% · Semanal 25%")
+        self.assertEqual(self.b.wait.await_count, 3)
+        self.assertEqual(self.a.wait.await_count, 2)
+
+    async def test_automatic_updates_wait_for_completion_coalesce_and_ignore_old_selection(self):
+        await self.enter()
+        target = pin_target(self.ctx, 42)
+        worker = asyncio.get_running_loop().create_future()
+        with patch("bot.private_menu._balances", return_value=(8, 9)) as read:
+            waiting = asyncio.create_task(after_turn(self.ctx, 42, target, worker))
+            await asyncio.sleep(0)
+            read.assert_not_called()
+            worker.set_result(None)
+            await waiting
+            self.assertIn("5h 8% · Semanal 9%", self.bot.edit_message_text.await_args.kwargs["text"])
+            with patch("bot.private_menu.asyncio.sleep", new=AsyncMock()) as delay:
+                await after_turn(self.ctx, 42, target, None)
+                delay.assert_awaited_once()
+                self.assertGreater(delay.await_args.args[0], 0)
+            read.assert_awaited_once()
+            await self.prepare(0)
+            await after_turn(self.ctx, 42, target, None)
+            read.assert_awaited_once()
+
+    async def test_automatic_delivery_refreshes_after_response_and_does_not_repeat_send(self):
+        await self.enter()
+        draft = await self.command("pedido")
+        received = asyncio.Event()
+
+        async def receive(*args):
+            received.set()
+
+        async def read(*args):
+            self.assertTrue(received.is_set())
+            self.assertIsNone(self.service.running)
+            return 40, 18
+
+        with patch("bot.desktop.receive_reply", side_effect=receive), patch("bot.private_menu._balances", side_effect=read):
+            await self.click(self.keys(draft)["Enviar e receber esta resposta"])
+            await asyncio.gather(*self.data["reply_tasks"])
+        self.assertIn("5h 40% · Semanal 18%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.b.start_turn.assert_awaited_once()
+
+    async def test_switch_updates_balance_and_old_usage_cannot_replace_it(self):
+        await self.prepare(0)
+        await self.enter()
+        old = pin_target(self.ctx, 42)
+        accounts = await self.command("/accounts")
+        await self.click(next(value for key, value in self.keys(accounts).items() if key.startswith("Usar Conta 2")))
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "Original · 5h 45% · Semanal 25%")
+        from bot.private_menu import refresh_pin
+        await refresh_pin(self.ctx, 42, target=old, balances=(1, 2))
+        self.bot.edit_message_text.assert_awaited_once()
+
+    async def test_manual_delivery_refreshes_pin_without_consuming_receipt(self):
+        await self.enter()
+        draft = await self.command("pedido")
+        with patch("bot.private_menu._balances", return_value=(31, 12)) as read:
+            await self.click(self.keys(draft)["Enviar e consultar manualmente"])
+            await asyncio.gather(*self.data["reply_tasks"])
+            read.assert_awaited_once()
+        self.assertIn("5h 31% · Semanal 12%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertTrue(self.service.outbox.busy())
+        self.assertEqual(self.b.start_turn.await_count, 1)
 
     async def test_pin_changes_action_without_changing_title_or_balance(self):
         from dataclasses import replace

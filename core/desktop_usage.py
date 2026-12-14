@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
-                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None):
+                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
     now = time.time()
@@ -59,6 +59,8 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         if account.profile_id and (project_ref not in account.projects if project_ref else not account.number):
             origin += " · Só limites"
         status = details if isinstance(details, Availability) else None
+        if balances is not None:
+            balances[account.tag] = status.remaining if status else (None, None)
         body = status.text if status else "⚪ " + details
         block = f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{body}"
         blocks.append((order_key(name, status, priority), block))

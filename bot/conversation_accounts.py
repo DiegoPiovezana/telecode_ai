@@ -6,7 +6,7 @@ import time
 
 from bot.account_names import account_tools
 from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, edit, order_button, ordering, quick_keys
-from bot.private_menu import refresh_pin
+from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
 from core.desktop_profiles import workspace_label
@@ -136,11 +136,12 @@ async def handle_route(update, context, action, args, panel):
                 f"{step}\nDesktop e VS Code podem ficar abertos em outras conversas.", buttons)
 
 
-async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy):
+async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy, context):
     try:
         verify_route(service.gate, owner, service.project, row)
         if service.route != row:
             raise DesktopError("Conta alterada. Verifique /accounts.")
+        target = pin_target(context, owner)
         client_id = await service.send(owner, revision, text)
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
@@ -150,7 +151,13 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         await edit(message, "⚠️ Envio não concluído\n\n" + error)
         return
     verify_scope(service.gate, owner, row.scope)
-    await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
-               "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
-    if automatic:
-        await receive(service, owner, revision.thread_id, client_id, message)
+    running = service.running
+    worker = running[1] if running and running[0].client_id == client_id else None
+    try:
+        await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
+                   "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
+        if automatic:
+            await receive(service, owner, revision.thread_id, client_id, message)
+    finally:
+        if target and not asyncio.current_task().cancelling():
+            await after_turn(context, owner, target, worker)

@@ -1,6 +1,8 @@
 """Comandos privados e uma única mensagem de atalhos da conversa ativa."""
 
+import asyncio
 import logging
+import time
 
 from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
 from telegram.error import BadRequest, TelegramError
@@ -103,12 +105,46 @@ async def _balances(service, owner, scope, view, route):
     return limits[tag].remaining if tag in limits else (None, None)
 
 
-async def refresh_pin(context, owner):
+AUTO_INTERVAL = 30
+
+
+def pin_target(context, owner):
+    service = context.bot_data["desktop"]
+    view = context.user_data.get("link")
+    if not view or not context.bot_data.get("active_pin"):
+        return None
+    route = getattr(service, "route", None)
+    return (scope_for(service.gate, owner), view.thread_id,
+            route.tag if route else view.stamp[0],
+            service.session if route else view.stamp[1])
+
+
+async def refresh_pin(context, owner, *, target=None, balances=None, started=None, automatic=False):
     pin = context.bot_data.get("active_pin")
     view = context.user_data.get("link")
     title = context.user_data.get("active_name")
     if pin and view and title:
-        await pin.update(owner, view, title)
+        if target is not None and pin_target(context, owner) != target:
+            return
+        await pin.update(owner, view, title, target=target, balances=balances, started=started, automatic=automatic)
+
+
+async def after_turn(context, owner, target, worker):
+    """Esperar a tarefa já existente, sem consultar o histórico nem consumir o recibo."""
+    if not target:
+        return
+    if worker:
+        await asyncio.shield(worker)
+    pin = context.bot_data["active_pin"]
+    if pin_target(context, owner) != target:
+        return
+    started = time.monotonic()
+    pin.pending_auto = started
+    delay = pin.next_auto - started
+    if delay > 0:
+        await asyncio.sleep(delay)
+    if pin.pending_auto == started:
+        await refresh_pin(context, owner, target=target, started=started, automatic=True)
 
 
 class ActivePin:
@@ -117,12 +153,35 @@ class ActivePin:
     def __init__(self, bot, service):
         self.bot, self.service = bot, service
         self.last = self.pinned = None
+        self.lock = asyncio.Lock()
+        self.pending_auto = None
+        self.next_auto = 0
+        self.latest = 0
+        self.generation = 0
 
     def accepts(self, owner, message):
         mid = saved_pin(self.service.gate, owner)
         return bool(mid and message and message.chat_id == owner and message.message_id == mid)
 
-    async def update(self, owner, view=None, name=None):
+    async def update(self, owner, view=None, name=None, *, target=None, balances=None,
+                     started=None, automatic=False):
+        # Uma consulta iniciada antes de outra atualização não deve sobrescrevê-la.
+        started = time.monotonic() if started is None else started
+        if started < self.latest:
+            return
+        self.generation += 1
+        generation = self.generation
+        async with self.lock:
+            if generation != self.generation or started < self.latest:
+                return
+            if automatic:
+                if time.monotonic() < self.next_auto:
+                    return
+                self.next_auto = time.monotonic() + AUTO_INTERVAL
+            self.latest = started
+            await self._render(owner, view, name, target, balances, generation)
+
+    async def _render(self, owner, view, name, target, supplied, generation):
         gate = self.service.gate
         try:
             scope = scope_for(gate, owner)
@@ -134,11 +193,18 @@ class ActivePin:
             balances = (None, None)
             if view:
                 try:
-                    balances = await _balances(self.service, owner, scope, view, route)
+                    if target and (scope != target[0] or view.thread_id != target[1]
+                                   or (route.tag if route else view.stamp[0]) != target[2]
+                                   or (self.service.session if route else view.stamp[1]) != target[3]):
+                        return
+                    if supplied is not None:
+                        balances = supplied
+                    else:
+                        balances = await _balances(self.service, owner, scope, view, route)
                 except (DesktopError, ValueError, OSError):
                     logger.info("Saldos do fixado indisponíveis.")
                 verify_scope(gate, owner, scope)
-                if route != getattr(self.service, "route", None):
+                if generation != self.generation or route != getattr(self.service, "route", None):
                     return
                 title = " ".join(name.split())
                 if len(title) > 32:

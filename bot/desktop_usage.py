@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from bot.private_menu import pin_target, refresh_pin
 from bot.desktop_ui import ACCOUNTS, HOME, order_button, ordering, quick_keys, styled
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
@@ -51,7 +52,7 @@ async def show_login_options(update, context, panel, scope):
                 "O cadastro libera apenas a consulta de limites." + hint, buttons + [ACCOUNTS, HOME])
 
 
-async def show_usage(message, data, owner, scope, *, destination=None):
+async def show_usage(message, data, owner, scope, *, destination=None, context=None):
     service = data["desktop"]
     gate = service.gate
     back = quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
@@ -78,8 +79,11 @@ async def show_usage(message, data, owner, scope, *, destination=None):
             return
         project = project_key(service.project) if hasattr(type(service), "routes") else None
         priority = ordering(data, scope)
+        target = pin_target(context, owner) if context else None
+        started = time.monotonic()
+        balances = {}
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
-                                     nicknames=names(gate, owner), priority=priority)
+                                     nicknames=names(gate, owner), priority=priority, balances=balances)
         parts = list(pages(blocks, priority))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
@@ -88,6 +92,9 @@ async def show_usage(message, data, owner, scope, *, destination=None):
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, parts[-1], keyboard, protect=not copy_allowed(gate, owner))
+        if target and target[2] in balances:
+            verify_scope(gate, owner, scope)
+            await refresh_pin(context, owner, target=target, started=started, balances=balances[target[2]])
     except Exception as exc:
         logger.warning("Operação de limites interrompida (%s)", type(exc).__name__)
         try:
@@ -132,7 +139,7 @@ async def usage_command(update, context, *, enrollment_scope=None, destination=N
             raise DesktopError("Conclua o envio em /status antes de conectar uma conta.")
         data["usage_prompt"] = now
     tasks = data.setdefault("reply_tasks", set())
-    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, destination=destination))
+    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, destination=destination, context=context))
     data["usage_task"] = task
     tasks.add(task)
 
