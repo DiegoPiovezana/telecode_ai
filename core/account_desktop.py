@@ -120,9 +120,10 @@ class AccountDesktop(Desktop):
         method = "turn/start" if self.route and state == "available" else None
         return replace(view, method=method, availability=state, writer_locked=locked and bool(view.method))
 
-    async def history(self, user_id, thread_id, cursor=None, *, previous=None):
+    async def history(self, user_id, thread_id, cursor=None, *, previous=None, structured=False):
         route = self.route
-        view, name, body, older = await super().history(user_id, thread_id, cursor, previous=previous)
+        view, name, body, older = await super().history(user_id, thread_id, cursor,
+                                                       previous=previous, structured=structured)
         if route != self.route:
             raise DesktopError("Seleção alterada. Use /refresh.")
         return view, name, body, older

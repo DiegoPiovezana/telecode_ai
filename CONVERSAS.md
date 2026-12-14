@@ -4,7 +4,7 @@
 
 ## Primeiro acesso
 
-1. No chat privado do bot, abra `/accounts`. Se a conta não estiver listada, use `/usage` → **Adicionar conta no PC** e conclua o [login local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram).
+1. No chat privado do bot, abra `/accounts`. Se a conta não estiver listada, toque em **➕ Adicionar conta** e conclua o [login local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Em [Apelidos](COMANDOS.md#apelidos), escolha o nome que substituirá **Conta N** nas telas do Telegram.
 2. Toque em **Autorizar Conta N no PC**. No computador, confira a máscara, o tipo de espaço e o caminho do projeto. Só aceite se puder compartilhar o conteúdo das conversas desse projeto com o espaço escolhido. A pergunta do Windows expira em 90 segundos.
 3. Volte a `/accounts` e toque em **Usar Conta N**. O ✅ passa a indicar a conta de execução do Telegram. O nome da conta do servidor local de leitura e a conta da janela do Desktop podem ser diferentes.
 4. Abra `/chats` e escolha a conversa pelo título. Se você já a tinha selecionado, **Verificar conversa original** confere o ID, a árvore da sessão e o provedor. Se a conversa não aparecer, confira o projeto e a conta original.
@@ -55,10 +55,10 @@ Para alternar, termine o envio anterior, escolha outra conta autorizada em `/acc
 
 | Ação | Efeito |
 | --- | --- |
-| Cadastrar pelo `/usage` | Cria um perfil para cotas. Não habilita envios. |
+| Cadastrar pelo `/accounts` | Cria um perfil para cotas. Não habilita envios. |
 | Autorizar no PC pelo `/accounts` | Permite usar o perfil nas conversas da pasta indicada. Outra pasta exige nova confirmação. |
 | Escolher a conta | Vale para os próximos envios do Telegram até mudar de conta, revogar ou reiniciar o bot. |
-| Revogar conversas no PC | Retira a autorização do perfil para esse projeto, mantendo a consulta de limites. |
+| **Permissões do projeto** → **Revogar** | Retira a autorização do perfil para esse projeto após a confirmação no PC, mantendo a consulta de limites. |
 | Reconectar um perfil | Substitui a sessão de limites daquele usuário e espaço. Autorize conversas de novo. |
 | `/lock` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
 
@@ -67,7 +67,7 @@ Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chav
 ## Recuperação
 
 - **Conversa em uso** — nada foi enviado. Libere a conversa nos clientes que ainda a mantêm carregada e aguarde. Toque em **Atualizar conversa** ou use `/refresh`, confira o último turno e envie o texto de novo. Para continuar em outro assunto, toque em **Escolher outra conversa**. O bot não desconecta outros clientes nem repete a confirmação.
-- **Versão ou trava não confirmada** — os envios ficam bloqueados até a verificação da instalação no PC. A consulta do histórico continua disponível. Não apague arquivos de trava nem crie vínculos manualmente. Se um perfil antigo tiver sua própria pasta de travas, o bot a preserva. Depois de concluir as operações, reconecte o perfil em `/usage` e autorize o novo cadastro para conversas em `/accounts`.
+- **Versão ou trava não confirmada** — os envios ficam bloqueados até a verificação da instalação no PC. A consulta do histórico continua disponível. Não apague arquivos de trava nem crie vínculos manualmente. Se um perfil antigo tiver sua própria pasta de travas, o bot a preserva. Depois de concluir as operações, reconecte o perfil e autorize o novo cadastro em `/accounts`.
 - **Outra sessão, projeto, provedor ou histórico incompatível** — o envio é recusado. Confira a pasta autorizada e volte ao perfil original. O bot não cria uma cópia para contornar a recusa.
 - **Sem confirmação do envio** — não repita o texto. Use `/status`. Após reiniciar, selecione a mesma conta e a mesma conversa para consultar o recibo. Se o resultado continuar incerto, confira o turno original antes de encerrar o recibo no botão de revisão.
 - **Saldo insuficiente ou sessão inválida** — consulte `/usage`. Escolha outra conta autorizada ou reconecte a anterior e autorize as conversas pelo PC.

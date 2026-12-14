@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from bot.desktop import build_desktop_application, show_accounts
+from bot.desktop import build_desktop_application, dispatch, show_accounts
 from bot.desktop_usage import pages, usage_command
 from config import Config
 from core.access_key import AccessGate
@@ -262,15 +262,22 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             await self.data["usage_task"]
             options = self.message.reply_text.await_args.kwargs
             self.assertTrue(options["protect_content"])
-            key = options["reply_markup"].inline_keyboard[-1][0]
+            callbacks = [b.callback_data for row in options["reply_markup"].inline_keyboard for b in row]
+            self.assertEqual(callbacks, ["nav:usage", "nav:accounts", "nav:home"])
+            selected = await profile(self.gate, 42, self.personal, include_labels=True)
+            self.data["desktop"].accounts = AsyncMock(return_value=selected)
+            self.data["desktop"].selected = selected.stamp
+            await show_accounts(self.update, self.context)
+            keys = self.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard
+            key = next(key for row in keys for key in row if key.text == "➕ Adicionar conta")
             self.update.callback_query = SimpleNamespace(data=key.callback_data, answer=AsyncMock())
             self.update.effective_chat.type = "group"
-            await usage_command(self.update, self.context)
+            await usage_command(self.update, self.context, enrollment_scope=self.scope)
             add.assert_not_called()
             self.update.effective_chat.type = "private"
-            await usage_command(self.update, self.context)
+            await dispatch(self.update, self.context)
             await self.data["usage_task"]
-            await usage_command(self.update, self.context)
+            await dispatch(self.update, self.context)
             add.assert_awaited_once_with(self.gate, 42, self.scope, from_telegram=True)
             self.assertEqual(self.context.user_data, {"selected": "untouched"})
             self.assertTrue(self.update.callback_query.answer.await_args.kwargs["show_alert"])

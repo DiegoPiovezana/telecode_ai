@@ -4,6 +4,8 @@ import asyncio
 import logging
 import time
 
+from bot.account_names import account_tools
+from bot.desktop_ui import ACCOUNTS, HOME, USAGE, edit, quick_keys
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
 from core.desktop_profiles import workspace_label
@@ -26,40 +28,50 @@ def track(context, coroutine):
     task.add_done_callback(finished)
 
 
-async def show_routes(update, context, page, panel):
+async def show_routes(update, context, page, panel, *, permissions=False):
     service = context.bot_data["desktop"]
-    rows = service.routes(update.effective_user.id)
+    owner = update.effective_user.id
+    rows = service.routes(owner)
     selected = service.route if service.route in rows else None
     last = max(0, (len(rows) - 1) // 6)
     if page is None:
         page = rows.index(selected) // 6 if selected else 0
     page = min(page, last)
-    title = "Contas para conversas · " + service.project.name[:60]
-    lines = [title, "✅ indica a conta escolhida no Telegram." if selected
-             else "Selecione uma conta para enviar. A leitura local continua disponível.", ""]
+    lines = ["🔐 Permissões do projeto" if permissions else "👤 Minhas contas",
+             "📁 " + service.project.name[:60], "",
+             "Confirme as alterações no PC." if permissions else (
+                 f"✅ Envio pelo Telegram · {selected.name}" if selected else "Escolha uma conta para enviar mensagens.")]
     buttons = []
     for row in rows[page * 6:page * 6 + 6]:
-        lines.append(("✅ " if selected == row else "") + row.title
-                     + (" · Só limites" if not row.granted else ""))
-        if row.granted:
+        lines.extend(["", ("🟢 " if selected == row else "🔹 ") + row.title,
+                      "Conversas e limites" if row.granted else "Só limites · requer autorização no PC"])
+        if permissions:
+            verb = "Revogar" if row.granted else "Autorizar"
+            buttons.append((f"{verb} {row.name} · {workspace_label(row.kind)}", ("permission", row, not row.granted)))
+        elif row.granted:
             if selected != row:
-                buttons.append((f"Usar Conta {row.number} · {workspace_label(row.kind)}", ("choose", row)))
-            buttons.append((f"Revogar conversas da Conta {row.number} no PC", ("permission", row, False)))
+                buttons.append((f"Usar {row.name} · {workspace_label(row.kind)}", ("choose", row)))
         else:
-            buttons.append((f"Autorizar Conta {row.number} no PC", ("permission", row, True)))
+            buttons.append((f"Autorizar {row.name} no PC", ("permission", row, True)))
+    action = "permissions" if permissions else "accounts"
     if page:
-        buttons.append(("Anteriores", ("accounts", page - 1)))
+        buttons.append(("Anteriores", (action, page - 1)))
     if page < last:
-        buttons.append(("Mais contas", ("accounts", page + 1)))
-    lines.append("\nPara cadastrar outro login, abra /usage. A escolha aqui preserva o login do Desktop.")
-    lines.append("Cada envio pode compartilhar o contexto original com o espaço escolhido.")
-    if not rows:
-        lines.append("Nenhum perfil conectado. Toque em Uso e limites e adicione uma conta no PC.")
+        buttons.append(("Próximas", (action, page + 1)))
+    if permissions:
+        return await panel(update, context, "\n".join(lines), buttons + [ACCOUNTS, HOME])
+    if rows:
+        lines.append("\nO envio pode compartilhar o contexto original com o espaço escolhido. "
+                     "A conta do Desktop continua a mesma.")
+    else:
+        lines.append("\nToque em Adicionar conta e conclua o login no PC.")
     previous = context.user_data.get("link")
     if previous and selected:
         buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
-    buttons.extend([("Atualizar contas", ("accounts",)), ("Uso e limites", ("usage",)),
-                    ("Conversas", ("list", None))])
+    buttons.extend(account_tools(service, owner))
+    if rows:
+        buttons.append(("🔐 Permissões do projeto", ("permissions", page)))
+    buttons.extend([("🔄 Atualizar contas", ("accounts",)), USAGE, HOME])
     await panel(update, context, "\n".join(lines), buttons)
 
 
@@ -71,7 +83,8 @@ async def permission_prompt(service, owner, row, grant, message):
     except Exception as exc:
         text = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a permissão no PC."
     verify_scope(service.gate, owner, row.scope)
-    await message.edit_text(text, parse_mode=None)
+    await edit(message, "🔐 Permissões do projeto\n\n" + text,
+               reply_markup=quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]]))
 
 
 async def handle_route(update, context, action, args, panel):
@@ -79,26 +92,29 @@ async def handle_route(update, context, action, args, panel):
     owner = update.effective_user.id
     row = args[0]
     previous = context.user_data.get("link")
+    name = context.user_data.get("active_name")
     context.user_data.clear()
     if previous:
         context.user_data["link"] = previous
         context.user_data["selected"] = previous.thread_id
+        context.user_data["active_name"] = name
     if action == "permission":
         verify_route(service.gate, owner, service.project, row, require_grant=False)
         now = time.monotonic()
         if now - context.bot_data.get("permission_time", -30) < 30:
             raise DesktopError("Aguarde 30 segundos antes de solicitar outra autorização.")
         context.bot_data["permission_time"] = now
-        await panel(update, context, f"{row.title}\nConfira a conta e o projeto no PC em até 90 segundos.")
+        await panel(update, context, f"🔐 Confirme no PC\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n\n"
+                    "Confira a conta e o projeto em até 90 segundos.")
         track(context, permission_prompt(service, owner, row, args[1], update.callback_query.message))
         return
     await service.choose(owner, row)
-    buttons = [("Conversas", ("list", None)), ("Contas", ("accounts",))]
+    buttons = [("Conversas", ("list", None)), ACCOUNTS, HOME]
     if previous:
         buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     step = ("Toque em Verificar conversa original para voltar à conversa e conferir a disponibilidade."
             if previous else "Toque em Conversas e escolha a que deseja continuar.")
-    await panel(update, context, f"✅ {row.title}\nSelecionada no Telegram para {service.project.name[:60]}.\n"
+    await panel(update, context, f"✅ Conta de envio selecionada\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n\n"
                 f"{step}\nDesktop e VS Code podem ficar abertos em outras conversas.", buttons)
 
 
@@ -113,10 +129,10 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         if isinstance(exc, ConversationBusy):
             return await on_busy(str(exc))
         error = str(exc) if isinstance(exc, DesktopError) else "Confira /status antes de repetir."
-        await message.edit_text(error, parse_mode=None)
+        await edit(message, "⚠️ Envio não concluído\n\n" + error)
         return
     verify_scope(service.gate, owner, row.scope)
-    await message.edit_text(f"{row.title}\nPedido iniciado. Aguarde a conclusão para retomar esta conversa no PC. "
-                            "Use /status para acompanhar.", parse_mode=None)
+    await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
+               "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
     if automatic:
         await receive(service, owner, revision.thread_id, client_id, message)

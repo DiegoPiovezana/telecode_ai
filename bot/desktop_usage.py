@@ -1,34 +1,36 @@
-"""Painel de limites independente da conversa e da confirmação de envio."""
+"""Limites independentes do envio. O cadastro só começa no menu de contas."""
 
 import asyncio
 import logging
-import secrets
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-
+from bot.desktop_ui import quick_keys, styled
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.desktop_usage import collect_usage
+from core.telegram_settings import names
 from core.usage_profiles import enroll, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
-PANEL_TTL = 600
 PROMPT_INTERVAL = 30
 
 
 async def respond(message, text, keyboard=None):
-    await message.reply_text(text, protect_content=True, parse_mode=None,
-                             disable_web_page_preview=True, reply_markup=keyboard)
+    await message.reply_text(text, protect_content=True, reply_markup=keyboard, **styled(text))
 
 
 def pages(blocks):
-    body = time.strftime("Limites do Codex · %d/%m %H:%M (PC)")
+    body = time.strftime("📊 Limites do Codex\n🕒 %d/%m às %H:%M · horário do PC")
     for block in blocks:
+        lines = block.splitlines()
+        if len(lines) > 1:
+            lines[0] = "👤 " + lines[0]
+            block = "\n".join(lines).replace("\n5h · ", "\n⏳ 5h · ").replace(
+                "\nSemanal · ", "\n📆 Semanal · ").replace("\nResets bancados · ", "\n🎟 Resets bancados · ")
         if len((body + "\n\n" + block).encode("utf-16-le")) > 7600:
             yield body
-            body = "Limites do Codex · continuação"
+            body = "📊 Limites do Codex · continuação"
         body += "\n\n" + block
     yield body
 
@@ -36,39 +38,41 @@ def pages(blocks):
 async def show_usage(message, data, owner, scope, *, add=False):
     service = data["desktop"]
     gate = service.gate
+    back = quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
     try:
         verify_scope(gate, owner, scope)
         if add:
-            await respond(message, "Confirme no PC em até 90 segundos. Escolha o espaço no navegador "
-                          "privado e confirme o cadastro no PC. Nunca envie código, senha ou link ao bot.")
+            await respond(message, "🔐 Confirme no PC em até 90 segundos\n\n"
+                          "Escolha o espaço no navegador privado e confira o cadastro no computador.\n"
+                          "Não envie códigos, senhas ou links aqui.")
+            verify_scope(gate, owner, scope)
             label, kind = await enroll(gate, owner, scope, from_telegram=True)
             verify_scope(gate, owner, scope)
-            await respond(message, f"Conectada para limites · {workspace_label(kind)} · {label}")
+            await respond(message, f"✅ Conta conectada para limites\n\n👤 {workspace_label(kind)} · {label}\n\n"
+                          "Em Contas, escolha um apelido e autorize o projeto para enviar mensagens.", back)
+            return
         project = project_key(service.project) if hasattr(type(service), "routes") else None
-        blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project)
+        blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
+                                     nicknames=names(gate, owner))
         parts = list(pages(blocks))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
             await respond(message, part)
         verify_scope(gate, owner, scope)
-        nonce = secrets.token_urlsafe(12)
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Atualizar limites", callback_data=f"usage:{nonce}:refresh")],
-            [InlineKeyboardButton("Adicionar conta no PC", callback_data=f"usage:{nonce}:add")],
-        ])
-        data["usage_panel"] = (owner, scope, nonce, time.monotonic())
+        keyboard = quick_keys([[("🔄 Atualizar limites", "usage")],
+                               [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, parts[-1], keyboard)
     except Exception as exc:
-        logger.warning("Limites não concluídos (%s)", type(exc).__name__)
+        logger.warning("Operação de limites interrompida (%s)", type(exc).__name__)
         try:
             verify_scope(gate, owner, scope)
         except DesktopError:
             return
         notice = str(exc) if isinstance(exc, DesktopError) else "Operação indisponível. Confira o PC."
-        await respond(message, notice + "\nUse /usage para tentar novamente.")
+        await respond(message, "⚠️ Não foi possível concluir\n\n" + notice, back)
 
 
-async def usage_command(update, context):
+async def usage_command(update, context, *, enrollment_scope=None):
     user, chat = update.effective_user, update.effective_chat
     if not user or user.is_bot or not chat or chat.type != "private" or chat.id != user.id:
         return
@@ -78,28 +82,27 @@ async def usage_command(update, context):
     except DesktopError:
         return
     query = update.callback_query
-    add = False
-    now = time.monotonic()
-    if query and query.data.startswith("usage:"):
-        state = data.get("usage_panel")
-        parts = query.data.split(":")
-        if (not state or len(parts) != 3 or parts[2] not in ("add", "refresh")
-                or state[:3] != (user.id, scope, parts[1]) or now - state[3] > PANEL_TTL):
-            await query.answer("Painel expirado. Use /usage.", show_alert=True)
+    add = enrollment_scope is not None
+    if query and isinstance(query.data, str) and query.data.startswith("usage:"):
+        # Painéis de versões anteriores não autorizam abrir um login.
+        if not query.data.endswith(":refresh"):
+            await query.answer("Botão expirado. O cadastro agora fica em /accounts.", show_alert=True)
             return
-        add = parts[2] == "add"
-        if add and now - data.get("usage_prompt", -PROMPT_INTERVAL) < PROMPT_INTERVAL:
-            await query.answer("Aguarde 30 segundos antes de outro cadastro.", show_alert=True)
-            return
-        data.pop("usage_panel")
         await query.answer()
+    if add and enrollment_scope != scope:
+        raise DesktopError("O pareamento mudou. Abra /accounts novamente.")
+    now = time.monotonic()
     current = data.get("usage_task")
     if current and not current.done():
-        await respond(update.effective_message, "Já há uma consulta ou cadastro em andamento.")
+        await respond(update.effective_message, "⏳ Já há uma consulta ou cadastro em andamento.")
         return
     if add:
+        if now - data.get("usage_prompt", -PROMPT_INTERVAL) < PROMPT_INTERVAL:
+            raise DesktopError("Aguarde 30 segundos antes de outro cadastro.")
+        if getattr(data["desktop"], "running", None) or (
+                hasattr(type(data["desktop"]), "routes") and data["desktop"].outbox.busy()):
+            raise DesktopError("Conclua o envio em /status antes de conectar uma conta.")
         data["usage_prompt"] = now
-    # O mesmo conjunto é cancelado por /lock e no encerramento do bot.
     tasks = data.setdefault("reply_tasks", set())
     task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, add=add))
     data["usage_task"] = task

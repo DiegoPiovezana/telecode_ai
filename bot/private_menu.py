@@ -1,0 +1,133 @@
+"""Comandos privados e uma única mensagem de atalhos da conversa ativa."""
+
+import logging
+
+from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
+from telegram.error import BadRequest, TelegramError
+
+from bot.desktop_ui import quick_keys, styled
+from core.desktop_rpc import DesktopError
+from core.telegram_settings import preferences, save_pin
+from core.usage_profiles import scope_for, verify_scope
+
+logger = logging.getLogger(__name__)
+
+DESKTOP_COMMANDS = [
+    BotCommand("menu", "🏠 Menu principal"),
+    BotCommand("chats", "💬 Escolher uma conversa do PC"),
+    BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
+    BotCommand("status", "📨 Acompanhar o envio confirmado"),
+    BotCommand("accounts", "👤 Adicionar, nomear e escolher contas"),
+    BotCommand("usage", "📊 Limites, renovações e resets"),
+    BotCommand("help", "❔ Como usar o bot"),
+    BotCommand("id", "🪪 Consultar meu ID do Telegram"),
+    BotCommand("lock", "🔐 Revogar meu acesso a este bot"),
+    BotCommand("start", "Abrir o menu inicial"),
+    BotCommand("history", "Último turno da conversa ativa"),
+    BotCommand("quota", "Consultar o saldo das contas"),
+]
+
+
+async def register_private(bot, gate, commands=DESKTOP_COMMANDS):
+    owner = gate.paired_user_id()
+    try:
+        # Versões antigas do modo isolado registravam o menu no escopo padrão.
+        public = BotCommandScopeDefault()
+        if await bot.get_my_commands(scope=public):
+            await bot.delete_my_commands(scope=public)
+        if not owner or gate.paired_user_id() != owner:
+            return None
+        scope = BotCommandScopeChat(owner)
+        await bot.set_my_commands(commands, scope=scope)
+        await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonCommands())
+        if gate.paired_user_id() != owner:
+            await bot.delete_my_commands(scope=scope)
+            return None
+        return owner
+    except TelegramError as exc:
+        logger.warning("Registro privado de comandos incompleto (%s)", type(exc).__name__)
+        return None
+
+
+def saved_pin(gate, owner):
+    try:
+        return preferences(gate, owner, scope_for(gate, owner))["pin"]
+    except (OSError, DesktopError, ValueError, TypeError):
+        return None
+
+
+async def remove_private(bot, owner, message_id):
+    if not owner:
+        return
+    try:
+        await bot.delete_my_commands(scope=BotCommandScopeChat(owner))
+        await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonDefault())
+    except TelegramError as exc:
+        logger.warning("Não foi possível retirar as sugestões (%s)", type(exc).__name__)
+    if message_id:
+        try:
+            await bot.unpin_chat_message(chat_id=owner, message_id=message_id)
+        except TelegramError as exc:
+            logger.warning("Não foi possível desafixar o painel (%s)", type(exc).__name__)
+        try:
+            await bot.edit_message_text(chat_id=owner, message_id=message_id,
+                                        text="🔐 TeleCodeAI · acesso revogado", reply_markup=None)
+        except TelegramError as exc:
+            logger.warning("Não foi possível retirar os atalhos (%s)", type(exc).__name__)
+
+
+def _keys(active):
+    rows = [[("💬 Conversas", "chats"), ("👤 Contas", "accounts"), ("🏠 Menu", "home")]]
+    if active:
+        rows.insert(0, [("🔄 Abrir e atualizar", "current"), ("📨 Ver envio", "status")])
+    return quick_keys(rows, "pin")
+
+
+class ActivePin:
+    """O painel fixado nunca recebe mensagens do histórico, rascunhos ou confirmações."""
+
+    def __init__(self, bot, service):
+        self.bot, self.service = bot, service
+        self.last = self.pinned = None
+
+    def accepts(self, owner, message):
+        mid = saved_pin(self.service.gate, owner)
+        return bool(mid and message and message.chat_id == owner and message.message_id == mid)
+
+    async def update(self, owner, view=None, name=None):
+        gate = self.service.gate
+        try:
+            scope = scope_for(gate, owner)
+            mid = preferences(gate, owner, scope)["pin"]
+            if not view and not mid:
+                return
+            if view:
+                title = " ".join(name.split())[:85]
+                text = (f"📌 Conversa ativa\n💬 {title}\n\n"
+                        "Abra para conferir a conta e a disponibilidade antes de enviar.")
+            else:
+                text = "📌 TeleCodeAI\n\nEscolha uma conversa para retomar o trabalho."
+            key = (scope, mid, text)
+            options = dict(chat_id=owner, text=text, reply_markup=_keys(bool(view)), **styled(text))
+            if mid and key != self.last:
+                try:
+                    await self.bot.edit_message_text(message_id=mid, **options)
+                except BadRequest as exc:
+                    reason = str(exc).lower()
+                    if "message to edit not found" in reason:
+                        mid = None
+                        save_pin(gate, owner, scope, None)
+                    elif "message is not modified" not in reason:
+                        raise
+            if not mid and view:
+                verify_scope(gate, owner, scope)
+                message = await self.bot.send_message(**options, protect_content=True, disable_notification=True)
+                mid = message.message_id
+                save_pin(gate, owner, scope, mid)
+            self.last = (scope, mid, text)
+            if view and (scope, mid) != self.pinned:
+                verify_scope(gate, owner, scope)
+                await self.bot.pin_chat_message(chat_id=owner, message_id=mid, disable_notification=True)
+                self.pinned = scope, mid
+        except (TelegramError, DesktopError, OSError, ValueError) as exc:
+            logger.warning("Atalhos fixados indisponíveis (%s)", type(exc).__name__)

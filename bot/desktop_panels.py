@@ -1,0 +1,123 @@
+"""Navegação reutilizável e confirmações descartáveis do Desktop."""
+
+import secrets
+import time
+from collections import OrderedDict
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from telegram.error import BadRequest, TelegramError
+
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, NAV, USAGE, quick_keys, styled
+from core.desktop_rpc import DesktopError
+from core.usage_profiles import scope_for
+
+PAGE_TTL = 600
+READ_TTL = 24 * 60 * 60
+MAX_READ_PANELS = 32
+_STATIC = {v: "nav:" + k for k, v in NAV.items()}
+_PAIRS = {(CHATS[0], ACCOUNTS[0]), (USAGE[0], HELP[0]), (CHATS[0], HOME[0]),
+          (ACCOUNTS[0], HOME[0]), ("➕ Adicionar conta", "✏️ Apelidos"),
+          ("Parte anterior", "Próxima parte"), ("Anteriores", "Próximas")}
+
+
+def _binding(service, owner):
+    try:
+        route = getattr(service, "route", None)
+        account = (route.tag, service.session) if route else service.selected
+        return owner, scope_for(service.gate, owner), service.project, account
+    except (AttributeError, DesktopError, ValueError, OSError):
+        return None
+
+
+def _remember(update, context, nonce, now, actions):
+    # Não guardar rascunhos, confirmações, operações de conta ou permissões.
+    safe = {i: action for i, action in enumerate(actions) if action[0] in ("list", "read")
+            and action != ("list", None)}
+    if not safe or any(a[0] in ("send", "send_reply", "release", "confirm_pc", "restore_pc") for a in actions):
+        return
+    bound = _binding(context.bot_data["desktop"], update.effective_user.id)
+    if not bound:
+        return
+    cache = context.bot_data.setdefault("read_panels", OrderedDict())
+    while cache and (len(cache) >= MAX_READ_PANELS or now - next(iter(cache.values()))[0] > READ_TTL):
+        cache.popitem(last=False)
+    cache[nonce] = now, bound, safe
+
+
+def _keyboard(buttons, nonce):
+    rows, previous = [], None
+    for i, (label, action) in enumerate(buttons):
+        callback = _STATIC.get(action) if len(action) == 1 or action == ("list", None) else None
+        button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
+        if (previous, label) in _PAIRS:
+            rows[-1].append(button)
+            previous = None
+        else:
+            rows.append([button])
+            previous = label
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
+async def panel(update, context, text, buttons=(), *, body=None):
+    nonce, now = secrets.token_urlsafe(9), time.monotonic()
+    actions = [value for _, value in buttons]
+    context.user_data["panel"] = nonce, now, actions
+    _remember(update, context, nonce, now, actions)
+    options = dict(reply_markup=_keyboard(buttons, nonce), **styled(text, body=body))
+    query = update.callback_query
+    # Um toque no fixado abre um painel separado. Não converter o fixado
+    # em histórico, pedido de autorização ou confirmação de um rascunho.
+    if query and not (isinstance(query.data, str) and query.data.startswith("pin:")):
+        try:
+            await query.edit_message_text(text, **options)
+            return
+        except BadRequest as exc:
+            reason = str(exc).lower()
+            if "message is not modified" in reason:
+                return
+            if "message to edit not found" not in reason and "message can't be edited" not in reason:
+                raise
+    await update.effective_message.reply_text(text, protect_content=True, **options)
+
+
+def _lookup(query, context, owner):
+    if not isinstance(query.data, str):
+        return
+    parts = query.data.split(":")
+    if len(parts) == 2 and parts[0] == "nav":
+        return NAV.get(parts[1])
+    if len(parts) == 2 and parts[0] == "pin":
+        active = context.bot_data.get("active_pin")
+        if active and active.accepts(owner, getattr(query, "message", None)):
+            return NAV.get(parts[1])
+        return
+    if (len(parts) != 3 or parts[0] != "pc" or len(parts[2]) > 3
+            or not parts[2].isascii() or not parts[2].isdigit()):
+        return
+    nonce, index, now = parts[1], int(parts[2]), time.monotonic()
+    state = context.user_data.get("panel")
+    if state and nonce == state[0] and now - state[1] <= PAGE_TTL and index < len(state[2]):
+        return state[2][index]
+    entry = context.bot_data.get("read_panels", {}).get(nonce)
+    if entry and now - entry[0] <= READ_TTL and entry[1] == _binding(context.bot_data["desktop"], owner):
+        return entry[2].get(index)
+
+
+async def take_action(update, context):
+    query = update.callback_query
+    action = _lookup(query, context, update.effective_user.id)
+    if not action:
+        await query.answer("Este botão expirou. Abra o menu para continuar com dados atuais.", show_alert=True)
+        if isinstance(getattr(query, "message", None), Message) and str(query.data).startswith("pc:"):
+            try:
+                await query.edit_message_reply_markup(reply_markup=quick_keys([
+                    [("🏠 Menu principal", "home"), ("💬 Conversas", "chats")]]))
+            except TelegramError:
+                pass
+        return
+    if action != ("usage",):
+        context.user_data.pop("panel", None)
+        context.user_data.pop("target", None)
+    context.user_data.pop("editing_alias", None)
+    await query.answer()
+    return action

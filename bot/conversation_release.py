@@ -10,6 +10,7 @@ from core.conversation_release import (
 )
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
+from core.telegram_settings import names
 from core.usage_profiles import scope_for
 
 CONFIRM_SECONDS = 60
@@ -21,11 +22,12 @@ def _back(view):
     return "read", view.thread_id, None, 0, view
 
 
-def _label(service, check):
+def _label(service, check, owner):
     view = check.view
     name = " ".join(check.name.split())[:70]
-    return (f"Conversa · {name}\nProjeto · {service.project.name[:60]}\n"
-            f"Conta {view.number} · {workspace_label(view.workspace_type)}")
+    label = names(service.gate, owner).get(view.stamp[0], f"Conta {view.number}")
+    return (f"\n💬 {name}\n📁 {service.project.name[:60]}\n"
+            f"👤 {label} · {workspace_label(view.workspace_type)}")
 
 
 def _assist_button(service, check):
@@ -36,17 +38,18 @@ def _assist_button(service, check):
 
 async def _result(update, context, panel, check):
     service = context.bot_data["desktop"]
+    owner = update.effective_user.id
     back = _back(check.view)
     if not check.locked:
         return await panel(update, context,
-                           f"🟢 Disponível\n{_label(service, check)}\n\n"
+                           f"🟢 Disponível\n{_label(service, check, owner)}\n\n"
                            "O ID, o último turno e o arquivo da conversa continuam iguais. "
                            "Abra a conversa para conferir a conta antes de digitar.",
                            [("Continuar conversa original", back), ("Conversas", ("list", None))])
     tip = ("Se a trava persistir, use a opção abaixo." if service.route
            else "Para a liberação assistida, escolha uma conta de envio.")
     await panel(update, context,
-                f"🔒 Em uso no PC\n{_label(service, check)}\n\n"
+                f"🔒 Em uso no PC\n{_label(service, check, owner)}\n\n"
                 "O Codex ainda mantém a conversa carregada. Confira no PC se há tarefas ou terminais "
                 "em execução. Feche apenas a aba dessa conversa, se houver. "
                 f"Trocar de conversa pode manter a trava. {tip}",
@@ -106,7 +109,7 @@ async def handle_release(update, context, action, args, panel):
         if action == "assist_pc":
             request = await prepare_restore(service, owner, previous)
             return await panel(update, context,
-                               f"Liberação assistida\n{_label(service, previous)}\n\n"
+                               f"🔓 Liberação assistida\n{_label(service, previous, owner)}\n\n"
                                "1. No Desktop, confira o título e o projeto. Se houver outra conversa "
                                "com o mesmo nome, tarefa, terminal, fila ou vínculo, cancele.\n"
                                "2. Se estiver ociosa, use o menu ⋯ dessa conversa no Desktop e selecione Arquivar. "
@@ -129,7 +132,7 @@ async def handle_release(update, context, action, args, panel):
         return await _result(update, context, panel, check)
     if action == "free_pc":
         return await panel(update, context,
-                           f"🔓 Liberar conversa do PC?\n{_label(service, check)}\n\n"
+                           f"🔓 Liberar conversa do PC?\n{_label(service, check, owner)}\n\n"
                            "Vou acompanhar a trava por até 2 minutos e conferir o histórico original. "
                            "Se o PC mantiver a conversa aberta, você precisará liberá-la por lá. "
                            "Nenhuma tarefa será interrompida ou mensagem enviada à conversa.\n\n"
@@ -137,7 +140,7 @@ async def handle_release(update, context, action, args, panel):
                            [("Confirmar e acompanhar", ("confirm_pc", check, time.monotonic() + CONFIRM_SECONDS)),
                             ("Cancelar", _back(view))])
     await panel(update, context,
-                f"🔒 Aguardando liberação pelo PC\n{_label(service, check)}\n\n"
+                f"🔒 Aguardando liberação pelo PC\n{_label(service, check, owner)}\n\n"
                 "Vou verificar a trava por até 2 minutos. Mantenha a conversa ociosa. "
                 "Abrir outro painel encerra o acompanhamento.",
                 [("Verificar agora", ("check_pc", check)), _assist_button(service, check),

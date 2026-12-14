@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from core.desktop_profiles import login, workspace_label
 from core.desktop_rpc import DesktopError
+from core.telegram_settings import names
 from core.usage_profiles import (
     checked_limits, confirm_at_pc, identify, list_accounts, read_catalog,
     registration_lock, scope_for, verify_scope, write_catalog,
@@ -24,10 +25,15 @@ class Route:
     profile_id: str = field(repr=False)
     project_key: str = field(repr=False)
     scope: str = field(repr=False)
+    nickname: str | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def name(self):
+        return self.nickname or f"Conta {self.number}"
 
     @property
     def title(self):
-        return f"Conta {self.number} · {workspace_label(self.kind)} · {self.label}"
+        return f"{self.name} · {workspace_label(self.kind)} · {self.label}"
 
 
 def project_key(project):
@@ -40,12 +46,13 @@ def choices(gate, owner, project):
     scope = scope_for(gate, owner)
     key = project_key(project)
     accounts = list_accounts(gate, owner, scope)
+    labels = names(gate, owner)
     rows = []
     for number, item in enumerate(accounts, 1):
         if not item.profile_id:
             continue
         rows.append(Route(number, item.label or "E-mail indisponível", item.kind,
-                          key in item.projects, item.tag, item.profile_id, key, scope))
+                          key in item.projects, item.tag, item.profile_id, key, scope, labels.get(item.tag)))
     verify_scope(gate, owner, scope)
     return tuple(rows)
 

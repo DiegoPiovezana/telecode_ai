@@ -62,7 +62,7 @@ def check_visible(text):
     return text
 
 
-def conversation_text(turn):
+def conversation_text(turn, *, structured=False):
     """Texto das mensagens, sem saída de ferramentas, raciocínio ou anexos."""
     if turn.get("itemsView") != "full":
         raise DesktopError("O Codex não devolveu os itens completos. Consulte a conversa no PC.")
@@ -71,12 +71,17 @@ def conversation_text(turn):
         if item.get("type") == "userMessage":
             for part in item.get("content", []):
                 if part.get("type") == "text" and part.get("text"):
-                    messages.append("Você\n" + part["text"])
+                    messages.append(("Você", part["text"]))
                 elif part.get("type") != "text":
-                    messages.append("[Anexo ou referência disponível no PC]")
+                    messages.append(("", "[Anexo ou referência disponível no PC]"))
         elif item.get("type") == "agentMessage" and item.get("text"):
-            messages.append("Codex\n" + item["text"])
-    return check_visible("\n\n".join(messages)) or "Sem mensagens de texto visíveis neste turno."
+            messages.append(("Codex", item["text"]))
+    if not messages:
+        messages.append(("", "Sem mensagens de texto visíveis neste turno."))
+    text = check_visible("\n\n".join(f"{role}\n{body}" if role else body for role, body in messages))
+    # Preservar a procedência de cada fala. Nunca inferir o autor de uma
+    # linha que alguém escreveu no corpo da conversa.
+    return tuple(messages) if structured else text
 
 
 class Desktop:
@@ -177,7 +182,7 @@ class Desktop:
     async def _latest_view(self, rpc, thread, view):
         return view
 
-    async def history(self, user_id, thread_id, cursor=None, *, previous=None):
+    async def history(self, user_id, thread_id, cursor=None, *, previous=None, structured=False):
         async with self._connection(user_id) as (rpc, account):
             await self._visible(rpc, thread_id)
             thread, turn, older = await self._read(rpc, thread_id, cursor)
@@ -192,7 +197,8 @@ class Desktop:
                 view = replace(view, method=None)
             else:
                 view = await self._latest_view(rpc, thread, view)
-            return view, check_visible(thread.get("name") or thread_id[:8]), conversation_text(turn), older
+            return (view, check_visible(thread.get("name") or thread_id[:8]),
+                    conversation_text(turn, structured=structured), older)
 
     async def send(self, user_id, expected, text):
         if not self.allow_input or expected.method != "thread/queue/add" or not text.strip():

@@ -44,10 +44,10 @@ O índice de limites contém identificadores opacos, e-mails mascarados e tipos.
 
 | Sintoma | Verificação |
 | --- | --- |
-| O espaço não aparece | Abra `/usage` e adicione o espaço pretendido. Confira a máscara e o tipo no PC. |
+| O espaço não aparece | Abra `/accounts` e adicione o espaço pretendido. Confira a máscara e o tipo no PC. |
 | O bot mostra uma conta diferente da janela do Codex | Com entrada habilitada, `/accounts` marca o perfil escolhido no Telegram. Em leitura indica o servidor local. Confira o espaço antes de confirmar qualquer envio. `/usage` funciona independentemente da seleção da janela. |
 | O navegador não abre | Confira o Windows desbloqueado, o diálogo local, Edge ou Chrome e o App Server instalado pelo Codex. Use [configurar_uso.cmd](configurar_uso.cmd) para iniciar diretamente no PC. |
-| O painel expirou ou há cadastro em andamento | Volte a `/usage`. Aguarde o término do cadastro em curso. Existe um intervalo mínimo de 30 segundos entre pedidos de abertura pelo Telegram. |
+| O cadastro expirou ou há outro em andamento | Volte a `/accounts`. Aguarde o término do cadastro em curso. Existe um intervalo mínimo de 30 segundos entre pedidos de abertura pelo Telegram. |
 | Ocorreu falha de login, troca de perfil ou sessão expirada | Use `--usage-check` no PC. Se necessário, reconecte o espaço afetado. Não copie credenciais entre perfis. |
 | O índice não passa na validação | Preserve os arquivos e confira o pareamento e as permissões no PC. Não desative a validação nem edite a assinatura. |
 | Só uma janela ou a contagem está indisponível | O Codex pode omitir esse campo. Atualize posteriormente. Não trate a ausência como saldo zero. |

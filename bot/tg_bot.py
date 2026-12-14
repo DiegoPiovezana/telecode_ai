@@ -137,7 +137,7 @@ def build_application(token: str, app_server_client: CodexAppServerClient) -> Ap
 
     return app
 
-async def set_bot_commands(bot) -> None:
+async def set_bot_commands(application) -> None:
     """Registra as descrições dos comandos no Telegram."""
     commands = [
         BotCommand("start", "Menu e status"),
@@ -163,7 +163,7 @@ async def set_bot_commands(bot) -> None:
         BotCommand("bankedreset", "Consultar e usar uma renovação guardada"),
         BotCommand("help", "Ajuda"),
     ]
-    try:
-        await bot.set_my_commands(commands)
-    except Exception as e:
-        logger.warning(f"Não foi possível registrar os comandos no Telegram: {e}")
+    from bot.private_menu import register_private
+    from core.access_key import AccessGate
+    application.bot_data["private_commands"] = commands
+    application.bot_data["commands_owner"] = await register_private(application.bot, AccessGate(), commands)

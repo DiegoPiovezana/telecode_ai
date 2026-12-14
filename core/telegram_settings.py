@@ -1,0 +1,101 @@
+"""Preferências de exibição do Telegram. Nenhum dado aqui concede acesso ao Codex."""
+
+import hmac
+import json
+import re
+import unicodedata
+from uuid import uuid4
+
+from core.desktop_rpc import DesktopError
+from core.usage_profiles import catalog_path, list_accounts, scope_for, verify_scope
+
+_INVALID = "Preferências do Telegram inválidas. Confira o cadastro no PC."
+
+
+def nickname(text):
+    name = unicodedata.normalize("NFC", text.strip())
+    if (not 1 <= len(name) <= 20 or not name[0].isalpha()
+            or any(not (ch.isalnum() or ch in " _-") for ch in name)
+            or "  " in name or re.fullmatch(r"conta[ _-]*\d+", name.casefold())):
+        raise DesktopError("Use de 1 a 20 caracteres, começando com uma letra. "
+                           "Você pode incluir números, espaços, hífen e sublinhado.")
+    return name
+
+
+def _path(scope):
+    return catalog_path(scope).with_suffix(".telegram.json")
+
+
+def _proof(gate, owner, scope, values):
+    return gate.usage_catalog_proof(owner, "telegram-menu:v1:" + scope, values)
+
+
+def preferences(gate, owner, scope):
+    verify_scope(gate, owner, scope)
+    path = _path(scope)
+    if path.resolve() != path:
+        raise DesktopError(_INVALID)
+    if not path.exists():
+        return {"names": {}, "pin": None}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        values = record["values"]
+        if not hmac.compare_digest(record["proof"], _proof(gate, owner, scope, values)):
+            raise DesktopError(_INVALID)
+        pin = values["pin"]
+        if pin is not None and (type(pin) is not int or pin <= 0):
+            raise DesktopError(_INVALID)
+        for tag, label in values["names"].items():
+            if not re.fullmatch("[a-f0-9]{64}", tag) or nickname(label) != label:
+                raise DesktopError(_INVALID)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError):
+        raise DesktopError(_INVALID) from None
+    verify_scope(gate, owner, scope)
+    return values
+
+
+def _save(gate, owner, scope, values):
+    # As alterações são síncronas no único loop do bot. Nunca gravar no
+    # catálogo de permissões, mesmo durante um cadastro ou uma reconexão.
+    verify_scope(gate, owner, scope)
+    path = _path(scope)
+    document = {"values": values, "proof": _proof(gate, owner, scope, values)}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix("." + uuid4().hex + ".tmp")
+    try:
+        with tmp.open("x", encoding="utf-8") as output:
+            json.dump(document, output)
+        verify_scope(gate, owner, scope)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def names(gate, owner):
+    try:
+        return preferences(gate, owner, scope_for(gate, owner))["names"]
+    except (DesktopError, OSError, ValueError, TypeError):
+        # A leitura das conversas continua disponível com o rótulo padrão.
+        return {}
+
+
+def rename(gate, owner, scope, expected, text):
+    values = preferences(gate, owner, scope)
+    if expected not in list_accounts(gate, owner, scope):
+        raise DesktopError("A conta mudou. Confira /accounts.")
+    labels = values["names"]
+    if text is None:
+        labels.pop(expected.tag, None)
+    else:
+        name = nickname(text)
+        if any(k != expected.tag and v.casefold() == name.casefold() for k, v in labels.items()):
+            raise DesktopError("Esse apelido já está em uso. Escolha outro.")
+        labels[expected.tag] = name
+    _save(gate, owner, scope, values)
+    return labels.get(expected.tag)
+
+
+def save_pin(gate, owner, scope, message_id):
+    values = preferences(gate, owner, scope)
+    values["pin"] = message_id
+    _save(gate, owner, scope, values)

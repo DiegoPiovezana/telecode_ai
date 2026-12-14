@@ -82,7 +82,7 @@ def run_isolated(token):
     app = build_application(token, app_server)
 
     async def post_init(application):
-        await set_bot_commands(application.bot)
+        await set_bot_commands(application)
         bot_info = await application.bot.get_me()
         print("\n" + "=" * 60)
         print(f"🚀 Telegram Codex Bridge em execução!")
@@ -111,6 +111,7 @@ def run_isolated(token):
 
 def run_desktop(token, project, allow_input):
     from bot.desktop import build_desktop_application
+    from bot.private_menu import register_private
     from core.account_desktop import AccountDesktop
     from core.desktop import Desktop
     service = AccountDesktop(project, True) if allow_input else Desktop(project)
@@ -119,6 +120,10 @@ def run_desktop(token, project, allow_input):
     async def ready(application):
         if (await application.bot.get_webhook_info()).url:
             raise RuntimeError("Bot com webhook ativo. Não foi alterado.")
+        owner = await register_private(application.bot, service.gate)
+        application.bot_data["commands_owner"] = owner
+        if owner:
+            await application.bot_data["active_pin"].update(owner)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
         print("TeleCodeAI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 
@@ -128,6 +133,22 @@ def run_desktop(token, project, allow_input):
     app.post_init = ready
     app.add_error_handler(on_error)
     app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query"])
+
+
+async def unpair_local():
+    from telegram import Bot
+    from bot.private_menu import remove_private, saved_pin
+
+    gate = AccessGate()
+    owner = gate.paired_user_id()
+    pin = saved_pin(gate, owner) if owner else None
+    gate.unpair()
+    if owner:
+        try:
+            async with Bot(Config.TELEGRAM_BOT_TOKEN) as bot:
+                await remove_private(bot, owner, pin)
+        except Exception as exc:
+            logger.warning("Revogação local concluída. Confira os atalhos no Telegram (%s)", type(exc).__name__)
 
 
 def main():
@@ -145,7 +166,7 @@ def main():
     parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na conta escolhida para o projeto")
     args = parser.parse_args()
     if args.unpair:
-        AccessGate().unpair()
+        asyncio.run(unpair_local())
         print("Pareamento revogado.")
         return
     token = Config.TELEGRAM_BOT_TOKEN
