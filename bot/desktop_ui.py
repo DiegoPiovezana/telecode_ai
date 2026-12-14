@@ -36,6 +36,22 @@ def order_button(priority, menu):
     return ("🔤 Ordenar por apelido", menu + "_alpha") if priority else ("⚡ Prioridade de uso", menu + "_rank")
 
 
+def account_summary(tags, limits):
+    available = exhausted = 0
+    for tag in tags:
+        if status := limits.get(tag):
+            short, week = status.remaining[:2]
+            if short == 0 or week == 0:
+                exhausted += 1
+            elif short is not None and week is not None:
+                available += 1
+    unknown = len(tags) - available - exhausted
+    summary = f"Total · {len(tags)}\n🟢 Disponíveis · {available}   🔴 Esgotadas · {exhausted}"
+    if unknown:
+        summary += f"\n⚪ Não verificadas · {unknown}"
+    return summary
+
+
 def account_status(status):
     if not status:
         return "⚪ Disponibilidade não confirmada"

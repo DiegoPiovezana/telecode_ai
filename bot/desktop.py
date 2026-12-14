@@ -11,11 +11,11 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from bot.access import authorize
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
-from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, body_pages, edit, order_button, ordering, styled
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
 from core.telegram_settings import copy_allowed, names, preferences, set_copy
-from bot.conversation_accounts import handle_route, send_selected, show_routes, track
+from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
 from bot.desktop_usage import show_login_options, usage_command
@@ -223,7 +223,7 @@ async def show_accounts(update, context, page=None):
     start = page * ACCOUNTS_PER_PAGE
     visible = indices[start:start + ACCOUNTS_PER_PAGE]
     verify_scope(service.gate, owner, scope)
-    lines = [f"👤 Contas autorizadas · {count} para conversas"]
+    lines = [f"👤 Contas autorizadas · {count} para conversas", account_summary(tags, limits)]
     if extra:
         lines.append(f"Só limites · {len(extra)}")
     buttons = []
@@ -357,7 +357,24 @@ async def receive_reply(service, user_id, tid, client_id, message):
         logger.warning("Recebimento interrompido (%s)", type(exc).__name__)
 
 
+async def confirm_account(update, context, revision, text, name, notice=None):
+    service = context.bot_data["desktop"]
+    row = service.route
+    if not row or revision.stamp != (row.tag, service.session):
+        raise DesktopError("A seleção mudou. Reabra a conversa.")
+    prefix = notice + "\n\n" if notice else ""
+    return await panel(update, context,
+        f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
+        "O contexto original poderá ser compartilhado com esta conta e espaço. "
+        "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
+        "Desktop e VS Code podem continuar abertos em outras conversas.",
+        [("Enviar e receber esta resposta", ("send_reply", revision, text)),
+         ("Enviar e consultar manualmente", ("send", revision, text)),
+         ("Cancelar", ("read", revision.thread_id, None, 0))])
+
+
 async def dispatch(update, context):
+    context.bot_data["interaction"] = object()
     query = update.callback_query
     user_id = update.effective_user.id
     if query:
@@ -397,6 +414,8 @@ async def dispatch(update, context):
             return await show_login_options(update, context, panel, args[0])
         if action == "enroll":
             return await usage_command(update, context, enrollment_scope=args[0], destination=args[1])
+        if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):
+            return await switch_setting(update, context, panel, action, *args)
         if action == "permissions" and isinstance(service, AccountDesktop):
             return await show_routes(update, context, args[0], panel, permissions=True)
         if action == "list":
@@ -448,6 +467,10 @@ async def dispatch(update, context):
                 row = service.route
                 if not row or revision.method != "turn/start" or row.tag != revision.stamp[0]:
                     raise DesktopError("Conta alterada. Abra /accounts.")
+                notice = await auto_switch(context, user_id, revision)
+                if notice:
+                    return await confirm_account(update, context, context.user_data["link"], text,
+                                                 context.user_data["active_name"], notice)
                 message = await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
                                       "A primeira verificação do Codex pode levar até 2 min 30 s.")
                 checking = context.user_data["panel"]
@@ -462,7 +485,8 @@ async def dispatch(update, context):
                     ])
 
                 track(context, send_selected(service, user_id, row, revision, text, message,
-                                             action == "send_reply", receive_reply, on_busy, context))
+                                             action == "send_reply", receive_reply, on_busy, context,
+                                             context.bot_data["interaction"]))
                 return
             client_id = await service.send(user_id, revision, text)
             notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
@@ -523,17 +547,10 @@ async def dispatch(update, context):
     revision, name, _ = target
     service = context.bot_data["desktop"]
     if isinstance(service, AccountDesktop):
-        row = service.route
-        if not row or revision.stamp != (row.tag, service.session):
-            raise DesktopError("A seleção mudou. Reabra a conversa.")
-        return await panel(update, context,
-            f"📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
-            "O contexto original poderá ser compartilhado com esta conta e espaço. "
-            "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
-            "Desktop e VS Code podem continuar abertos em outras conversas.",
-            [("Enviar e receber esta resposta", ("send_reply", revision, text)),
-             ("Enviar e consultar manualmente", ("send", revision, text)),
-             ("Cancelar", ("read", revision.thread_id, None, 0))])
+        notice = await auto_switch(context, user_id, revision)
+        if notice:
+            revision, name = context.user_data["link"], context.user_data["active_name"]
+        return await confirm_account(update, context, revision, text, name, notice)
     label = names(service.gate, user_id).get(revision.stamp[0], f"Conta {revision.number}")
     await panel(update, context,
                 f"📨 Enviar à {label} · {workspace_label(revision.workspace_type)} · {name[:70]}?\n"

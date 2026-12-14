@@ -658,3 +658,173 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.b.turn["id"] = "another"
         self.assertIn("Nada enviado", (await self.command("nova")).args[0])
         self.b.start_turn.assert_not_called()
+
+    async def enable_switch(self, grant=True):
+        if grant:
+            await self.service.permission(42, self.service.routes(42)[0], True)
+        menu = await self.command("/accounts")
+        self.assertIn("Troca automática · desativada", menu.args[0])
+        prompt = await self.click(self.keys(menu)["🔁 Ativar troca automática"])
+        button = self.keys(prompt)["✅ Ativar neste projeto"]
+        enabled = await self.click(button)
+        self.assertIn("Troca automática · ativa", enabled.args[0])
+        self.assertIsNone(await self.click(button))
+        return enabled
+
+    async def test_summary_counts_balances_separately_from_grants(self):
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        page = (await self.command("/accounts")).args[0]
+        self.assertIn("Total · 2", page)
+        self.assertIn("Disponíveis · 1", page)
+        self.assertIn("Esgotadas · 1", page)
+        self.assertNotIn("Não verificadas", page)
+        self.a.user = "other"
+        page = (await self.command("/accounts")).args[0]
+        self.assertIn("Disponíveis · 0", page)
+        self.assertIn("Esgotadas · 1", page)
+        self.assertIn("Não verificadas · 1", page)
+
+    async def test_switch_weekly_at_draft_preserves_original_and_restart(self):
+        await self.enable_switch()
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        await self.enter()
+        reply = await self.command("texto privado")
+        self.assertIn("Limite semanal atingido", reply.args[0])
+        self.assertIn("Conta 2 · Business → Conta 1 · Pessoal", reply.args[0])
+        self.assertIn("Confirmar envio?", reply.args[0])
+        self.assertEqual(self.service.route.number, 1)
+        self.assertEqual(self.ctx.user_data["link"].stamp[0], self.service.route.tag)
+        self.assertEqual(self.ctx.user_data["selected"], "original")
+        self.assertIn("80% / 25%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.a.start_turn.assert_not_called()
+        self.a.resume.assert_not_called()
+        await self.restart()
+        self.assertEqual(self.service.route.number, 1)
+        self.assertIn("⏸ Desativar troca automática", self.keys(await self.command("/accounts")))
+
+    async def test_switch_5h_at_confirmation_requires_fresh_consent(self):
+        await self.enable_switch()
+        await self.enter()
+        draft = await self.command("pedido")
+        self.assertNotIn("atingido", draft.args[0])
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        send = self.keys(draft)["Enviar e consultar manualmente"]
+        new = await self.click(send)
+        self.assertIn("Limite de 5h atingido", new.args[0])
+        self.assertIsNone(await self.click(send))
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(new)["Enviar e consultar manualmente"])
+        await asyncio.gather(*self.data["reply_tasks"])
+        self.a.start_turn.assert_awaited_once()
+        self.assertEqual(self.a.start_turn.await_args.args[0], "original")
+        self.assertEqual(self.a.start_turn.await_args.args[-1], "pedido")
+        self.b.start_turn.assert_not_called()
+
+    async def test_switch_only_authorized_accounts_and_no_unverified_destinations(self):
+        await self.enable_switch(grant=False)
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        await self.enter()
+        self.a.wait.reset_mock()
+        with self.assertRaisesRegex(DesktopError, "Nenhuma outra"):
+            await self.command("pedido")
+        self.a.wait.assert_not_called()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        for field, key, value in (
+            (self.a.data, "ordinaryUsageAllowed", False),
+            (self.a.thread, "sessionId", "outra"),
+            (self.a.thread, "updatedAt", 101),
+            (self.a.data["rateLimitsByLimitId"]["codex"]["secondary"], "usedPercent", 100),
+            (self.a.data["rateLimitsByLimitId"]["codex"]["primary"], "usedPercent", None),
+        ):
+            with patch.dict(field, {key: value}):
+                await self.command("/refresh")
+                with self.assertRaisesRegex(DesktopError, "Nenhuma outra"):
+                    await self.command("pedido")
+                self.assertEqual(self.service.route.number, 2)
+        await self.command("/refresh")
+        self.writer.return_value = True
+        with self.assertRaisesRegex(DesktopError, "Nenhuma outra"):
+            await self.command("pedido")
+        self.a.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        self.proxy.assert_not_called()
+
+    async def test_switch_disabled_or_pending_never_changes_destination(self):
+        enabled = await self.enable_switch()
+        await self.enter()
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        receipt = self.service.outbox.reserve("original", self.service.route.tag)
+        with self.assertRaisesRegex(DesktopError, "pendente"):
+            await self.command("pedido")
+        self.service.outbox.finish(receipt)
+        self.assertIsNone(await self.click(self.keys(enabled)["⏸ Desativar troca automática"]))
+        page = await self.command("/accounts")
+        await self.click(self.keys(page)["⏸ Desativar troca automática"])
+        await self.command("/refresh")
+        with patch.object(self.service, "_quota") as quota:
+            self.assertIn("Conta 2 · Business", (await self.command("pedido")).args[0])
+            quota.assert_not_called()
+        self.assertEqual(self.service.route.number, 2)
+
+    async def test_switch_after_reply_never_replays(self):
+        await self.enable_switch()
+        await self.enter()
+        draft = await self.command("pedido")
+
+        async def receive(service, owner, tid, client, message):
+            if service.running:
+                await service.running[1]
+            service.outbox.finish(service.outbox.pending(tid))
+            self.b.thread["status"] = {"type": "notLoaded"}
+            self.b.thread.pop("canAcceptDirectInput", None)
+            self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+            self.a.turn["id"] = self.b.turn["id"] = "completed"
+
+        with patch("bot.desktop.receive_reply", side_effect=receive):
+            await self.click(self.keys(draft)["Enviar e receber esta resposta"])
+            await asyncio.gather(*self.data["reply_tasks"])
+        self.assertEqual(self.service.route.number, 1)
+        self.assertEqual(self.ctx.user_data["link"].turn_id, "completed")
+        self.assertIn("Limite semanal", self.bot.send_message.await_args.kwargs["text"])
+        self.b.start_turn.assert_awaited_once()
+        self.a.start_turn.assert_not_called()
+
+    async def test_summary_all_pages_and_switch_by_priority_not_display_order(self):
+        import time
+        from core.usage_profiles import read_catalog
+        catalog = read_catalog(self.gate, 42, self.scope)
+        for i in range(3, 8):
+            server = fixtures.Server("B", self.root)
+            server.user = f"seat-{i}"
+            profile = str(i) * 32
+            self.sessions[profile] = server
+            identity = await fixtures.login(server)
+            tag = fixtures.identify(self.gate, 42, identity)
+            catalog[tag] = dict(profile=profile, label=identity.label, kind=identity.workspace_type)
+        fixtures.write_catalog(self.gate, 42, self.scope, catalog)
+        await self.service.permission(42, self.service.routes(42)[6], True)
+        self.sessions["7" * 32].data["rateLimitsByLimitId"]["codex"]["primary"]["resetsAt"] = int(time.time()) + 600
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        page = await self.enable_switch()
+        alpha = await self.click(self.keys(page)["🔤 Ordenar por apelido"])
+        last = await self.click(self.keys(alpha)["Próximas"])
+        for panel in (alpha, last):
+            self.assertIn("Total · 7", panel.args[0])
+            self.assertIn("Disponíveis · 6", panel.args[0])
+            self.assertIn("Esgotadas · 1", panel.args[0])
+        await self.enter()
+        await self.command("novo")
+        self.assertEqual(self.service.route.number, 7)
+
+    async def test_late_switch_does_not_replace_intervening_selection(self):
+        from bot.conversation_accounts import auto_switch
+        await self.enable_switch()
+        await self.enter()
+        old = self.data["interaction"]
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        self.a.wait.side_effect = lambda: self.data.update(interaction=object())
+        notice = await auto_switch(self.ctx, 42, self.ctx.user_data["link"], interaction=old)
+        self.assertIsNone(notice)
+        self.assertEqual(self.service.route.number, 2)
+        self.assertIn("target", self.ctx.user_data)

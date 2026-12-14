@@ -37,7 +37,7 @@ O painel resumido de `/accounts` segue estas regras.
 
 Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. O cálculo estima 48 horas para consumir 100% do saldo semanal. Subtrai das horas até a renovação o tempo necessário para usar o saldo. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
 
-Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
+Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. A [troca automática](COMANDOS.md#troca-automática-por-limite) usa essa prioridade entre contas elegíveis. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
 
 ## Dados consultados
 

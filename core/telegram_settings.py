@@ -49,6 +49,9 @@ def preferences(gate, owner, scope):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
+        projects = values.get("auto_switch", [])
+        if not isinstance(projects, list) or any(not re.fullmatch("[a-f0-9]{64}", key) for key in projects):
+            raise DesktopError(_INVALID)
         if "selection" in values:
             saved = values["selection"]
             if (not values.get("auto_restore", True)
@@ -152,4 +155,21 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         values["selection"] = selection
     else:
         values.pop("selection", None)
+    _save(gate, owner, scope, values)
+
+
+def switch_enabled(gate, owner, scope, project):
+    return project in preferences(gate, owner, scope).get("auto_switch", ())
+
+
+def set_switch(gate, owner, scope, project, enabled):
+    values = preferences(gate, owner, scope)
+    projects = set(values.get("auto_switch", ()))
+    if type(enabled) is not bool or (project in projects) == enabled or not re.fullmatch("[a-f0-9]{64}", project):
+        raise DesktopError("Permissão alterada. Abra /accounts novamente.")
+    if enabled:
+        projects.add(project)
+    else:
+        projects.remove(project)
+    values["auto_switch"] = sorted(projects)
     _save(gate, owner, scope, values)

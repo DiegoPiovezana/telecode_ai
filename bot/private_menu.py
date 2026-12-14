@@ -150,7 +150,7 @@ async def refresh_pin(context, owner, *, target=None, balances=None, started=Non
     if pin and view and title:
         if target is not None and pin_target(context, owner) != target:
             return
-        await pin.update(owner, view, title, target=target, balances=balances, started=started, automatic=automatic)
+        return await pin.update(owner, view, title, target=target, balances=balances, started=started, automatic=automatic)
 
 
 async def after_turn(context, owner, target, worker):
@@ -168,7 +168,7 @@ async def after_turn(context, owner, target, worker):
     if delay > 0:
         await asyncio.sleep(delay)
     if pin.pending_auto == started:
-        await refresh_pin(context, owner, target=target, started=started, automatic=True)
+        return await refresh_pin(context, owner, target=target, started=started, automatic=True)
 
 
 class ActivePin:
@@ -203,7 +203,7 @@ class ActivePin:
                     return
                 self.next_auto = time.monotonic() + AUTO_INTERVAL
             self.latest = started
-            await self._render(owner, view, name, target, balances, generation)
+            return await self._render(owner, view, name, target, balances, generation)
 
     async def _render(self, owner, view, name, target, supplied, generation):
         gate = self.service.gate
@@ -256,5 +256,6 @@ class ActivePin:
                 verify_scope(gate, owner, scope)
                 await self.bot.pin_chat_message(chat_id=owner, message_id=mid, disable_notification=True)
                 self.pinned = scope, mid
+            return balances
         except (TelegramError, DesktopError, OSError, ValueError) as exc:
             logger.warning("Atalhos fixados indisponíveis (%s)", type(exc).__name__)

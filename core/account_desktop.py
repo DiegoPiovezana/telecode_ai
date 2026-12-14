@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -13,7 +14,9 @@ from core.conversation_lock import ConversationBusy, writer_in_use
 from core.conversation_rpc import check_handoff, conversation_connection, original_file
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
-from core.usage_profiles import registration_lock
+from core.limit_display import availability, order_key
+from core.usage_profiles import checked_limits, registration_lock
+from core.telegram_settings import switch_enabled
 from core.usage_rpc import profile_connection
 
 logger = logging.getLogger(__name__)
@@ -71,6 +74,70 @@ class AccountDesktop(Desktop):
                 identity = await verify_identity(rpc, self.gate, owner, route)
             verify_route(self.gate, owner, self.project, route)
             self.route, self.session = route, identity.session
+
+    async def _quota(self, owner, route):
+        verify_route(self.gate, owner, self.project, route)
+        async with asyncio.timeout(12), profile_connection(route.profile_id) as rpc:
+            identity = await verify_identity(rpc, self.gate, owner, route)
+            data = await checked_limits(rpc, self.gate, owner, route.scope, route.tag, identity, details=True)
+        verify_route(self.gate, owner, self.project, route)
+        return identity.session, availability(data, time.time()), data.get("ordinaryUsageAllowed") is True
+
+    async def _candidates(self, owner, source):
+        slots = asyncio.Semaphore(4)
+
+        async def inspect(row):
+            try:
+                async with slots:
+                    session, limits, allowed = await self._quota(owner, row)
+                if allowed and all(v is not None and v > 0 for v in limits.remaining[:2]):
+                    return row, session, limits
+            except (DesktopError, OSError, ValueError, TypeError, KeyError):
+                return None
+
+        results = await asyncio.gather(*(inspect(row) for row in self.routes(owner)
+                                         if row.granted and row.tag != source.tag))
+        return sorted(filter(None, results), key=lambda item: order_key(item[0].name, item[2], True))
+
+    async def replacement(self, owner, expected, *, after_reply=False):
+        """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
+        source = self.route
+        if not source or not switch_enabled(self.gate, owner, source.scope, source.project_key):
+            return None
+        self._check(owner, source)
+        if (self._lock.locked() or self.running or self.outbox.busy()
+                or expected.stamp != (source.tag, self.session)):
+            raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
+        session, current, _ = await self._quota(owner, source)
+        if session != self.session:
+            raise DesktopError("A sessão mudou. Confira /accounts.")
+        if 0 not in current.remaining[:2]:
+            return None
+        candidates = await self._candidates(owner, source)
+        if after_reply and candidates:
+            expected, _, _, _ = await self.history(owner, expected.thread_id, previous=expected, structured=True)
+        for row, login, limits in candidates:
+            # Nenhum outro painel pode observar uma conta provisória.
+            probe = AccountDesktop(self.project, True, gate=self.gate, outbox=self.outbox,
+                                   connector=self.connector, worker=self.worker, handoff=self.handoff)
+            probe.route, probe.session = row, login
+            try:
+                view, title, _, _ = await probe.history(owner, expected.thread_id, previous=expected, structured=True)
+            except (DesktopError, OSError, ValueError, KeyError):
+                continue
+            if (view.method != "turn/start" or view.availability != "available"
+                    or replace(view, stamp=expected.stamp, number=expected.number,
+                               workspace_type=expected.workspace_type) != expected):
+                continue
+            self._check(owner, source)
+            verify_route(self.gate, owner, self.project, row)
+            if (self.session != session or self._lock.locked() or self.running or self.outbox.busy()
+                    or not switch_enabled(self.gate, owner, source.scope, source.project_key)):
+                raise DesktopError("A seleção mudou. Confira /status.")
+            reason = "semanal" if current.remaining[1] == 0 else "de 5h"
+            return row, view, " ".join(title.split()), limits.remaining, reason
+        raise DesktopError("Limite atingido. Nenhuma outra conta autorizada com saldo e acesso "
+                           "à conversa livre foi confirmada. Confira /accounts.")
 
     async def _bound(self, rpc, owner, route, *, quota=False):
         self._check(owner, route)

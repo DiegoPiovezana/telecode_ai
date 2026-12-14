@@ -13,7 +13,7 @@
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
-| `/accounts` | Mostra os e-mails completos confirmados, adiciona contas e gerencia apelidos. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
@@ -36,6 +36,16 @@ No modo Desktop, escolha uma vez a conta em /accounts e a conversa em /chats. A 
 Em **/menu → 🔐 Permissões → ⏸ Desativar retomada**, o bot apaga a seleção salva e mantém o uso atual. **▶️ Ativar retomada** volta a guardar a seleção atual. A opção de cópia é independente.
 
 O PC guarda o ID da conversa e verificadores assinados da conta, sessão, projeto e origem da conversa. O registro não contém títulos, mensagens, credenciais, rascunhos ou confirmações. O bot confere o pareamento e o modo, valida a sessão e as permissões atuais, procura a conversa original no projeto e lê o turno mais recente. Em caso de falha, confira /accounts e /chats. O bot não escolhe outra conta de envio. Um novo pareamento não recupera a seleção anterior.
+
+## Troca automática por limite
+
+Em `/accounts`, o total e os contadores abrangem todas as páginas. **Disponíveis** têm saldo nas duas janelas. **Esgotadas** têm pelo menos uma janela zerada. **Não verificadas** aparecem quando faltam dados para classificar. O saldo inclui perfis **Só limites**, que não podem receber mensagens.
+
+Com envio habilitado no PC, abra **/accounts → 🔁 Ativar troca automática → ✅ Ativar neste projeto**. A opção começa desligada e fica salva por pareamento e projeto. Para desligar, toque em **⏸ Desativar troca automática**. Selecione a conta inicial normalmente.
+
+O bot verifica a conta ao preparar e confirmar um envio. Também verifica após uma resposta automática se a consulta do fixado detectar saldo zero, o recibo estiver encerrado e a seleção continuar a mesma. Não há monitoramento contínuo. Se a janela de 5h ou semanal zerar, a [prioridade de uso](LIMITES.md#disponibilidade-e-prioridade) determina a ordem das alternativas, mesmo na visualização alfabética.
+
+Só entram contas autorizadas no projeto, com sessão verificada, uso permitido, saldo nas duas janelas e acesso à mesma conversa livre e ao mesmo turno. O bot informa a troca e exige confirmação para enviar ao novo destino. Sem alternativa válida, a seleção é mantida. Confira `/usage` e `/accounts`. Nenhum pedido é repetido, nenhum reset é consumido e a seleção do Desktop permanece intacta.
 
 ## Cópia de mensagens
 
