@@ -40,13 +40,57 @@ namespace Telecode {
         }
         void Info(string text) { MessageBox.Show(window, text, "Telecode AI", MessageBoxButton.OK, MessageBoxImage.Information); }
 
+        static readonly string[] Tabs = { "Home", "Accounts", "Versions" };
+        bool Dashboard { get { return Array.IndexOf(Tabs, page) >= 0; } }
+        void Navigation() {
+            foreach (string tab in Tabs) {
+                Btn("Go" + tab).Click += async (s,e) => {
+                    if (!Dashboard || locked || closing) return;
+                    Show(tab);
+                    if (tab == "Accounts") await Run(LoadAccounts);
+                };
+            }
+        }
+        async Task LoadAccounts() {
+            Label("Counts").Text = "Consultando contas…";
+            Label("Aliases").Text = Label("Topics").Text = "";
+            try {
+#if TEST
+                await Task.CompletedTask;
+                string result = "SUMMARY|2|Trabalho · Business · envio autorizado|Casa · Pessoal · só limites";
+#else
+                string result = await Worker.Request(profile, "summary");
+#endif
+                DisplayAccounts(result);
+            } catch (Exception) {
+                Label("Counts").Text = "Dados indisponíveis. Confira o vínculo e o projeto.";
+            }
+        }
+        void DisplayAccounts(string result) {
+            string[] fields = result.Split('|');
+            if (fields.Length < 3 || fields[0] != "SUMMARY") throw new InvalidDataException();
+            int count = fields[2].Length == 0 ? 0 : fields.Length - 2;
+            Label("Counts").Text = count == 1 ? "1 conta cadastrada" : count + " contas cadastradas";
+            Label("Aliases").Text = String.Join("\n", fields, 2, count);
+            Label("Topics").Text = fields[1] == "-1" ? "Nenhum grupo vinculado ao projeto" :
+                "Grupo vinculado · " + fields[1] + (fields[1] == "1" ? " tópico" : " tópicos");
+        }
         void Show(string target) {
             page = target;
             foreach (FrameworkElement item in Find<Grid>("Pages").Children)
                 item.Visibility = item.Name == page ? Visibility.Visible : Visibility.Collapsed;
             bool home = page == "Home";
-            Label("Section").Text = home ? "PAINEL" : "CONFIGURAÇÃO";
-            Label("Nav").Text = home ? "●   Meu bot\n     Contas e tópicos\n     Atualizações" :
+            Find<ScrollViewer>("PageScroll").ScrollToTop();
+            Label("Section").Text = Dashboard ? "PAINEL" : "CONFIGURAÇÃO";
+            Find<StackPanel>("Menu").Visibility = Dashboard ? Visibility.Visible : Visibility.Collapsed;
+            Label("Nav").Visibility = Dashboard ? Visibility.Collapsed : Visibility.Visible;
+            foreach (string tab in Tabs) {
+                var button = Btn("Go" + tab);
+                bool selected = page == tab;
+                button.Background = selected ? System.Windows.Media.Brushes.LightSeaGreen : System.Windows.Media.Brushes.Transparent;
+                button.Foreground = selected ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
+            }
+            Label("Nav").Text =
                 (page == "Bot" ? "●" : "✓") + "   01   Seu bot\n" +
                 (page == "Pair" ? "●" : page == "Bot" ? "○" : "✓") + "   02   Pareamento\n" +
                 (page == "Project" ? "●" : "○") + "   03   Projeto";
@@ -64,6 +108,16 @@ namespace Telecode {
                 Btn("Cancel").Visibility = String.IsNullOrEmpty(profile.Project) ? Visibility.Collapsed : Visibility.Visible;
                 Say("A leitura é o padrão. A conta ativa do Codex Desktop será preservada.");
             }
+            if (page == "Accounts") {
+                Label("TopicHelp").Text = profile.Input ? "Use /topicos no chat privado para vincular o grupo ou criar tópicos de conversas." :
+                    "Para usar tópicos, habilite envios confirmados em Meu bot → Configurar.";
+                Say("A administração das contas e dos tópicos fica no chat privado do bot.");
+            }
+            if (page == "Versions") {
+                Box("Automatic").IsChecked = profile.Auto;
+                Label("Installed").Text = "Versão instalada · " + Updates.Current;
+                Say("As preferências de atualização são salvas neste computador.");
+            }
             if (home) {
                 Label("Identity").Text = "@" + profile.Name + "    ·    " + (profile.Input ? "Envios com confirmação" : "Somente leitura");
                 Label("Destination").Text = profile.Project;
@@ -79,13 +133,13 @@ namespace Telecode {
             Label("State").Text = state;
             string text = worker == null ? "Iniciar bot" : "Parar bot";
             Btn("Toggle").Content = toggle.Text = text;
-            toggle.Enabled = page == "Home" && !locked;
+            toggle.Enabled = Dashboard && !locked;
             tray.Text = "Telecode AI · " + state;
         }
         async Task Run(Func<Task> operation) {
             if (locked || closing) return;
             locked = true;
-            Find<Grid>("Pages").IsEnabled = false;
+            Find<StackPanel>("Menu").IsEnabled = Find<Grid>("Pages").IsEnabled = false;
             Find<ProgressBar>("Working").Visibility = Visibility.Visible;
             Refresh();
             try { await operation(); }
@@ -93,7 +147,7 @@ namespace Telecode {
             finally {
                 locked = false;
                 if (!closing) {
-                    Find<Grid>("Pages").IsEnabled = true;
+                    Find<StackPanel>("Menu").IsEnabled = Find<Grid>("Pages").IsEnabled = true;
                     Find<ProgressBar>("Working").Visibility = Visibility.Hidden;
                     Refresh();
                 }
@@ -227,7 +281,7 @@ namespace Telecode {
         }
 
         void Start() {
-            if (worker != null || page != "Home") return;
+            if (worker != null || !Dashboard) return;
             retry = false;
             ready = false;
             worker = new Worker(profile, "run");
@@ -305,7 +359,7 @@ namespace Telecode {
         async Task Update(bool manual) {
             checkAt = DateTime.UtcNow.AddHours(12);
             bool resume = false;
-            var label = Label("Updates");
+            var label = Label("Result");
             try {
                 label.Text = "Consultando versões assinadas…";
                 var item = await Updates.Check();
@@ -332,6 +386,7 @@ namespace Telecode {
                 label.Text = "Atualização não aplicada. Verifique a rede e a assinatura da versão.";
                 if (manual) Open();
             } finally {
+                Label("Updates").Text = label.Text;
                 if (resume && !closing && worker == null) Start();
             }
         }
@@ -344,9 +399,18 @@ namespace Telecode {
             Application.Current.Shutdown();
         }
 #if TEST
-        internal Shell(Profile demo) { LoadIcon(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal Shell(Profile demo) { LoadIcon(); Navigation(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal void TestNavigation() {
+            Show("Home");
+            foreach (var tab in new [] { "Accounts", "Versions", "Home" }) {
+                Btn("Go" + tab).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (page != tab || !Dashboard || Find<StackPanel>(tab).Visibility != Visibility.Visible)
+                    throw new InvalidDataException();
+            }
+        }
         internal FrameworkElement Preview(string target) {
             Show(target);
+            if (target == "Accounts") DisplayAccounts("SUMMARY|2|Trabalho · Business · envio autorizado|Casa · Pessoal · só limites");
             return (FrameworkElement)window.Content;
         }
 #endif
@@ -371,7 +435,7 @@ namespace Telecode {
             menu.Items.Add(toggle);
             menu.Items.Add("Buscar atualização", null, async (s,e) => {
                 Open();
-                if (page == "Home") await Run(() => Update(true));
+                if (Dashboard) { Show("Versions"); await Run(() => Update(true)); }
             });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Sair", null, async (s,e) => {
@@ -396,17 +460,29 @@ namespace Telecode {
             Bind("Save", Save);
             Bind("Toggle", Toggle);
             Bind("Revoke", Revoke);
-            Bind("Update", () => Update(true));
+            Navigation();
+            Btn("Private").Click += (s,e) => Link(profile.Name);
+            Bind("Reload", LoadAccounts);
+            Bind("CheckNow", () => Update(true));
+            Bind("SaveAuto", () => {
+                bool previous = profile.Auto;
+                profile.Auto = Box("Automatic").IsChecked == true;
+                try { profile.Save(); }
+                catch { profile.Auto = previous; Box("Automatic").IsChecked = previous; throw; }
+                Say(profile.Auto ? "Atualizações automáticas ativadas." : "Atualizações automáticas desativadas.");
+                return Task.CompletedTask;
+            });
+            Bind("Update", () => { Show("Versions"); return Update(true); });
             Bind("Settings", async () => { if (await Stop()) Show("Project"); });
             timer.Interval = TimeSpan.FromSeconds(30);
             timer.Tick += async (s,e) => {
-                if (page != "Home" || locked) return;
+                if (!Dashboard || locked) return;
                 if (retry && DateTime.UtcNow >= retryAt) await Run(() => { Start(); return Task.CompletedTask; });
                 if (profile.Auto && ready && DateTime.UtcNow >= checkAt) await Run(() => Update(false));
             };
             timer.Start();
             Show(String.IsNullOrEmpty(profile.Token) ? "Bot" : String.IsNullOrEmpty(profile.Project) ? "Project" : "Home");
-            if (!hidden || page != "Home") Open();
+            if (!hidden || !Dashboard) Open();
             if (page == "Home") window.Dispatcher.BeginInvoke((Action)Start);
         }
 

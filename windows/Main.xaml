@@ -50,6 +50,11 @@
             <TextBlock Text="Telecode AI" FontWeight="SemiBold" Foreground="White" FontSize="21" VerticalAlignment="Center" Margin="11,0,0,2" LineHeight="30"/>
           </StackPanel>
           <TextBlock Name="Section" Text="CONFIGURAÇÃO" Foreground="#8EA9C9" FontSize="11" FontWeight="Bold" Margin="0,0,0,14"/>
+          <StackPanel Name="Menu">
+            <Button Name="GoHome" Content="Meu bot"/>
+            <Button Name="GoAccounts" Content="Contas e tópicos"/>
+            <Button Name="GoVersions" Content="Atualizações"/>
+          </StackPanel>
           <TextBlock Name="Nav" Foreground="#EAF2FF" FontSize="15" LineHeight="34"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
@@ -66,7 +71,7 @@
           <TextBlock Name="Status" FontSize="13" Foreground="#26455F" LineHeight="19"/>
         </Border>
       </StackPanel>
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid Name="Pages" Margin="0,0,5,0">
           <StackPanel Name="Bot">
             <TextBlock Style="{StaticResource Heading}" Text="Conecte seu próprio bot"/>
@@ -118,6 +123,34 @@
               </StackPanel>
             </Border>
             <WrapPanel><Button Name="Save" Style="{StaticResource Primary}" Content="Salvar e iniciar"/><Button Name="Cancel" Content="Cancelar"/></WrapPanel>
+          </StackPanel>
+          <StackPanel Name="Accounts">
+            <TextBlock Style="{StaticResource Heading}" Text="Contas e tópicos"/>
+            <TextBlock Style="{StaticResource Note}" Text="Configuração do projeto neste computador"/>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Name="Counts" FontWeight="SemiBold" FontSize="16"/>
+              <TextBlock Name="Aliases" Style="{StaticResource Note}" Margin="0,6,0,8"/>
+              <TextBlock Text="Use /accounts no chat privado para adicionar contas, editar apelidos e autorizar envios." Style="{StaticResource Note}" Margin="0"/>
+            </StackPanel></Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Name="Topics" FontWeight="SemiBold" FontSize="16"/>
+              <TextBlock Name="TopicHelp" Style="{StaticResource Note}" Margin="0,7,0,0"/>
+            </StackPanel></Border>
+            <WrapPanel><Button Name="Private" Style="{StaticResource Primary}" Content="Abrir chat privado ↗"/><Button Name="Reload" Content="Atualizar dados"/></WrapPanel>
+          </StackPanel>
+          <StackPanel Name="Versions">
+            <TextBlock Style="{StaticResource Heading}" Text="Atualizações"/>
+            <TextBlock Style="{StaticResource Note}" Name="Installed"/>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock FontWeight="SemiBold" FontSize="16" Text="Atualização automática"/>
+              <CheckBox Name="Automatic" Content="Atualizar quando o bot estiver livre"/>
+              <TextBlock Style="{StaticResource Note}" Text="Com o bot conectado, a verificação ocorre após dois minutos e depois a cada 12 horas. O aplicativo confere a assinatura antes de instalar."/>
+              <Button Name="SaveAuto" HorizontalAlignment="Left" Content="Salvar preferência"/>
+            </StackPanel></Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Name="Result" Text="A verificação manual instala a versão mais recente se o bot estiver livre." Margin="0,0,0,10"/>
+              <Button Name="CheckNow" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Buscar atualização"/>
+            </StackPanel></Border>
           </StackPanel>
           <StackPanel Name="Home">
             <TextBlock Style="{StaticResource Heading}" Text="Seu Telecode AI"/>

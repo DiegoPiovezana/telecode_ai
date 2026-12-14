@@ -12,6 +12,8 @@
 
 ## Usar a bandeja
 
+Use os botões da barra lateral para alternar entre **Meu bot**, **Contas e tópicos** e **Atualizações**. A navegação mantém o bot conectado. Em **Contas e tópicos**, confira apelidos, tipos de conta, autorizações de envio e o total de tópicos do projeto. Clique em **Atualizar dados** para reler o cadastro local. Para alterar vínculos, abra o chat privado e use `/accounts` ou `/topicos`. Em **Atualizações**, salve a preferência automática ou busque uma versão manualmente.
+
 Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o menu de contexto para mostrar o painel, parar ou iniciar o bot, buscar atualização ou sair. **Configurar** interrompe a conexão antes de editar o projeto. O aplicativo posterga uma parada se houver recibo, operação ou cadastro pendente. Confira `/status` e aguarde antes de repetir. Reiniciar o Windows, matar o processo ou desligar o computador pode interromper uma tarefa.
 
 **Diagnóstico** mostra o estado do processo, a pasta selecionada e a presença do servidor do Codex e do diretório de extensões do VS Code. Ele não comprova o funcionamento de cada cliente. Se o vínculo falhar, verifique a sessão do Codex e o canal local com `codex app-server daemon version`. Se o bot tiver sido revogado por `/lock`, pare e inicie o bot para refazer o vínculo.
@@ -58,6 +60,6 @@ Para as versões seguintes, aumente a versão, mantenha o mesmo repositório e e
 .\windows\Build.ps1 -Version 1.0.1 -Repository 'SEU_USUARIO/SEU_REPOSITORIO' -Test
 ```
 
-O parâmetro `-Test` valida a assinatura, a rejeição de adulterações e versões antigas, a proteção do perfil, o canal com o Python embarcado e a renderização das quatro telas. Executa o instalador e uma reinstalação silenciosa em pasta temporária dentro de `build`, sem atalhos ou registro de desinstalação. Confira os testes Python do [guia de desenvolvimento](AGENTS.md#validação-no-windows) antes de distribuir.
+O parâmetro `-Test` valida a assinatura, a rejeição de adulterações e versões antigas, a proteção do perfil, o canal com o Python embarcado e a navegação e a renderização das seis telas. Executa o instalador e uma reinstalação silenciosa em pasta temporária dentro de `build`, sem atalhos ou registro de desinstalação. Com o aplicativo aberto, `-TestUI` permite testar a interface sem executar o instalador. Antes de distribuir, execute o teste completo com `-Test` e o aplicativo fechado. Confira os testes Python do [guia de desenvolvimento](AGENTS.md#validação-no-windows) antes de distribuir.
 
 Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<versão>` como ativos da mesma [release mais recente do GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). Preserve os nomes e não altere o executável após assinar o manifesto. Compilar não faz push nem publica releases. Para distribuição pública, configure a assinatura Authenticode do instalador antes de gerar o manifesto e valide as licenças do código e das dependências.

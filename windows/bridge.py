@@ -217,6 +217,27 @@ def main():
     if not re.fullmatch(r"\d{5,18}:[a-zA-Z0-9_-]{25,128}", token):
         return emit("INVALID")
     Config.TELEGRAM_BOT_TOKEN = token
+    if action == "summary":
+        from core.usage_profiles import scope_for, read_catalog
+        from core.telegram_settings import preferences, nickname
+        from core.access_key import WORKSPACE_TYPES
+        gate = AccessGate()
+        owner = gate.paired_user_id()
+        scope = scope_for(gate, owner)
+        key = project_key(Path(req["project"]))
+        records = read_catalog(gate, owner, scope)
+        values = preferences(gate, owner, scope)
+        forum = values.get("forum") or {}
+        linked = forum.get("project") == key
+        rows = []
+        for i, (tag, record) in enumerate(records.items(), 1):
+            alias = values["names"].get(tag)
+            name = nickname(alias) if alias else f"Conta {i}"
+            kind = WORKSPACE_TYPES.get(record.get("kind"), "Codex")
+            allowed = req.get("input") is True and key in record.get("projects", [])
+            rows.append(f"{name} · {kind}" + (" · envio autorizado" if allowed else " · só limites"))
+        topics = len(forum["topics"]) if linked else -1
+        return emit(f"SUMMARY|{topics}|" + "|".join(sorted(rows, key=str.casefold)))
     if action in ("hooks", "remove"):
         if action == "hooks" and not AccessGate().paired_user_id():
             return emit("UNPAIRED")

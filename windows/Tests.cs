@@ -79,7 +79,8 @@ namespace Telecode {
             var icon = (BitmapSource)shell.Preview("Bot").DataContext;
             if (icon.PixelWidth != 256 || icon.PixelHeight != 256) return 8;
             Console.WriteLine("OK Windows icon");
-            foreach (string page in new [] { "Bot", "Pair", "Project", "Home" }) {
+            shell.TestNavigation();
+            foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Versions" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));
                 frame.Arrange(new Rect(0,0,834,571));
@@ -90,7 +91,7 @@ namespace Telecode {
                 png.Frames.Add(BitmapFrame.Create(img));
                 using (var output = File.Create(Path.Combine(root, page + ".png"))) png.Save(output);
             }
-            Console.WriteLine("OK WPF 4 screens");
+            Console.WriteLine("OK WPF navigation and 6 screens");
             return 0;
         }
     }

@@ -1,8 +1,9 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.1.1',
+    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.1.2',
     [ValidatePattern('^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$')][string]$Repository = 'akewin/tg-chat-conn',
     [switch]$NewPublisher,
+    [switch]$TestUI,
     [switch]$Test
 )
 $ErrorActionPreference = 'Stop'
@@ -96,11 +97,13 @@ Confirm-CommandResult
 Confirm-CommandResult
 & "$tmp\Publisher.exe" sign $Repository $Version "$out\TelecodeAI-Setup.exe" "$out\TelecodeAI-Update.json"
 Confirm-CommandResult
-if ($Test) {
+if ($Test -or $TestUI) {
     & $csc @common /define:TEST /main:Telecode.Tests "/out:$stage\Tests.exe" @refs windows\Tests.cs
     Confirm-CommandResult
     & "$stage\Tests.exe" $out $tmp
     Confirm-CommandResult
+}
+if ($Test) {
     & "$PSScriptRoot\Test-Installer.ps1" -Release $out -Workspace $tmp
 }
 Write-Output "Build: $tmp"
