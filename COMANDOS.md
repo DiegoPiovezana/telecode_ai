@@ -9,13 +9,13 @@
 | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
 | `/start`, `/chats` | Lista as conversas originais que o servidor local liberou para o projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
-| `/refresh`, `/history` | Reabre o turno mais recente da conversa selecionada. Os botões permitem voltar a turnos anteriores. |
+| `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
 | `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
 | `/accounts` | Com entrada habilitada, autoriza, seleciona ou revoga o perfil do Telegram por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
-Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Em `/accounts`, autorize o perfil no PC e depois toque em **Usar Conta N**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
+Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
 
 A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **Uso e limites** também está em **Contas** e na lista de conversas.
 

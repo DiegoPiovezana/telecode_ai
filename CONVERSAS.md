@@ -9,6 +9,18 @@
 3. Volte a `/accounts` e toque em **Usar Conta N**. O ✅ passa a indicar a conta de execução do Telegram. O nome da conta do servidor local de leitura e a conta da janela do Desktop podem ser diferentes.
 4. Abra `/chats` e escolha a conversa pelo título. Se você já a tinha selecionado, **Verificar conversa original** confere o ID, a árvore da sessão e o provedor. Se a conversa não aparecer, confira o projeto e a conta original.
 
+## Como continuar a conversa aberta
+
+Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que abriu o histórico. Para enviar, toque em **Escolher conta de envio**. Se aparecer **Autorizar Conta N no PC**, conclua a autorização e abra `/accounts` novamente. Toque em **Usar Conta N** e depois em **Verificar conversa original**. Confira o título da conversa e a linha **Envio** com a conta e o tipo de espaço escolhidos.
+
+| Indicador no último turno | Próximo passo |
+| --- | --- |
+| 🟢 Disponível | A conversa estava livre na consulta. Com **Envio** e a conta correta, digite a mensagem no chat privado do bot e confirme o destino. |
+| 🔒 Em uso no PC | Termine o turno e saia dessa conversa no Desktop, na extensão ou no terminal que a mantém aberta. Os aplicativos podem continuar abertos em outras conversas. Aguarde e toque em **Atualizar disponibilidade**. |
+| ⚪ Disponibilidade não confirmada | A leitura continua disponível. Confira o estado e o histórico original no PC e use `/refresh` antes de digitar. |
+
+O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
+
 ## Para enviar
 
 1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.

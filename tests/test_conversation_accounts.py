@@ -77,6 +77,8 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
             entries[identify(self.gate, 42, identity)] = dict(
                 profile=key, label=identity.label, kind=identity.workspace_type)
         write_catalog(self.gate, 42, self.scope, entries)
+        self.writer = self.enterContext(patch("core.account_desktop.writer_in_use", return_value=False))
+        self.enterContext(patch("core.account_desktop.original_file"))
         self.guard = AsyncMock()
         self.proxy = MagicMock(side_effect=AssertionError("no proxy fallback"))
         self.service = AccountDesktop(self.root, True, gate=self.gate, outbox=Outbox(self.root / "box.db"),
@@ -95,6 +97,95 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         await service.choose(42, service.routes(42)[index])
         view, _, _, _ = await service.history(42, "original")
         return view
+
+    async def test_history_shows_read_account_and_button_then_same_thread_on_chosen_account(self):
+        self.gate.register_account(42, (await login(self.a)).fingerprint, "owner")
+        await self.prepare()
+        self.service.route = self.service.session = None
+
+        @asynccontextmanager
+        async def local(*, allow_input):
+            self.assertFalse(allow_input)
+            yield self.a
+
+        self.service.connector = local
+        ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={"selected": "original"})
+        update = MagicMock(callback_query=None)
+        update.effective_message.reply_text = AsyncMock()
+        update.effective_user.id = 42
+        update.message.text = "/refresh"
+        await dispatch(update, ctx)
+        reply = update.effective_message.reply_text.await_args
+        self.assertIn("Leitura · Conta 1 · Pessoal", reply.args[0])
+        self.assertIn("🟢 Disponível", reply.args[0])
+        self.assertNotIn("target", ctx.user_data)
+        button = reply.kwargs["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(button.text, "Escolher conta de envio")
+        query = MagicMock(data=button.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        update.callback_query = query
+        await dispatch(update, ctx)
+        for label in ("Usar Conta 2", "Verificar conversa original"):
+            rows = query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+            query.data = next(r[0].callback_data for r in rows if r[0].text.startswith(label))
+            await dispatch(update, ctx)
+        text = query.edit_message_text.await_args.args[0]
+        self.assertIn("Envio · Conta 2 · Business", text)
+        self.assertIn("🟢 Disponível", text)
+        self.assertIn("Digite sua mensagem", text)
+        self.assertEqual(ctx.user_data["target"][0].thread_id, "original")
+        self.a.resume.assert_not_called()
+        self.b.resume.assert_not_called()
+        self.guard.assert_not_called()
+        self.assertFalse(self.service.outbox.busy())
+
+    async def test_busy_and_unknown_states_keep_history_without_a_draft_and_refresh_rechecks(self):
+        await self.prepare()
+        ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={"selected": "original"})
+        update = MagicMock(callback_query=None)
+        update.effective_message.reply_text = AsyncMock()
+        update.effective_user.id = 42
+        update.message.text = "/refresh"
+        await dispatch(update, ctx)
+        self.assertIn("target", ctx.user_data)
+        self.writer.return_value = True
+        await dispatch(update, ctx)
+        reply = update.effective_message.reply_text.await_args
+        self.assertIn("🔒 Em uso no PC", reply.args[0])
+        self.assertNotIn("target", ctx.user_data)
+        button = next(row[0] for row in reply.kwargs["reply_markup"].inline_keyboard
+                      if row[0].text == "Atualizar disponibilidade")
+        self.writer.side_effect = DesktopError("private-path")
+        query = MagicMock(data=button.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        update.callback_query = query
+        await dispatch(update, ctx)
+        notice = query.edit_message_text.await_args.args[0]
+        self.assertIn("Mensagem original", notice)
+        self.assertIn("Disponibilidade não confirmada", notice)
+        self.assertNotIn("private-path", notice)
+        self.assertNotIn("target", ctx.user_data)
+        self.writer.side_effect = None
+        self.writer.return_value = False
+        update.callback_query = None
+        await dispatch(update, ctx)
+        self.assertIn("target", ctx.user_data)
+        self.b.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_queued_running_or_loaded_histories_never_signal_available(self):
+        await self.prepare()
+        for kind, turn, queue in (("notLoaded", "completed", [{}]), ("active", "inProgress", []),
+                                  ("idle", "completed", []), ("notLoaded", "inProgress", [])):
+            self.b.queue = queue
+            self.b.thread["status"]["type"] = kind
+            self.b.turn["status"] = turn
+            view, *_ = await self.service.history(42, "original")
+            self.assertEqual(view.availability, "busy")
+            self.assertIsNone(view.method)
+        self.writer.reset_mock()
+        view, *_ = await self.service.history(42, "original", cursor="old")
+        self.assertIsNone(view.availability)
+        self.assertIsNone(view.method)
+        self.writer.assert_not_called()
 
     async def test_grant_is_separate_per_account_and_project(self):
         a, b = self.service.routes(42)

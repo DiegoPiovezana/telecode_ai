@@ -117,10 +117,17 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(service.stop_worker)
         await service.choose(42, service.routes(42)[0])
         view, _, body, _ = await service.history(42, tid)
-        self.assertEqual(view.method, "turn/start")
+        # O Desktop está em outro assunto, mas o ID anterior ainda está carregado.
+        self.assertEqual(view.availability, "busy")
+        self.assertIsNone(view.method)
         self.assertIn("original-test", body)
+        await self.release(first, tid)
+        view, *_ = await service.history(42, tid)
+        self.assertEqual(view.availability, "available")
+        self.assertEqual(view.method, "turn/start")
         self.assertFalse((worker / "thread-writer-locks").exists())
-        # Trocar de conversa no Desktop não libera necessariamente o ID anterior.
+        # Outra janela assume a conversa entre o indicador verde e o envio.
+        await first.call("thread/resume", {"threadId": tid, "excludeTurns": True})
         with self.assertRaises(ConversationBusy):
             await service.send(42, view, "blocked-test")
         self.assertFalse(service.outbox.busy())
@@ -128,6 +135,7 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((worker / "thread-writer-locks").samefile(desktop / "thread-writer-locks"))
         await self.release(first, tid)
         view, *_ = await service.history(42, tid)
+        self.assertEqual(view.availability, "available")
         client_id = await service.send(42, view, "telegram-test")
         await asyncio.wait_for(received.wait(), timeout=10)
         try:

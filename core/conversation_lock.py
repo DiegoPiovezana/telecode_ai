@@ -94,10 +94,11 @@ def _regular_lock(path):
     try:
         info = path.lstat()
     except FileNotFoundError:
-        return
+        return False
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
             or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise DesktopError(_UNVERIFIED)
+    return True
 
 
 def _shared_lock(home, tid, *, prepare):
@@ -141,7 +142,27 @@ def _conflicts(path):
     with path.open("rb") as handle:
         if lock(msvcrt.get_osfhandle(handle.fileno()), 0, 0, 1, 0):
             return False  # Fechar o handle libera a sondagem imediatamente.
-        return ctypes.get_last_error() == 33
+        if ctypes.get_last_error() == 33:
+            return True
+        raise DesktopError(_UNVERIFIED)
+
+
+def writer_in_use(tid):
+    """Sondagem pontual do PC. Nunca preparar perfil, retomar sessão ou criar arquivo."""
+    if os.name != "nt" or not canonical_id(tid):
+        raise DesktopError(_UNVERIFIED)
+    desktop = Path.home() / ".codex"
+    root = desktop / _LOCKS
+    path = root / f"{tid}.lock"
+    try:
+        _directory(desktop)
+        _directory(root)
+        if not _regular_lock(path):
+            return False
+        return _conflicts(path)
+    except (OSError, ValueError, RuntimeError, AttributeError, ImportError):
+        # Se a trava desaparecer entre a verificação e a abertura, pedir atualização.
+        raise DesktopError(_UNVERIFIED) from None
 
 
 def check_writer(home, tid, *, prepare=False):

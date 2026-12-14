@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
-from core.conversation_lock import ConversationBusy, check_clients, check_writer
+from core.conversation_lock import ConversationBusy, check_clients, check_writer, writer_in_use
 from core.conversation_rpc import ConversationRPC, check_handoff, history_stamp
 from core.desktop_rpc import DesktopError
 
@@ -28,6 +28,22 @@ class WindowsLocks(unittest.TestCase):
         self.worker.mkdir()
         self.tid = str(uuid4())
 
+    def test_indicator_does_not_create_any_lock_or_profile_link(self):
+        with self.assertRaises(DesktopError):
+            writer_in_use(self.tid)
+        self.assertFalse(self.root.exists())
+        self.root.mkdir()
+        self.assertFalse(writer_in_use(self.tid))
+        self.assertFalse(list(self.root.iterdir()))
+        path = self.root / f"{self.tid}.lock"
+        path.touch()
+        self.assertFalse(writer_in_use(self.tid))
+        with patch("core.conversation_lock._conflicts", side_effect=PermissionError()):
+            with self.assertRaises(DesktopError):
+                writer_in_use(self.tid)
+        self.assertFalse(self.link.exists())
+        self.assertEqual(path.read_bytes(), b"")
+
     def test_requires_native_lock_on_exact_file_not_just_a_link_or_stale_file(self):
         import msvcrt
 
@@ -43,6 +59,8 @@ class WindowsLocks(unittest.TestCase):
         with lock.open("r+b") as handle:
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             try:
+                self.assertTrue(writer_in_use(self.tid))
+                self.assertFalse(writer_in_use(str(uuid4())))
                 check_writer(self.worker, self.tid)
                 with self.assertRaises(DesktopError):
                     check_writer(self.worker, str(uuid4()))
@@ -50,6 +68,7 @@ class WindowsLocks(unittest.TestCase):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         with self.assertRaises(DesktopError):
             check_writer(self.worker, self.tid)
+        self.assertFalse(writer_in_use(self.tid))
         self.assertEqual(lock.read_bytes(), b"")
 
     def test_does_not_follow_unexpected_junction_or_replace_an_existing_directory(self):

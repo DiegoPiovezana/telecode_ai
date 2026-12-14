@@ -4,12 +4,13 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from core.conversation_routes import (
     authorize_project, choices, verify_identity, verify_route,
 )
-from core.conversation_lock import ConversationBusy
-from core.conversation_rpc import check_handoff, conversation_connection
+from core.conversation_lock import ConversationBusy, writer_in_use
+from core.conversation_rpc import check_handoff, conversation_connection, original_file
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
 from core.usage_profiles import registration_lock
@@ -96,15 +97,33 @@ class AccountDesktop(Desktop):
             yield rpc, account
             await self._bound(rpc, user_id, route)
 
+    async def _latest_view(self, rpc, thread, view):
+        # Executar na mesma conexão, dentro das verificações de identidade do histórico.
+        # notLoaded só descreve este servidor. Outra janela pode deter a trava.
+        state = "unknown"
+        if view.status[0] in ("active", "idle") or view.status[1] == "inProgress":
+            state = "busy"
+        else:
+            try:
+                if await asyncio.to_thread(writer_in_use, view.thread_id):
+                    state = "busy"
+                elif view.method and view.status == ("notLoaded", "completed"):
+                    original_file(thread, Path.home() / ".codex")
+                    queue = await rpc.call("thread/queue/list", {"threadId": view.thread_id, "limit": 1})
+                    if isinstance(queue, dict) and isinstance(queue.get("data"), list):
+                        state = "busy" if queue["data"] else "available"
+            except (DesktopError, OSError):
+                # Preservar a leitura, sem liberar o rascunho se a consulta falhar.
+                logger.info("Disponibilidade da conversa não confirmada.")
+        method = "turn/start" if self.route and state == "available" else None
+        return replace(view, method=method, availability=state)
+
     async def history(self, user_id, thread_id, cursor=None, *, previous=None):
         route = self.route
         view, name, body, older = await super().history(user_id, thread_id, cursor, previous=previous)
         if route != self.route:
             raise DesktopError("Seleção alterada. Use /refresh.")
-        method = None
-        if route and view.method and view.status == ("notLoaded", "completed"):
-            method = "turn/start"
-        return replace(view, method=method), name, body, older
+        return view, name, body, older
 
     async def _check_head(self, rpc, owner, route, expected, *, resumed=False):
         tid = expected.thread_id

@@ -76,23 +76,38 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     pages = list(chunks(content))
     index = min(index, len(pages) - 1)
     context.user_data["selected"] = tid
-    mode = "Somente leitura"
     receipt = service.outbox.pending(tid)
-    if isinstance(service, AccountDesktop) and not service.route and not receipt:
-        mode = "Leitura do servidor local. Escolha a conta de envio em /accounts."
-    elif service.allow_input and not cursor and revision.method:
-        context.user_data["target"] = (revision, name, time.monotonic())
-        mode = ("Envie texto para revisar. Libere apenas esta conversa no PC antes de confirmar."
-                if revision.method == "turn/start" else "Envie texto para revisar antes de confirmar na fila do Codex.")
-    elif receipt:
+    account_mode = isinstance(service, AccountDesktop)
+    choose_account = account_mode and not service.route
+    label = f"Conta {revision.number} · {workspace_label(revision.workspace_type)}"
+    title = f"{label} · {name[:70]}"
+    mode = "Somente leitura"
+    buttons = []
+    if account_mode:
+        role = "Leitura" if choose_account else "Envio"
+        title = f"{name[:70]}\n{role} · {label}"
+    if receipt:
         mode = "Há um envio em acompanhamento. Use /status."
     elif cursor:
-        mode = "Histórico · atualize antes de enviar."
-    elif isinstance(service, AccountDesktop) and revision.status[1] == "inProgress":
-        mode = "🔒 Conversa em andamento. Aguarde a conclusão no PC e use /refresh."
+        mode = "Histórico · volte ao turno mais recente para continuar."
+    elif account_mode:
+        if revision.availability == "busy":
+            mode = ("🔒 Em uso no PC\nConclua o trabalho no PC e mude de conversa. "
+                    "Aguarde e toque em Atualizar disponibilidade.")
+        elif revision.availability != "available":
+            mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
+        elif choose_account:
+            mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
+        elif revision.method == "turn/start":
+            mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            context.user_data["target"] = (revision, name, time.monotonic())
+        if choose_account and revision.availability == "available":
+            buttons.append(("Escolher conta de envio", ("accounts",)))
+    elif service.allow_input and revision.method:
+        context.user_data["target"] = (revision, name, time.monotonic())
+        mode = "Envie texto para revisar antes de confirmar na fila do Codex."
     elif service.allow_input:
         mode = "Entrada indisponível. Confira o estado da conversa no PC."
-    buttons = []
     if receipt:
         buttons.append(("Consultar envio", ("status", tid)))
     if index:
@@ -101,10 +116,13 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         buttons.append(("Próxima parte", ("read", tid, cursor, index + 1)))
     if older:
         buttons.append(("Turno anterior", ("read", tid, older, 0)))
-    buttons.extend([("Atualizar e ir ao mais recente", ("read", tid, None, 0)),
-                    ("Conversas", ("list", None)), ("Contas", ("accounts",))])
-    await panel(update, context,
-                f"Conta {revision.number} · {workspace_label(revision.workspace_type)} · {name[:70]}\n{mode}\nParte {index + 1}/{len(pages)}\n\n{pages[index]}", buttons)
+    refresh = "Atualizar disponibilidade" if account_mode and not cursor else "Atualizar e ir ao mais recente"
+    buttons.extend([(refresh, ("read", tid, None, 0)), ("Conversas", ("list", None))])
+    if not choose_account:
+        buttons.append(("Contas", ("accounts",)))
+    elif revision.availability != "available":
+        buttons.append(("Escolher conta de envio", ("accounts",)))
+    await panel(update, context, f"{title}\n{mode}\nParte {index + 1}/{len(pages)}\n\n{pages[index]}", buttons)
 
 
 async def show_accounts(update, context, page=None):
@@ -326,6 +344,13 @@ async def dispatch(update, context):
         return await panel(update, context, "Use /chats para escolher uma conversa ou /refresh para atualizar.")
     target = context.user_data.pop("target", None)
     if not target or time.monotonic() - target[2] > PAGE_TTL:
+        service = context.bot_data["desktop"]
+        if isinstance(service, AccountDesktop) and tid:
+            if not service.route:
+                return await panel(update, context, "Nada enviado. Escolha a conta para continuar esta conversa.",
+                                   [("Escolher conta de envio", ("accounts",))])
+            return await panel(update, context, "Nada enviado. Atualize a conversa antes de digitar de novo.",
+                               [("Atualizar disponibilidade", ("read", tid, None, 0))])
         return await panel(update, context, "Nada enviado. Atualize com /refresh. Se estiver em leitura, use o acesso remoto oficial do Codex.")
     revision, name, _ = target
     service = context.bot_data["desktop"]

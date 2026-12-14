@@ -37,7 +37,7 @@ Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --pro
 
 1. Em `/accounts`, toque em **Autorizar Conta N no PC**. Confira o usuário, o espaço e a pasta na confirmação do Windows. O cadastro de limites por si só não autoriza conversas.
 2. Abra `/accounts` novamente, toque em **Usar Conta N** e escolha uma conversa em `/chats`. A conta escolhida vale para os próximos envios do Telegram. O login do aplicativo é preservado.
-3. Conclua o turno no PC e libere apenas a conversa escolhida nos outros clientes. O Codex pode mantê-la carregada por algum tempo após a troca de aba. Use `/refresh` no Telegram para ver o turno mais recente.
+3. Conclua o turno no PC e libere apenas a conversa escolhida nos outros clientes. O Codex pode mantê-la carregada por algum tempo após a troca de aba. Use `/refresh` no Telegram para ver o turno mais recente e o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). Se a conversa já estava aberta em **Leitura**, toque em **Escolher conta de envio** e volte por **Verificar conversa original**.
 4. Escreva e confira o destino. **Enviar e receber esta resposta** acompanha o pedido por até 2 min 30 s. **Enviar e consultar manualmente** permite consultar com `/status`. O executor aceita conversa em texto com ambiente de trabalho desabilitado. Use o PC para editar arquivos, rodar comandos ou aprovar ações.
 5. Aguarde a conclusão em `/status` ou a resposta automática para retomar a mesma conversa no PC. Se aparecer **Conversa em uso**, o bot não enviou o texto. Se o estado ficar incerto, consulte a [recuperação](CONVERSAS.md#recuperação) antes de reenviar.
 

@@ -96,9 +96,10 @@ async def handle_route(update, context, action, args, panel):
     buttons = [("Conversas", ("list", None)), ("Contas", ("accounts",))]
     if previous:
         buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
+    step = ("Toque em Verificar conversa original para voltar à conversa e conferir a disponibilidade."
+            if previous else "Toque em Conversas e escolha a que deseja continuar.")
     await panel(update, context, f"✅ {row.title}\nSelecionada no Telegram para {service.project.name[:60]}.\n"
-                "Desktop e VS Code podem ficar abertos em outras conversas. "
-                "Libere no PC apenas a conversa que vai usar aqui.", buttons)
+                f"{step}\nDesktop e VS Code podem ficar abertos em outras conversas.", buttons)
 
 
 async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy):

@@ -3,7 +3,7 @@
 import asyncio
 import re
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from config import Config
@@ -30,6 +30,8 @@ class Revision:
     status: tuple
     number: int
     workspace_type: str | None
+    # Uma indicação de tela não é a autorização de envio nem parte da revisão.
+    availability: str | None = field(default=None, compare=False)
 
 
 def revision(thread, turn, account):
@@ -169,6 +171,9 @@ class Desktop:
             raise DesktopError("Não há turnos disponíveis nesta página.")
         return thread, page["data"][0], page.get("nextCursor")
 
+    async def _latest_view(self, rpc, thread, view):
+        return view
+
     async def history(self, user_id, thread_id, cursor=None, *, previous=None):
         async with self._connection(user_id) as (rpc, account):
             await self._visible(rpc, thread_id)
@@ -182,6 +187,8 @@ class Desktop:
                 raise DesktopError("Há um envio vinculado à outra conta. Volte a ela e use /status.")
             if cursor or receipt or not self.allow_input:
                 view = replace(view, method=None)
+            else:
+                view = await self._latest_view(rpc, thread, view)
             return view, check_visible(thread.get("name") or thread_id[:8]), conversation_text(turn), older
 
     async def send(self, user_id, expected, text):
