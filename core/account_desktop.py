@@ -81,23 +81,29 @@ class AccountDesktop(Desktop):
             identity = await verify_identity(rpc, self.gate, owner, route)
             data = await checked_limits(rpc, self.gate, owner, route.scope, route.tag, identity, details=True)
         verify_route(self.gate, owner, self.project, route)
-        return identity.session, availability(data, time.time()), data.get("ordinaryUsageAllowed") is True
+        return identity.session, availability(data, time.time())
 
     async def _candidates(self, owner, source):
         slots = asyncio.Semaphore(4)
 
+        limits, sessions = {}, {}
+
         async def inspect(row):
             try:
                 async with slots:
-                    session, limits, allowed = await self._quota(owner, row)
-                if allowed and all(v is not None and v > 0 for v in limits.remaining[:2]):
-                    return row, session, limits
+                    sessions[row.tag], limits[row.tag] = await self._quota(owner, row)
             except (DesktopError, OSError, ValueError, TypeError, KeyError):
-                return None
+                return
 
-        results = await asyncio.gather(*(inspect(row) for row in self.routes(owner)
-                                         if row.granted and row.tag != source.tag))
-        return sorted(filter(None, results), key=lambda item: order_key(item[0].name, item[2], True))
+        rows = self.routes(owner)
+        await asyncio.gather(*(inspect(row) for row in rows if row.granted and row.tag != source.tag))
+        return [(row, sessions[row.tag], limits[row.tag]) for row in self.ranked_alternatives(rows, source, limits)]
+
+    @staticmethod
+    def ranked_alternatives(rows, source, limits):
+        eligible = (row for row in rows if row.granted and row.tag != source.tag
+                    and row.tag in limits and limits[row.tag].eligible)
+        return sorted(eligible, key=lambda row: (order_key(row.name, limits[row.tag], True), row.number))
 
     async def replacement(self, owner, expected, *, after_reply=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
@@ -108,7 +114,7 @@ class AccountDesktop(Desktop):
         if (self._lock.locked() or self.running or self.outbox.busy()
                 or expected.stamp != (source.tag, self.session)):
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
-        session, current, _ = await self._quota(owner, source)
+        session, current = await self._quota(owner, source)
         if session != self.session:
             raise DesktopError("A sessão mudou. Confira /accounts.")
         if 0 not in current.remaining[:2]:

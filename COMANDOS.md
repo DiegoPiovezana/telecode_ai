@@ -43,6 +43,8 @@ Em `/accounts`, o total e os contadores abrangem todas as páginas. **Disponíve
 
 Com envio habilitado no PC, abra **/accounts → 🔁 Ativar troca automática → ✅ Ativar neste projeto**. A opção começa desligada e fica salva por pareamento e projeto. Para desligar, toque em **⏸ Desativar troca automática**. Selecione a conta inicial normalmente.
 
+Com a troca ativa, **⏭️ Próxima conta** mostra a primeira alternativa autorizada com uso permitido e saldo confirmado nas duas janelas. É uma previsão com os dados da consulta. Na troca, o bot revalida os limites e o acesso à conversa original e pode escolher outra alternativa.
+
 O bot verifica a conta ao preparar e confirmar um envio. Também verifica após uma resposta automática se a consulta do fixado detectar saldo zero, o recibo estiver encerrado e a seleção continuar a mesma. Não há monitoramento contínuo. Se a janela de 5h ou semanal zerar, a [prioridade de uso](LIMITES.md#disponibilidade-e-prioridade) determina a ordem das alternativas, mesmo na visualização alfabética.
 
 Só entram contas autorizadas no projeto, com sessão verificada, uso permitido, saldo nas duas janelas e acesso à mesma conversa livre e ao mesmo turno. O bot informa a troca e exige confirmação para enviar ao novo destino. Sem alternativa válida, a seleção é mantida. Confira `/usage` e `/accounts`. Nenhum pedido é repetido, nenhum reset é consumido e a seleção do Desktop permanece intacta.

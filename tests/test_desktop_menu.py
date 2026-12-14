@@ -664,6 +664,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await self.service.permission(42, self.service.routes(42)[0], True)
         menu = await self.command("/accounts")
         self.assertIn("Troca automática · desativada", menu.args[0])
+        self.assertNotIn("Próxima conta", menu.args[0])
         prompt = await self.click(self.keys(menu)["🔁 Ativar troca automática"])
         button = self.keys(prompt)["✅ Ativar neste projeto"]
         enabled = await self.click(button)
@@ -811,6 +812,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         last = await self.click(self.keys(alpha)["Próximas"])
         for panel in (alpha, last):
             self.assertIn("Total · 7", panel.args[0])
+            self.assertIn("⏭️ Próxima conta · Conta 7 · Business", panel.args[0])
             self.assertIn("Disponíveis · 6", panel.args[0])
             self.assertIn("Esgotadas · 1", panel.args[0])
         await self.enter()
@@ -828,3 +830,20 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(notice)
         self.assertEqual(self.service.route.number, 2)
         self.assertIn("target", self.ctx.user_data)
+
+    async def test_next_account_preview_requires_grant_and_verified_balance(self):
+        page = await self.enable_switch(grant=False)
+        self.assertIn("Próxima conta · Nenhuma disponível", page.args[0])
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        rename(self.gate, 42, self.scope, list_accounts(self.gate, 42, self.scope)[0], "Casa")
+        self.a.wait.reset_mock()
+        self.assertIn("Próxima conta · Casa · Pessoal", (await self.command("/accounts")).args[0])
+        self.a.wait.assert_awaited_once()
+        self.assertEqual(self.service.route.number, 2)
+        self.a.data["ordinaryUsageAllowed"] = False
+        self.assertIn("Próxima conta · Nenhuma disponível", (await self.command("/accounts")).args[0])
+        self.a.data["ordinaryUsageAllowed"] = True
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        self.assertIn("Próxima conta · Nenhuma disponível", (await self.command("/accounts")).args[0])
+        await self.service.stop_worker()
+        self.assertIn("Próxima conta · Escolha a conta atual", (await self.command("/accounts")).args[0])

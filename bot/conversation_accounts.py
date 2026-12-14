@@ -58,6 +58,13 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         enabled = switch_enabled(service.gate, owner, scope, project)
         lines.insert(1, account_summary([row.tag for row in rows], limits))
         lines.append("🔁 Troca automática · " + ("ativa" if enabled else "desativada"))
+        if enabled:
+            if selected:
+                candidates = service.ranked_alternatives(rows, selected, limits)
+                prediction = candidates[0].title if candidates else "Nenhuma disponível"
+            else:
+                prediction = "Escolha a conta atual"
+            lines.append(f"⏭️ Próxima conta · {prediction}")
         lines.append("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
     buttons = []
     for row in visible:
