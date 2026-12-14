@@ -6,10 +6,9 @@ from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, Me
 from telegram.error import BadRequest, TelegramError
 
 from bot.desktop_ui import quick_keys, styled
-from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import preferences, save_pin
-from core.usage_profiles import scope_for, verify_scope
+from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
 
@@ -77,11 +76,31 @@ async def remove_private(bot, owner, message_id):
             logger.warning("Não foi possível retirar os atalhos (%s)", type(exc).__name__)
 
 
-def _keys(active):
-    rows = [[("💬 Conversas", "chats"), ("👤 Contas", "accounts"), ("🏠 Menu", "home")]]
-    if active:
-        rows.insert(0, [("🔄 Abrir e atualizar", "current"), ("📨 Ver envio", "status")])
-    return quick_keys(rows, "pin")
+def _action(service, view, route, balances):
+    if not view:
+        return "💬 Escolher conversa", "chats"
+    if service.outbox.pending(view.thread_id):
+        return "📨 Acompanhar envio", "status"
+    if hasattr(service, "route") and (not route or 0 in balances):
+        return "👤 Escolher conta", "accounts"
+    if view.availability == "busy":
+        return "🔄 Conferir disponibilidade", "current"
+    return "💬 Abrir conversa", "current"
+
+
+def _percent(value):
+    return "—" if value is None else f"{value:g}%".replace(".", ",")
+
+
+async def _balances(service, owner, scope, view, route):
+    tag = route.tag if route else view.stamp[0]
+    limits = {}
+    rows = list_accounts(service.gate, owner, scope)
+    if route and route not in service.routes(owner):
+        return None, None
+    await account_emails(service.gate, owner, scope, rows, {tag}, limits=limits,
+                         active=view.stamp[0], desktop=service.connector)
+    return limits[tag].remaining if tag in limits else (None, None)
 
 
 async def refresh_pin(context, owner):
@@ -111,21 +130,25 @@ class ActivePin:
             mid = settings["pin"]
             if not view and not mid:
                 return
+            route = getattr(self.service, "route", None)
+            balances = (None, None)
             if view:
-                title = " ".join(name.split())[:85]
-                route = getattr(self.service, "route", None)
-                if route:
-                    label = settings["names"].get(route.tag, f"Conta {route.number}")
-                    account = f"👤 Envio · {label} · {workspace_label(route.kind)}"
-                else:
-                    label = settings["names"].get(view.stamp[0], f"Conta {view.number}")
-                    account = f"👤 Leitura · {label} · {workspace_label(view.workspace_type)}"
-                text = (f"📌 Conversa ativa\n💬 {title}\n{account}\n\n"
-                        "Abra para conferir a conta e a disponibilidade antes de enviar.")
+                try:
+                    balances = await _balances(self.service, owner, scope, view, route)
+                except (DesktopError, ValueError, OSError):
+                    logger.info("Saldos do fixado indisponíveis.")
+                verify_scope(gate, owner, scope)
+                if route != getattr(self.service, "route", None):
+                    return
+                title = " ".join(name.split())
+                if len(title) > 32:
+                    title = title[:31].rstrip() + "…"
+                text = f"{title} · 5h {_percent(balances[0])} · Semanal {_percent(balances[1])}"
             else:
-                text = "📌 TeleCodeAI\n\nEscolha uma conversa para retomar o trabalho."
-            key = (scope, mid, text)
-            options = dict(chat_id=owner, text=text, reply_markup=_keys(bool(view)), **styled(text))
+                text = "TeleCodeAI"
+            action = _action(self.service, view, route, balances)
+            key = (scope, mid, text, action)
+            options = dict(chat_id=owner, text=text, reply_markup=quick_keys([[action]], "pin"), **styled(text))
             if mid and key != self.last:
                 try:
                     await self.bot.edit_message_text(message_id=mid, **options)
@@ -141,7 +164,7 @@ class ActivePin:
                 message = await self.bot.send_message(**options, protect_content=True, disable_notification=True)
                 mid = message.message_id
                 save_pin(gate, owner, scope, mid)
-            self.last = (scope, mid, text)
+            self.last = (scope, mid, text, action)
             if view and (scope, mid) != self.pinned:
                 verify_scope(gate, owner, scope)
                 await self.bot.pin_chat_message(chat_id=owner, message_id=mid, disable_notification=True)

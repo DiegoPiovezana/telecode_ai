@@ -77,7 +77,7 @@ async def show_help(update, context):
     await panel(update, context,
                 "❔ Como continuar no Telegram\n\n"
                 "👤 1. Escolha a conta\n/accounts · Adicione o login no PC, defina um apelido e autorize o projeto.\n\n"
-                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. Os atalhos ficarão fixados no chat.\n"
+                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n"
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n/status · Acompanhe o envio.\n\n"
@@ -283,6 +283,8 @@ async def show_status(update, context, tid):
         buttons.insert(0, ("Consultar envio", ("status", tid)))
     text, body = result_text(state, answer)
     await panel(update, context, text, buttons + [CHATS, HOME], body=body)
+    if tid == context.user_data.get("selected"):
+        await refresh_pin(context, update.effective_user.id)
 
 
 def result_text(state, answer):

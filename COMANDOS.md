@@ -21,7 +21,7 @@ Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). S
 
 ## Menu e mensagem fixada
 
-Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Quando você abre um histórico, o bot fixa uma mensagem protegida com o título, o apelido, o tipo de conta e atalhos para atualizar, consultar o envio, trocar de conversa, trocar de conta ou voltar ao menu. As respostas e as confirmações ficam fora do fixado.
+Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra apenas o título curto e os saldos disponíveis da conta, por exemplo **Planejamento · 5h 45% · Semanal 25%**. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.
 
 Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, ele volta a pedir a seleção da conta e da conversa. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 
@@ -50,7 +50,7 @@ A consulta de limites não muda a conversa, o destino de envio ou a conta do Cod
 ## Adicionar uma conta a partir do Telegram
 
 1. Abra `/accounts` e toque em **➕ Adicionar conta**. O pedido vale apenas para limites.
-2. Escolha **Edge**, **Chrome**, **Firefox** ou **Brave** para abrir uma janela normal. As opções privadas e **📋 Copiar link no PC** continuam disponíveis. O menu lista os navegadores encontrados nas pastas padrão do Windows. Confirme o destino no computador em até 90 segundos.
+2. Escolha **Edge**, **Chrome**, **Firefox** ou **Brave** para abrir uma janela normal. Para uma janela privada, use **🕶 Navegador padrão · anônimo**. O bot confere novamente o padrão HTTPS do Windows ao abrir. Se for incompatível, use **📋 Copiar link no PC**. O menu lista os navegadores encontrados nas pastas padrão do Windows. Confirme o destino no computador em até 90 segundos.
 3. Se escolheu copiar, aguarde **📋 Link copiado no PC** e cole na barra de endereço do navegador do mesmo computador em até 90 segundos. Uma janela normal pode usar uma sessão já aberta. Confira o usuário e escolha o espaço **Pessoal** ou **Business**. Se estiver na conta errada, cancele e repita com outro perfil ou uma janela privada.
 4. Confira a máscara e o tipo de espaço na segunda janela do Windows. Confirme em até 90 segundos para permitir que o Telegram pareado consulte os limites.
 5. Toque em **👤 Contas** para conferir o novo cadastro. Para o mesmo e-mail com dois espaços, repita o processo uma vez para cada espaço. Para outro usuário do mesmo espaço Business, faça um novo login com esse usuário. As duas cotas ficam separadas. Reconectar a mesma combinação de usuário e espaço substitui a sessão correspondente e exige autorizar as conversas novamente.

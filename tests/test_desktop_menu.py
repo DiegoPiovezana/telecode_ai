@@ -174,7 +174,10 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         set_copy(self.gate, 42, self.scope, True)
         rename(self.gate, 42, self.scope, self.accounts[1], "Trabalho")
         await self.enter()
-        self.assertIn("Trabalho · Business", self.bot.send_message.await_args.kwargs["text"])
+        options = self.bot.send_message.await_args.kwargs
+        self.assertEqual(options["text"], "Original · 5h 45% · Semanal 25%")
+        self.assertEqual([[b.callback_data for b in row] for row in options["reply_markup"].inline_keyboard],
+                         [["pin:current"]])
         self.assertTrue(copy_allowed(self.gate, 42))
         self.assertFalse(copy_allowed(self.gate, 43))
         self.gate.pair(42, desktop_identity="owner")
@@ -318,15 +321,39 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         for private in ("Original", "original", "Outro título", "Mensagem"):
             self.assertNotIn(private, raw)
 
+    async def test_pin_changes_action_without_changing_title_or_balance(self):
+        from dataclasses import replace
+        await self.enter()
+        pin = self.data["active_pin"]
+        view = self.ctx.user_data["link"]
+        await pin.update(42, replace(view, availability="busy"), "Original")
+        options = self.bot.edit_message_text.await_args.kwargs
+        self.assertEqual(options["text"], self.bot.send_message.await_args.kwargs["text"])
+        self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args)), ["🔄 Conferir disponibilidade"])
+        with patch.object(self.service.outbox, "pending", return_value=True):
+            await pin.update(42, view, "Original")
+        self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args).values()), ["pin:status"])
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        await pin.update(42, view, "Original")
+        self.assertIn("Semanal 0%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args).values()), ["pin:accounts"])
+        self.b.data["accountId"] = "wrong"
+        await pin.update(42, view, "Título " * 40)
+        text = self.bot.edit_message_text.await_args.kwargs["text"]
+        self.assertTrue(text.endswith("… · 5h — · Semanal —"))
+        self.assertNotIn("\n", text)
+        self.bot.send_message.assert_awaited_once()
+
     async def test_pin_recreated_only_when_missing_not_on_network_failure(self):
         pin = self.data["active_pin"]
-        await pin.update(42, True, "Um")
+        view = await self.prepare()
+        await pin.update(42, view, "Um")
         self.bot.edit_message_text.side_effect = NetworkError("timeout")
-        await pin.update(42, True, "Dois")
+        await pin.update(42, view, "Dois")
         self.bot.send_message.assert_awaited_once()
         self.bot.edit_message_text.side_effect = BadRequest("Message to edit not found")
         self.bot.send_message.return_value = SimpleNamespace(message_id=701)
-        await pin.update(42, True, "Dois")
+        await pin.update(42, view, "Dois")
         self.assertEqual(self.bot.send_message.await_count, 2)
         self.assertEqual(preferences(self.gate, 42, self.scope)["pin"], 701)
 

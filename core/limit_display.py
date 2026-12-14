@@ -65,6 +65,7 @@ class Availability:
     text: str
     priority: tuple
     compact: str
+    remaining: tuple
 
 
 def availability(data, now):
@@ -119,7 +120,7 @@ def availability(data, now):
     summary = [line.split(" (")[0] for line in lines if not line.startswith(("▰", "▱"))]
     if count:
         summary.append(credit.split(" (")[0])
-    return Availability("\n".join(lines + [credit]), key, "\n".join(summary))
+    return Availability("\n".join(lines + [credit]), key, "\n".join(summary), (short, week))
 
 
 def format_limits(data, now):

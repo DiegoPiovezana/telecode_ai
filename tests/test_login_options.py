@@ -23,15 +23,16 @@ class LoginOptions(unittest.IsolatedAsyncioTestCase):
               patch.dict(os.environ, {"ProgramFiles": root, "TELEGRAM_BOT_TOKEN": "fake"}, clear=True),
               patch("core.usage_rpc.subprocess.Popen") as start):
             self.assertEqual(list(login_destinations()), ["copy"])
-            with patch("pathlib.Path.is_file", return_value=True):
+            with patch("pathlib.Path.is_file", return_value=True), patch("core.usage_rpc.default_browser", return_value="chrome"):
                 self.assertEqual(list(login_destinations()), ["normal_edge", "normal_chrome", "normal_firefox", "normal_brave",
-                                                                  "edge", "chrome", "firefox", "brave", "copy"])
+                                                                  "private_chrome", "copy"])
                 for dest, exe, flag in (("edge", "msedge.exe", "--inprivate"),
                                         ("chrome", "chrome.exe", "--incognito"),
                                         ("firefox", "firefox.exe", "-private-window"),
                                         ("brave", "brave.exe", "--incognito")):
                     with self.subTest(dest):
-                        open_login(URL, dest)
+                        with patch("core.usage_rpc.default_browser", return_value=dest):
+                            open_login(URL, "private_" + dest)
                         args, kwargs = start.call_args
                         self.assertEqual(Path(args[0][0]).name, exe)
                         self.assertIn(flag, args[0])
@@ -42,10 +43,24 @@ class LoginOptions(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn(flag, start.call_args.args[0])
                         self.assertEqual(Path(start.call_args.args[0][0]).name, exe)
                 with self.assertRaises(DesktopError):
+                    open_login(URL, "private_edge")
+                with self.assertRaises(DesktopError):
                     open_login(URL, "C:/personal/bin.exe")
             with self.assertRaises(DesktopError):
                 open_login(URL, "edge")
             self.assertEqual(start.call_count, 8)
+
+    def test_windows_default_fails_closed_for_unknown_associations(self):
+        from core.usage_rpc import default_browser
+        with patch("winreg.OpenKey"), patch("winreg.QueryValueEx") as read:
+            for prog, expected in (("ChromeHTML", "chrome"), ("MSEdgeHTM", "edge"),
+                                   ("FirefoxURL-ABCD", "firefox"), ("BraveHTML", "brave"),
+                                   ("CustomHTML", None)):
+                read.return_value = (prog, 1)
+                self.assertEqual(default_browser(), expected)
+            self.assertFalse(any(k.startswith("private_") for k in login_destinations()))
+            with self.assertRaises(DesktopError):
+                open_login(URL, "private_chrome")
 
     def test_only_official_links_reach_pc_and_cannot_be_echoed_in_history(self):
         with (patch("core.usage_rpc.copy_login", return_value=37) as copy,

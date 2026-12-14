@@ -40,12 +40,15 @@ def pages(blocks, priority=True):
 
 async def show_login_options(update, context, panel, scope):
     verify_scope(context.bot_data["desktop"].gate, update.effective_user.id, scope)
-    buttons = [("📋 " + name if key == "copy" else "🌐 " + name, ("enroll", scope, key))
-               for key, name in login_destinations().items()]
+    options = login_destinations()
+    buttons = [(("📋 " if key == "copy" else "🕶 " if key.startswith("private_") else "🌐 ") + name,
+                ("enroll", scope, key)) for key, name in options.items()]
+    hint = "" if any(k.startswith("private_") for k in options) else (
+        "\n\nModo anônimo indisponível para o navegador padrão. Use Copiar link no PC.")
     await panel(update, context, "➕ Adicionar conta\n\nOnde quer fazer o login?\n\n"
                 "As primeiras opções usam o navegador normal e podem aproveitar um login existente. Confira a conta no PC. "
                 "Confirme no Windows. O link fica no computador.\n\n"
-                "O cadastro libera apenas a consulta de limites.", buttons + [ACCOUNTS, HOME])
+                "O cadastro libera apenas a consulta de limites." + hint, buttons + [ACCOUNTS, HOME])
 
 
 async def show_usage(message, data, owner, scope, *, destination=None):

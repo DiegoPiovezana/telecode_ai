@@ -84,10 +84,28 @@ def _browser(relative):
                 return path
 
 
+def default_browser():
+    # Somente o identificador da associação. Nunca executar comandos do registro.
+    try:
+        import winreg
+        path = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            prog = winreg.QueryValueEx(key, "ProgId")[0].casefold()
+    except (ImportError, OSError, AttributeError):
+        return None
+    for prefix, name in (("chromehtml", "chrome"), ("msedgehtm", "edge"),
+                         ("firefoxurl", "firefox"), ("bravehtml", "brave")):
+        if prog == prefix or prog.startswith(prefix + "-") or prog.startswith(prefix + "."):
+            return name
+
+
 def login_destinations():
     options = {key: label for key, (label, relative, _) in _BROWSERS.items() if _browser(relative)}
     normal = {"normal_" + key: title.split()[0] for key, title in options.items()}
-    return {**normal, **options, "copy": "Copiar link no PC"}
+    default = default_browser()
+    if default in options:
+        normal["private_" + default] = "Navegador padrão · anônimo"
+    return {**normal, "copy": "Copiar link no PC"}
 
 
 def open_login(url, destination="edge"):
@@ -102,6 +120,10 @@ def open_login(url, destination="edge"):
         raise DesktopError("Endereço de login inesperado.")
     if destination == "copy":
         return copy_login(url)
+    if destination.startswith("private_"):
+        destination = destination.removeprefix("private_")
+        if default_browser() != destination:
+            raise DesktopError("O navegador padrão mudou. Abra /accounts novamente.")
     normal = destination.startswith("normal_")
     destination = destination.removeprefix("normal_")
     if destination not in _BROWSERS:
