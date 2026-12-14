@@ -1,0 +1,241 @@
+"""Contratos de autorização e falhas sem tocar em perfis ou históricos reais."""
+
+import asyncio
+import os
+import tempfile
+import unittest
+from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+
+from bot.desktop import dispatch
+from bot.access import authorize
+from telegram.ext import ApplicationHandlerStop
+from config import Config
+from core.access_key import AccessGate
+from core.account_desktop import AccountDesktop
+from core.conversation_routes import choices
+from core.conversation_rpc import ConversationRPC, original_file
+from core.desktop_outbox import Outbox
+from core.desktop_profiles import login
+from core.desktop_rpc import DesktopError
+from core.usage_profiles import identify, scope_for, write_catalog
+from test_desktop_usage import Account
+
+
+class Server(Account):
+    def __init__(self, space, root):
+        super().__init__(space)
+        self.data["ordinaryUsageAllowed"] = True
+        self.thread = dict(id="original", sessionId="tree", modelProvider="openai", source="vscode",
+                           status={"type": "notLoaded"}, updatedAt=100, cwd=str(root), name="Original")
+        self.turn = {"id": "first", "status": "completed", "itemsView": "full",
+                     "items": [{"type": "agentMessage", "text": "Mensagem original"}]}
+        self.queue = []
+        self.start_turn = AsyncMock(return_value="turn")
+        self.completed = AsyncMock(return_value="completed")
+        self.resume = AsyncMock(side_effect=self.load)
+
+    def load(self, thread, project):
+        self.thread.update(status={"type": "idle"}, canAcceptDirectInput=True)
+
+    async def call(self, method, params):
+        if method == "thread/list":
+            return {"data": [self.thread]}
+        if method == "thread/read":
+            return {"thread": self.thread}
+        if method == "thread/turns/list":
+            return {"data": [self.turn]}
+        if method == "thread/queue/list":
+            return {"data": self.queue}
+        return await super().call(method, params)
+
+
+class Accounts(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "42:sample"))
+        self.enterContext(patch("core.usage_profiles.usage_root", return_value=self.root))
+        self.enterContext(patch("core.conversation_routes.registration_lock", return_value=nullcontext()))
+        self.enterContext(patch("core.account_desktop.registration_lock", return_value=nullcontext()))
+        self.enterContext(patch("core.account_desktop.profile_connection", self.channel))
+        self.enterContext(patch("core.conversation_routes.profile_connection", self.channel))
+        self.consent = self.enterContext(patch("core.conversation_routes.confirm_at_pc", return_value=True))
+        self.gate = AccessGate(self.root / "pair.json")
+        self.gate.pair(42, desktop_identity="owner")
+        self.a, self.b = Server("A", self.root), Server("B", self.root)
+        self.sessions = {"1" * 32: self.a, "2" * 32: self.b}
+        self.scope = scope_for(self.gate, 42)
+        entries = {}
+        for key, server in self.sessions.items():
+            identity = await login(server)
+            entries[identify(self.gate, 42, identity)] = dict(
+                profile=key, label=identity.label, kind=identity.workspace_type)
+        write_catalog(self.gate, 42, self.scope, entries)
+        self.guard = AsyncMock()
+        self.proxy = MagicMock(side_effect=AssertionError("no proxy fallback"))
+        self.service = AccountDesktop(self.root, True, gate=self.gate, outbox=Outbox(self.root / "box.db"),
+                                      connector=self.proxy, worker=self.channel, handoff=self.guard)
+        self.addAsyncCleanup(self.service.stop_worker)
+
+    @asynccontextmanager
+    async def channel(self, key):
+        yield self.sessions[key]
+
+    async def prepare(self, index=1):
+        service = self.service
+        row = service.routes(42)[index]
+        if not row.granted:
+            await service.permission(42, row, True)
+        await service.choose(42, service.routes(42)[index])
+        view, _, _, _ = await service.history(42, "original")
+        return view
+
+    async def test_grant_is_separate_per_account_and_project(self):
+        a, b = self.service.routes(42)
+        with self.assertRaises(DesktopError):
+            await self.service.choose(42, b)
+        self.consent.return_value = False
+        with self.assertRaises(DesktopError):
+            await self.service.permission(42, b, True)
+        self.assertEqual((a, b), self.service.routes(42))
+        self.consent.return_value = True
+        await self.prepare()
+        self.assertFalse(self.service.routes(42)[0].granted)
+        self.assertTrue(self.service.routes(42)[1].granted)
+        self.assertFalse(choices(self.gate, 42, self.root.parent)[1].granted)
+        self.assertEqual(self.gate.desktop_tags(42), ())
+        await self.service.permission(42, self.service.route, False)
+        self.assertIsNone(self.service.route)
+        self.assertFalse(self.service.routes(42)[1].granted)
+
+    async def test_changing_accounts_discards_old_destination_without_switching_desktop(self):
+        old = await self.prepare(0)
+        await self.prepare(1)
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, old, "não entregar")
+        self.assertFalse(self.service.outbox.busy())
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        self.proxy.assert_not_called()
+
+    async def test_changed_content_queue_or_revoked_identity_prevent_turn(self):
+        view = await self.prepare()
+        self.b.queue = [{}]
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, view, "texto")
+        self.b.queue.clear()
+        self.b.turn["id"] = "newer"
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, view, "texto")
+        self.b.turn["id"] = "first"
+        self.b.user = "another"
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, view, "texto")
+        self.assertFalse(self.service.outbox.busy())
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_change_between_resume_and_send_is_rejected(self):
+        view = await self.prepare()
+
+        def change(*args):
+            self.b.load(*args)
+            self.b.thread["sessionId"] = "wrong-tree"
+
+        self.b.resume.side_effect = change
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, view, "texto")
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_running_and_insufficient_quota_fail_closed(self):
+        view = await self.prepare()
+        self.guard.side_effect = DesktopError("Desktop aberto")
+        with self.assertRaisesRegex(DesktopError, "Desktop aberto"):
+            await self.service.send(42, view, "pedido")
+        self.guard.side_effect = None
+        self.b.data["ordinaryUsageAllowed"] = False
+        with self.assertRaisesRegex(DesktopError, "Uso indisponível"):
+            await self.service.send(42, view, "pedido")
+        self.b.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        self.proxy.assert_not_called()
+
+    async def test_unknown_delivery_keeps_receipt_and_blocks_retry_and_switch(self):
+        view = await self.prepare()
+        self.b.start_turn.side_effect = RuntimeError("private detail")
+        with self.assertRaisesRegex(DesktopError, "/status"):
+            await self.service.send(42, view, "texto")
+        self.assertTrue(self.service.outbox.busy())
+        with self.assertRaises(DesktopError):
+            await self.service.send(42, view, "texto")
+        with self.assertRaises(DesktopError):
+            await self.service.choose(42, self.service.routes(42)[0])
+        self.b.start_turn.assert_awaited_once()
+        self.assertNotIn(b"texto", (self.root / "box.db").read_bytes())
+
+    async def test_lock_cancels_and_invalidates_running_session(self):
+        view = await self.prepare()
+        self.b.completed.side_effect = asyncio.Event().wait
+        await self.service.send(42, view, "texto")
+        self.assertEqual(await self.service.status(42, "original"), ("running", ""))
+        update = MagicMock()
+        update.message.text = "/lock"
+        update.message.reply_text = AsyncMock()
+        update.effective_user = SimpleNamespace(id=42, is_bot=False)
+        update.effective_chat = SimpleNamespace(id=42, type="private")
+        context = MagicMock(user_data={})
+        context.application.bot_data = {"desktop": self.service}
+        with patch("bot.access.AccessGate", return_value=self.gate), self.assertRaises(ApplicationHandlerStop):
+            await authorize(update, context)
+        self.assertIsNone(self.service.route)
+        self.assertIsNone(self.service.running)
+        with self.assertRaises(DesktopError):
+            self.service.routes(42)
+
+    async def test_telegram_selects_business_with_opaque_id_and_confirms_sharing(self):
+        await self.prepare()
+        self.service.route = self.service.session = None
+        ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={})
+        update = MagicMock(callback_query=None)
+        update.effective_message.reply_text = AsyncMock()
+        update.effective_user.id = 42
+        update.message.text = "/accounts"
+        await dispatch(update, ctx)
+        reply = update.effective_message.reply_text.await_args
+        self.assertTrue(reply.kwargs["protect_content"])
+        self.assertIn("Pessoal", reply.args[0])
+        self.assertIn("Business", reply.args[0])
+        self.assertNotIn("exemplo@", str(reply))
+        button = next(r[0] for r in reply.kwargs["reply_markup"].inline_keyboard if r[0].text.startswith("Usar"))
+        self.assertNotIn("@", button.callback_data)
+        update.callback_query = MagicMock(data=button.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        await dispatch(update, ctx)
+        self.assertEqual(self.service.route.kind, "business")
+        update.callback_query = None
+        ctx.user_data["selected"] = "original"
+        update.message.text = "/refresh"
+        await dispatch(update, ctx)
+        update.message.text = "texto a confirmar"
+        await dispatch(update, ctx)
+        text = update.effective_message.reply_text.await_args.args[0]
+        self.assertIn("Business", text)
+        self.assertIn("contexto original", text)
+        self.assertIn("Original", text)
+        self.b.start_turn.assert_not_called()
+
+    async def test_transport_does_not_accept_arbitrary_rpc_or_other_storage(self):
+        client = ConversationRPC(MagicMock())
+        for method in ("account/login/start", "accountSession/switch", "command/exec", "thread/resume",
+                       "thread/start", "thread/fork", "thread/queue/add", "turn/start", "account/logout"):
+            with self.assertRaises(DesktopError):
+                await client.call(method, {})
+        client.process.stdin.write.assert_not_called()
+        thread = dict(self.b.thread, id=str(uuid4()), historyMode="paginated")
+        path = self.root / ("rollout-" + thread["id"] + ".jsonl")
+        path.touch()
+        thread["path"] = str(path)
+        with self.assertRaises(DesktopError):
+            original_file(thread, self.root)

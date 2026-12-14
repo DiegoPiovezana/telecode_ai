@@ -33,14 +33,15 @@ Por padrão o bot permite apenas leitura. Depois de parear, encerre a instância
 .\iniciar_bot.ps1 -Project 'C:\caminho\projeto' -AllowInput
 ```
 
-Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --project "C:\caminho\projeto" --allow-input`. Mantenha o Codex aberto no PC.
+Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --project "C:\caminho\projeto" --allow-input`. Deixe o PC ligado e o bot rodando. O aplicativo Codex pode ser fechado sem encerrar a sessão da conta.
 
-1. No chat privado do bot, envie `/chats` e abra uma conversa. Confira a conta e o título. O botão **Turno anterior** percorre o histórico. Use `/refresh` para ver o turno mais recente e habilitar o envio quando disponível.
-2. Digite o texto. O bot só o coloca na fila nativa após a sua confirmação. Se a conta, o workspace, o projeto ou o turno mudar antes de confirmar, reabra a conversa.
-3. **Enviar e receber esta resposta** atualiza a confirmação por até 2 min 30 s, apenas com a resposta desse pedido. **Enviar e consultar manualmente** aguarda que você use `/status`. Para respostas longas, use `/refresh` e avance pelas partes do turno.
-4. Mantenha a mesma conta ativa até o fim. Se o envio ficar na fila, abra a conversa original no PC e resolva ali eventuais pedidos de aprovação. Se a conexão cair, abra a mesma conversa com `/chats` e consulte `/status`. O bot não repete o envio automaticamente. Se o resultado continuar incerto, confira a fila e o turno no PC antes de encerrar o recibo local. Isso não cancela o pedido no Codex.
+1. Em `/accounts`, toque em **Autorizar Conta N no PC**. Confira o usuário, o espaço e a pasta na confirmação do Windows. O cadastro de limites por si só não autoriza conversas.
+2. Abra `/accounts` novamente, toque em **Usar Conta N** e escolha uma conversa em `/chats`. A conta escolhida vale para os próximos envios do Telegram. O login do aplicativo é preservado.
+3. Conclua os turnos pendentes. Feche o Codex Desktop e a extensão Codex no VS Code. Não mantenha a conversa aberta em outro cliente. Use `/refresh` no Telegram para ver o turno mais recente.
+4. Escreva e confira o destino. **Enviar e receber esta resposta** acompanha o pedido por até 2 min 30 s. **Enviar e consultar manualmente** permite consultar com `/status`. O executor aceita conversa em texto com ambiente de trabalho desabilitado. Use o PC para editar arquivos, rodar comandos ou aprovar ações.
+5. Aguarde a conclusão em `/status` ou a resposta automática antes de reabrir o aplicativo. Volte à mesma conversa no PC. Se o estado ficar incerto, consulte a [recuperação](CONVERSAS.md#recuperação) antes de reenviar.
 
-O [App Server](https://learn.chatgpt.com/docs/app-server) é consultado pelo proxy local. O bot solicita os itens completos de cada turno (`itemsView=full`) e encaminha apenas o novo texto por `thread/queue/add`, com o ID original da conversa. A fila é experimental. O proxy pode indicar `notLoaded` enquanto outro processo mantém a conversa aberta. Para continuar uma conversa, o bot não cria outra sessão, não reescreve o histórico, não produz resumos e não controla a compactação interna do Codex.
+O bot usa o [App Server do Codex](https://learn.chatgpt.com/docs/app-server) para retomar a conversa paginada pelo ID original. O processo do perfil autorizado usa o índice local do Desktop e a própria autenticação. O bot não copia o histórico, não produz resumos nem controla a compactação interna do Codex. Consulte [contas, execução e limites da sincronização](CONVERSAS.md).
 
 O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens longas em partes, mantém anexos, raciocínio e saídas de ferramentas no PC e bloqueia alguns padrões de credenciais. Essa filtragem é incompleta. Não abra conversas confidenciais no Telegram. Não há espelhamento automático de outras conversas. Os recibos em `data/desktop-queue.sqlite` guardam identificadores opacos e o estado do envio, sem o texto das mensagens.
 
@@ -52,17 +53,9 @@ As sessões de limites usam perfis separados do Codex com o cofre do Windows. O 
 
 ## Trocar de conta
 
-No modo Desktop, `/accounts` lista cada espaço autorizado com o e-mail parcialmente oculto e o tipo, como **Pessoal** ou **Business**. O ✅ indica o espaço ativo no servidor local de conversas. A janela do Codex pode mostrar outro espaço. Os perfis marcados **Só limites** não autorizam o acesso ao histórico. O painel informa separadamente se o bot já usa essa conta ou aguarda confirmação. Toque em **Verificar conta** para atualizar a lista.
+Com `--allow-input`, use `/accounts` para escolher qual conta processará a próxima mensagem. O ✅ marca a seleção do Telegram. **Verificar conversa original** permite voltar ao mesmo ID se a conta e a pasta permitirem. A troca descarta rascunhos e exige concluir envios pendentes. Um perfil recém-conectado começa com permissão apenas para limites. A autorização para conversas é específica para o projeto e precisa de confirmação no PC.
 
-Se o mesmo e-mail tiver um espaço Pessoal e outro Business, autorize cada um no PC. Cada combinação de usuário e espaço recebe um número próprio. O bot usa os [tipos de plano do Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/account.rs#L10-L52) e, quando disponível, o tipo do espaço selecionado. A lista, o histórico e a confirmação de envio mostram o tipo sem divulgar o nome da organização.
-
-Para a lista, o bot salva a máscara e o tipo de cada espaço autorizado. O espaço ativo usa os dados atuais do Codex. Os demais mostram o último tipo confirmado no cadastro local. Se faltarem dados, o menu indica **Tipo indisponível** ou **E-mail indisponível**. Para atualizar um cadastro antigo, selecione o espaço no PC e execute [registrar_conta.cmd](registrar_conta.cmd) novamente sem refazer o pareamento.
-
-1. Confira `/status` e conclua os envios pendentes antes de mudar de conta. Para manter a referência à conversa, deixe-a selecionada no Telegram.
-2. Selecione a outra conta no Codex do PC. Na primeira vez para cada combinação de login e workspace, abra [registrar_conta.cmd](registrar_conta.cmd) e digite `AUTORIZAR` somente se os dados apresentados corresponderem à sua escolha. Se o servidor local continuar na conta anterior, cancele. Nunca informe senha ou token ao bot.
-3. No Telegram, abra `/accounts`, toque em **Verificar conta** e confirme o número da conta que o PC mostrou. A troca descarta rascunhos. Toque em **Verificar conversa original** para reabrir a mesma conversa, se disponível. Para voltar à primeira conta repita a seleção no PC e a confirmação no Telegram.
-
-Na [versão 0.177.4 do Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/account_processor/workspace_switching.rs#L14-L94), o servidor expõe a sessão ativa. A mudança de login acontece no PC. A conversa precisa aparecer na listagem do Codex para o login atual e o projeto autorizado. Se estiver indisponível, volte à conta de origem. O bot nunca copia credenciais ou conversas entre contas. A listagem local pode incluir históricos de contas diferentes, por isso confira o contexto antes de continuar em outro workspace.
+No modo de leitura, `/accounts` mostra o login do servidor local. Use [registrar_conta.cmd](registrar_conta.cmd) apenas para autorizar a leitura desse login. O servidor local pode ter uma sessão diferente da janela do aplicativo. Veja as [diferenças entre os modos](CONVERSAS.md).
 
 ## Perfil isolado
 
@@ -91,4 +84,4 @@ Mantenha `.env`, credenciais, chaves e dados de sessão fora do Git.
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-Para incluir o teste de integração no Windows, defina `$env:TELECODEAI_CODEX_INTEGRATION='1'` antes do comando. Ele usa dois processos locais do Codex, perfil temporário, identidades simuladas e um modelo fictício em loopback. Verifica o ID da conversa, a presença do texto anterior na requisição seguinte e a resposta associada ao pedido, sem usar uma conta do Telegram.
+Para incluir os testes de integração no Windows, defina `$env:TELECODEAI_CODEX_INTEGRATION='1'` antes do comando. Os testes usam processos locais do Codex, perfis temporários, identidades simuladas e um modelo fictício em loopback. Verificam a fila nativa e a ida e volta Desktop → perfil selecionado → Desktop com o mesmo ID e os turnos anteriores.

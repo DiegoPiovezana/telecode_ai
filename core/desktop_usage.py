@@ -63,7 +63,7 @@ def format_limits(data, now):
 
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
-                        root=None, timeout=25):
+                        root=None, timeout=25, project_ref=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
     slots = asyncio.Semaphore(4)
@@ -98,9 +98,11 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
     if accounts != list_accounts(gate, owner, scope, root):
         raise DesktopError("A lista de contas mudou. Consulte /usage novamente.")
     blocks = []
-    for account in accounts:
+    for index, account in enumerate(accounts, 1):
         label, kind, details = results.get(account.tag, (None, None, "Conecte este espaço no PC para consultar."))
         name = f"Conta {account.number}" if account.number else "Só limites"
+        if project_ref and account.profile_id:
+            name = f"Conta {index}" + ("" if project_ref in account.projects else " · Só limites")
         mask = label or account.label or "E-mail indisponível"
         origin = "Sessão de limites" if account.profile_id else "Servidor de conversas"
         blocks.append(f"{name} · {workspace_label(kind or account.kind)} · {mask}\n{origin}\n{details}")

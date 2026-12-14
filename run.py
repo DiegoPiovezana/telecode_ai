@@ -111,13 +111,15 @@ def run_isolated(token):
 
 def run_desktop(token, project, allow_input):
     from bot.desktop import build_desktop_application
+    from core.account_desktop import AccountDesktop
     from core.desktop import Desktop
-    app = build_desktop_application(token, Desktop(project, allow_input))
+    service = AccountDesktop(project, True) if allow_input else Desktop(project)
+    app = build_desktop_application(token, service)
 
     async def ready(application):
         if (await application.bot.get_webhook_info()).url:
             raise RuntimeError("Bot com webhook ativo. Não foi alterado.")
-        logger.info("Desktop pronto. Fila nativa %s.", "habilitada" if allow_input else "desabilitada")
+        logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
         print("TeleCodeAI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 
     async def on_error(update, context):
@@ -140,7 +142,7 @@ def main():
     local.add_argument("--usage-check", action="store_true", help="ver limites no PC sem enviar ao Telegram")
     local.add_argument("--unpair", action="store_true", help="revogar o pareamento local e sair")
     parser.add_argument("--project", type=Path, help="restringir o Desktop a uma pasta de projeto")
-    parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na fila original do projeto")
+    parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na conta escolhida para o projeto")
     args = parser.parse_args()
     if args.unpair:
         AccessGate().unpair()

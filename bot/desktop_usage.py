@@ -7,6 +7,7 @@ import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.desktop_usage import collect_usage
@@ -43,7 +44,8 @@ async def show_usage(message, data, owner, scope, *, add=False):
             label, kind = await enroll(gate, owner, scope, from_telegram=True)
             verify_scope(gate, owner, scope)
             await respond(message, f"Conectada para limites · {workspace_label(kind)} · {label}")
-        blocks = await collect_usage(gate, owner, scope, desktop=service.connector)
+        project = project_key(service.project) if hasattr(type(service), "routes") else None
+        blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project)
         parts = list(pages(blocks))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)

@@ -18,7 +18,7 @@ class DesktopError(Exception):
 
 class LocalRPC:
     READ = frozenset({"initialize", "account/read", "thread/list", "thread/read", "thread/turns/list",
-                      "accountSession/list", "thread/queue/list", "account/rateLimits/read"})
+                      "accountSession/list", "thread/loaded/list", "thread/queue/list", "account/rateLimits/read"})
     MAX_MESSAGE = 16 * 1024 * 1024
 
     def __init__(self, process, *, allow_input=False):

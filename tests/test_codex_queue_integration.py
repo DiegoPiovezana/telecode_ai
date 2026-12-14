@@ -68,39 +68,43 @@ async def offline_app(home):
         await proc.communicate()
 
 
+async def serve_model(calls):
+    async def model(reader, writer):
+        try:
+            header = (await reader.readuntil(b"\r\n\r\n")).decode().splitlines()
+            headers = dict(line.lower().split(": ", 1) for line in header[1:] if ": " in line)
+            body = await reader.readexactly(int(headers.get("content-length", 0)))
+            if not header[0].startswith("POST "):
+                writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                await writer.drain()
+                return
+            calls.append(body)
+            rid = "resp_" + uuid4().hex
+            message = {"type":"message", "id":"msg_" + uuid4().hex, "role":"assistant",
+                       "content":[{"type":"output_text", "text":"sintetico-" + str(len(calls))}]}
+            events = [
+                {"type":"response.created","response":{"id":rid}},
+                {"type":"response.output_item.done", "output_index":0, "item":message},
+                {"type":"response.completed","response":{"id":rid,"status":"completed","output":[message]}}]
+            data = "".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events).encode()
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "
+                         + str(len(data)).encode() + b"\r\n\r\n" + data)
+            await writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+
+    http = await asyncio.start_server(model, "127.0.0.1", 0)
+    port = http.sockets[0].getsockname()[1]
+    return http, port
+
+
 @unittest.skipUnless(os.environ.get("TELECODEAI_CODEX_INTEGRATION") == "1", "requer Codex local e loopback")
 class QueueIntegration(unittest.IsolatedAsyncioTestCase):
     async def test_native_queue(self):
         calls = []
-
-        async def model(reader, writer):
-            try:
-                header = (await reader.readuntil(b"\r\n\r\n")).decode().splitlines()
-                headers = dict(line.lower().split(": ", 1) for line in header[1:] if ": " in line)
-                body = await reader.readexactly(int(headers.get("content-length", 0)))
-                if not header[0].startswith("POST "):
-                    writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    await writer.drain()
-                    return
-                calls.append(body)
-                rid = "resp_" + uuid4().hex
-                message = {"type":"message", "id":"msg_" + uuid4().hex, "role":"assistant",
-                           "content":[{"type":"output_text", "text":"sintetico-" + str(len(calls))}]}
-                events = [
-                    {"type":"response.created","response":{"id":rid}},
-                    {"type":"response.output_item.done", "output_index":0, "item":message},
-                    {"type":"response.completed","response":{"id":rid,"status":"completed","output":[message]}}]
-                data = "".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events).encode()
-                writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "
-                             + str(len(data)).encode() + b"\r\n\r\n" + data)
-                await writer.drain()
-            except (ConnectionError, asyncio.IncompleteReadError):
-                pass
-            finally:
-                writer.close()
-
-        http = await asyncio.start_server(model, "127.0.0.1", 0)
-        port = http.sockets[0].getsockname()[1]
+        http, port = await serve_model(calls)
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             (home / "config.toml").write_text(

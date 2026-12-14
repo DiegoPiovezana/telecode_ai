@@ -11,11 +11,11 @@
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente da conversa selecionada. Os botões permitem voltar a turnos anteriores. |
 | `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
-| `/accounts` | Lista os espaços autorizados para conversas e os que permitem somente ver limites. Confirma o espaço que já está ativo no servidor local. |
+| `/accounts` | Com entrada habilitada, autoriza, seleciona ou revoga o perfil do Telegram por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
-Com a entrada habilitada, selecione uma conversa, escreva o texto e confirme o envio. A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **Uso e limites** também está em **Contas** e na lista de conversas.
+Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Em `/accounts`, autorize o perfil no PC e depois toque em **Usar Conta N**. Feche o Desktop e a extensão Codex antes de enviar. Reabra após a conclusão. A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **Uso e limites** também está em **Contas** e na lista de conversas.
 
 ## Adicionar uma conta a partir do Telegram
 
@@ -27,7 +27,7 @@ Com a entrada habilitada, selecione uma conversa, escreva o texto e confirme o e
 
 O login deve terminar em menos de 10 minutos. Se o botão expirar, abra `/usage` novamente. Nunca cole senha, URL de retorno, chave ou código no Telegram. Os botões de limites valem por dez minutos, são de uso único e o painel mais recente substitui o de limites anterior.
 
-**Só limites** indica que o bot não ganhou acesso às conversas desse espaço pelo cadastro. Para autorizar conversas, siga [Trocar de conta](README.md#trocar-de-conta). A marca de atividade em `/accounts` reflete o servidor local de conversas, que pode divergir da janela do aplicativo. Se os dois divergirem, confira a seleção antes de enviar texto.
+**Só limites** indica que o bot não ganhou acesso às conversas desse espaço pelo cadastro. Para autorizar conversas, siga [Trocar de conta](README.md#trocar-de-conta). No modo de envio, o ✅ indica a seleção do Telegram. No modo de leitura, indica o servidor local. A janela do aplicativo pode usar outra conta.
 
 ## Comandos no PC
 
@@ -36,12 +36,12 @@ Execute na raiz do projeto com o ambiente preparado. Os comandos de cadastro e d
 | PowerShell | Finalidade |
 | --- | --- |
 | `.\.venv\Scripts\python.exe run.py --pair` | Parear o proprietário do Telegram com o login de conversas do PC. Um novo pareamento invalida os vínculos anteriores. |
-| `.\.venv\Scripts\python.exe run.py --register-account` | Autorizar o login atual do servidor de conversas. Também disponível em [registrar_conta.cmd](registrar_conta.cmd). |
+| `.\.venv\Scripts\python.exe run.py --register-account` | Autorizar a leitura do login do servidor local. Para escolher um executor, use `/accounts`. Também disponível em [registrar_conta.cmd](registrar_conta.cmd). |
 | `.\.venv\Scripts\python.exe run.py --usage-login` | Conectar um espaço diretamente no PC. Também disponível em [configurar_uso.cmd](configurar_uso.cmd). |
 | `.\.venv\Scripts\python.exe run.py --usage-check` | Ver o relatório no console, sem publicar no Telegram. |
 | `.\.venv\Scripts\python.exe run.py --unpair` | Revogar o pareamento localmente. |
 | `.\.venv\Scripts\python.exe run.py --desktop` | Iniciar em leitura. Adicione `--project "C:\projeto"` para filtrar a pasta. |
-| `.\iniciar_bot.ps1 -Project 'C:\projeto' -AllowInput` | Iniciar em segundo plano com fila de texto e confirmação para essa pasta. |
+| `.\iniciar_bot.ps1 -Project 'C:\projeto' -AllowInput` | Iniciar em segundo plano com envio de texto por conta e confirmação para essa pasta. |
 | `.\iniciar_bot.ps1 -CheckOnly` | Verificar se há um processo do bot. |
 
 ## Modo isolado

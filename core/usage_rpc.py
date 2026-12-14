@@ -1,4 +1,4 @@
-"""Codex nativo em um CODEX_HOME de limites. Nunca abre threads ou usa o perfil do Desktop."""
+"""Transporte nativo com autenticação separada. UsageRPC aceita somente identidade e limites."""
 
 import asyncio
 import json
@@ -105,6 +105,9 @@ class UsageRPC:
             raise DesktopError("Pedido inesperado do servidor de limites.")
         return msg
 
+    def response_error(self, method):
+        return DesktopError("O Codex não concluiu a consulta. Verifique o perfil no PC.")
+
     async def _request(self, method, params):
         self.sequence += 1
         await self._send({"method": method, "id": self.sequence, "params": params})
@@ -116,7 +119,7 @@ class UsageRPC:
                 reason = str(msg["error"].get("message", "")).lower()
                 if "401" in reason or "token_revoked" in reason:
                     raise LoginRequired()
-                raise DesktopError("O Codex não concluiu a consulta. Verifique o perfil no PC.")
+                raise self.response_error(method)
             return msg["result"]
 
     async def start(self, home):
@@ -164,12 +167,26 @@ async def profile_connection(profile_id, *, enroll=False):
         home.mkdir(parents=True, exist_ok=False)
     if not home.is_dir():
         raise LoginRequired()
+    async with run_profile(home, EnrollmentRPC if enroll else UsageRPC) as client:
+        yield client
+
+
+@asynccontextmanager
+async def run_profile(home, client_type, *, conversation=False):
     command, env = process_options(home)
+    if conversation:
+        # A autenticação permanece no perfil exclusivo. Só o índice nativo aponta para o Desktop.
+        desktop = (Path.home() / ".codex").resolve()
+        if home == desktop or desktop in home.parents or not (desktop / "state_5.sqlite").is_file():
+            raise DesktopError("Índice local de conversas incompatível ou indisponível.")
+        env["CODEX_SQLITE_HOME"] = str(desktop)
+        command.extend(["-c", 'web_search="disabled"', "-c", "features.apps=false",
+                        "-c", "features.memories=false", "-c", "features.shell_tool=false"])
     process = await asyncio.create_subprocess_exec(
         *command, env=env, cwd=home, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, limit=4 * 1024 * 1024,
+        stderr=asyncio.subprocess.DEVNULL, limit=(16 if conversation else 4) * 1024 * 1024,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    client = EnrollmentRPC(process) if enroll else UsageRPC(process)
+    client = client_type(process)
     try:
         async with asyncio.timeout(15):
             await client.start(home)

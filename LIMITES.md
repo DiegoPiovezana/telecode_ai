@@ -36,7 +36,7 @@ Cada login usa um `CODEX_HOME` exclusivo em `%LOCALAPPDATA%\TeleCodeAI\usage\pro
 
 A autorização de leitura é aplicada pelo código do bot. O login do Codex é uma sessão normal do usuário. Proteja o computador e o usuário do Windows. Os dados exibidos no chat passam pelo Telegram, mesmo com a proteção contra encaminhamento.
 
-O índice de limites contém identificadores opacos, e-mails mascarados e tipos. Uma assinatura HMAC liga o índice ao pareamento. A atualização usa um arquivo temporário e substituição atômica. O bot revalida o usuário, o espaço, a sessão e a conta dos limites antes de publicar. O cadastro não chama a seleção de conta do Desktop e não altera a fila das conversas.
+O índice de limites contém identificadores opacos, e-mails mascarados e tipos. Uma assinatura HMAC liga o índice ao pareamento. A atualização usa um arquivo temporário e substituição atômica. O bot revalida o usuário, o espaço, a sessão e a conta dos limites antes de publicar. O cadastro não chama a seleção de conta do Desktop e não altera a fila das conversas. A autorização adicional em [Contas para conversas](CONVERSAS.md) inclui no índice assinado um identificador da pasta permitida. Reconectar o perfil exige autorizá-lo novamente.
 
 `/lock` e `--unpair` retiram o acesso do bot. Um novo pareamento exige cadastrar os espaços de novo. A revogação do pareamento não encerra as sessões locais nem apaga mensagens já recebidas. Em cancelamento após iniciar o login ou ao substituir um vínculo, o bot tenta desconectar somente o perfil de limites descartado. Uma falha de limpeza gera aviso local. Não execute logout no perfil principal para corrigir um problema do bot.
 
@@ -45,7 +45,7 @@ O índice de limites contém identificadores opacos, e-mails mascarados e tipos.
 | Sintoma | Verificação |
 | --- | --- |
 | O espaço não aparece | Abra `/usage` e adicione o espaço pretendido. Confira a máscara e o tipo no PC. |
-| O bot mostra uma conta diferente da janela do Codex | `/accounts` exibe o servidor de conversas. Confira o espaço antes de confirmar qualquer envio. `/usage` funciona independentemente da seleção da janela. |
+| O bot mostra uma conta diferente da janela do Codex | Com entrada habilitada, `/accounts` marca o perfil escolhido no Telegram. Em leitura indica o servidor local. Confira o espaço antes de confirmar qualquer envio. `/usage` funciona independentemente da seleção da janela. |
 | O navegador não abre | Confira o Windows desbloqueado, o diálogo local, Edge ou Chrome e o App Server instalado pelo Codex. Use [configurar_uso.cmd](configurar_uso.cmd) para iniciar diretamente no PC. |
 | O painel expirou ou há cadastro em andamento | Volte a `/usage`. Aguarde o término do cadastro em curso. Existe um intervalo mínimo de 30 segundos entre pedidos de abertura pelo Telegram. |
 | Ocorreu falha de login, troca de perfil ou sessão expirada | Use `--usage-check` no PC. Se necessário, reconecte o espaço afetado. Não copie credenciais entre perfis. |

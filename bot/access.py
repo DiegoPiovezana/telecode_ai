@@ -36,6 +36,9 @@ async def authorize(update, context):
         gate.unpair()
         for task in list(context.application.bot_data.get("reply_tasks", ())):
             task.cancel()
+        service = context.application.bot_data.get("desktop")
+        if service is not None and hasattr(type(service), "stop_worker"):
+            await service.stop_worker()
         context.user_data.clear()
         await update.message.reply_text("Acesso revogado. Para voltar, pareie novamente no PC.")
         raise ApplicationHandlerStop

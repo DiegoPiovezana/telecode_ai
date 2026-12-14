@@ -23,6 +23,7 @@ class UsageAccount:
     kind: str | None
     number: int | None = None
     profile_id: str | None = field(default=None, repr=False)
+    projects: tuple[str, ...] = field(default=(), repr=False)
 
 
 def scope_for(gate, owner):
@@ -95,7 +96,8 @@ def list_accounts(gate, owner, scope, root=None):
         entries.append(UsageAccount(
             tag, label if _valid_label(label) else labels.get(tag),
             kind if isinstance(kind, str) and kind in WORKSPACE_TYPES else kinds.get(tag),
-            tags.index(tag) + 1 if tag in tags else None, record.get("profile")))
+            tags.index(tag) + 1 if tag in tags else None, record.get("profile"),
+            tuple(record.get("projects", []))))
     verify_scope(gate, owner, scope)
     return tuple(entries)
 
@@ -150,7 +152,7 @@ def registration_lock():
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def confirm_at_pc(text):
+def confirm_at_pc(text, title="TeleCodeAI · Limites do Codex"):
     """Somente na sessão interativa do Windows. Não prosseguir em caso de timeout."""
     if os.name != "nt":
         return False
@@ -159,7 +161,7 @@ def confirm_at_pc(text):
                        ctypes.c_ushort, ctypes.c_uint]
     prompt.restype = ctypes.c_int
     # Sim/Não, Não por padrão, primeiro plano e prazo de 90 segundos.
-    return prompt(None, text, "TeleCodeAI · Limites do Codex", 0x10000 | 0x100 | 0x24, 0, 90000) == 6
+    return prompt(None, text, title, 0x10000 | 0x100 | 0x24, 0, 90000) == 6
 
 
 async def enroll(gate, owner, scope, *, from_telegram=False):

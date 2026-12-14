@@ -5,10 +5,10 @@
 ## Onde trabalhar
 
 - `run.py` seleciona o modo e executa comandos locais. `bot/access.py` valida o proprietário e o chat privado antes de qualquer comando.
-- Desktop usa `bot/desktop.py`, `core/desktop.py`, `core/desktop_profiles.py`, `core/desktop_rpc.py` e `core/desktop_outbox.py`. Mantenha o ID da conversa original, a paginação integral do texto, a confirmação do envio e o recibo de recuperação.
+- Desktop usa `bot/desktop.py`, `core/desktop.py`, `core/desktop_profiles.py`, `core/desktop_rpc.py` e `core/desktop_outbox.py`. Mantenha o ID da conversa original, a paginação integral do texto, a confirmação do envio e o recibo de recuperação. Para o seletor de contas leia [CONVERSAS.md](CONVERSAS.md), `bot/conversation_accounts.py`, `core/account_desktop.py`, `core/conversation_routes.py` e `core/conversation_rpc.py`.
 - Limites usam `bot/desktop_usage.py` e `core/desktop_usage.py`. Perfis e transporte ficam em `core/usage_profiles.py` e `core/usage_rpc.py`. Um cadastro para limites não autoriza conversas.
 - O modo isolado tem outros handlers em `bot/tg_bot.py` e `bot/handlers/`. Não reutilize o gerenciador de logins isolado no Desktop.
-- O servidor local e a janela do Codex podem indicar espaços diferentes. Valide usuário e espaço antes e depois das consultas. E-mail e tipo são rótulos de exibição.
+- O servidor local, a janela do Codex e o perfil escolhido no Telegram podem indicar espaços diferentes. Preserve a autorização local por projeto e a exclusão de outros editores. Uma fila sem conta vinculada não serve como alternativa quando uma seleção falha. Valide usuário e espaço antes e depois das consultas. E-mail e tipo são rótulos de exibição.
 
 ## Cuidados
 
@@ -24,10 +24,10 @@ Na raiz do projeto, use um ambiente virtual preparado conforme o [README](README
 ```powershell
 $env:TELEGRAM_BOT_TOKEN = '123456:TEST'
 $env:BOT_CODEX_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ('telecode-tests-' + [guid]::NewGuid().ToString('N'))
-.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_desktop*.py'
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_conversation*.py'
 $env:TELECODEAI_CODEX_INTEGRATION = '1'
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
 git diff --check
 ```
 
-O teste de integração usa processos do Codex com perfil temporário e modelo local simulado. Confira falhas e testes ignorados. Para uma verificação real autorizada, use outro terminal sem as variáveis de teste e `run.py --usage-check`. Não publique mensagens de teste em chats reais.
+As integrações usam processos do Codex com perfil temporário e modelo local simulado. Confira falhas e testes ignorados. Para uma verificação real autorizada, use outro terminal sem as variáveis de teste e `run.py --usage-check`. Não publique mensagens de teste em chats reais.

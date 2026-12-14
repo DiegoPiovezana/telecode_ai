@@ -9,6 +9,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
 from bot.access import authorize
+from bot.conversation_accounts import handle_route, send_selected, show_routes, track
+from core.account_desktop import AccountDesktop
 from bot.desktop_usage import usage_command
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
@@ -76,9 +78,12 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     context.user_data["selected"] = tid
     mode = "Somente leitura"
     receipt = service.outbox.pending(tid)
-    if service.allow_input and not cursor and revision.method:
+    if isinstance(service, AccountDesktop) and not service.route and not receipt:
+        mode = "Leitura do servidor local. Escolha a conta de envio em /accounts."
+    elif service.allow_input and not cursor and revision.method:
         context.user_data["target"] = (revision, name, time.monotonic())
-        mode = "Envie texto para revisar antes de confirmar na fila do Codex."
+        mode = ("Envie texto para revisar. Feche o Desktop e a extensão Codex antes de confirmar."
+                if revision.method == "turn/start" else "Envie texto para revisar antes de confirmar na fila do Codex.")
     elif receipt:
         mode = "Há um envio em acompanhamento. Use /status."
     elif cursor:
@@ -103,6 +108,8 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
 async def show_accounts(update, context, page=None):
     service = context.bot_data["desktop"]
     context.user_data.pop("target", None)
+    if isinstance(service, AccountDesktop):
+        return await show_routes(update, context, page, panel)
     account = await service.accounts(update.effective_user.id)
     number = account.number
     # Os espaços só de limites não recebem um número de autorização de conversas.
@@ -232,6 +239,8 @@ async def dispatch(update, context):
             return await show_accounts(update, context, *args)
         if action == "usage":
             return await usage_command(update, context)
+        if action in ("permission", "choose"):
+            return await handle_route(update, context, action, args, panel)
         if action == "select":
             number = await context.bot_data["desktop"].select(user_id, args[0])
             previous = context.user_data.get("link")
@@ -261,6 +270,14 @@ async def dispatch(update, context):
             context.user_data["selected"] = revision.thread_id
             context.user_data["link"] = revision
             service = context.bot_data["desktop"]
+            if isinstance(service, AccountDesktop):
+                row = service.route
+                if not row or revision.method != "turn/start" or row.tag != revision.stamp[0]:
+                    raise DesktopError("Conta alterada. Abra /accounts.")
+                await panel(update, context, f"Verificando a conversa e a autorização de {row.title}…")
+                track(context, send_selected(service, user_id, row, revision, text, query.message,
+                                             action == "send_reply", receive_reply))
+                return
             client_id = await service.send(user_id, revision, text)
             notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
             if action == "send_reply":
@@ -281,7 +298,7 @@ async def dispatch(update, context):
     if cmd == "/help":
         return await update.effective_message.reply_text(
             "Desktop · comandos privados\n/chats · conversas originais\n/refresh · último turno\n"
-            "/status · envio confirmado\n/accounts · contas de conversas\n"
+            "/status · envio confirmado\n/accounts · escolher a conta de conversas\n"
             "/usage · limites e cadastro de contas no PC\n/lock · revogar o pareamento",
             protect_content=True)
     if cmd in ("/start", "/chats"):
@@ -297,6 +314,19 @@ async def dispatch(update, context):
     if not target or time.monotonic() - target[2] > PAGE_TTL:
         return await panel(update, context, "Nada enviado. Atualize com /refresh. Se estiver em leitura, use o acesso remoto oficial do Codex.")
     revision, name, _ = target
+    service = context.bot_data["desktop"]
+    if isinstance(service, AccountDesktop):
+        row = service.route
+        if not row or revision.stamp != (row.tag, service.session):
+            raise DesktopError("A seleção mudou. Reabra a conversa.")
+        return await panel(update, context,
+            f"Enviar com {row.title}?\nProjeto · {service.project.name[:60]}\nConversa · {name[:70]}\n\n"
+            "O contexto original poderá ser compartilhado com esta conta e espaço. "
+            "Confira o texto acima. Feche o Desktop e a extensão Codex e mantenha esta conversa "
+            "fechada em todos os outros clientes até o fim.",
+            [("Enviar e receber esta resposta", ("send_reply", revision, text)),
+             ("Enviar e consultar manualmente", ("send", revision, text)),
+             ("Cancelar", ("read", revision.thread_id, None, 0))])
     await panel(update, context,
                 f"Enviar à Conta {revision.number} · {workspace_label(revision.workspace_type)} · {name[:70]}?\n"
                 "O Codex usará o histórico original quando a conversa estiver livre ou for reaberta no PC. "
@@ -334,6 +364,8 @@ def build_desktop_application(token, desktop):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if isinstance(desktop, AccountDesktop):
+            await desktop.stop_worker()
 
     app.post_stop = stop_replies
     return app

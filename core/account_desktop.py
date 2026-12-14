@@ -1,0 +1,212 @@
+"""Retomada independente. Uma conta explicitamente escolhida e um executor a cada vez."""
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
+
+from core.conversation_routes import (
+    authorize_project, choices, verify_identity, verify_route,
+)
+from core.conversation_rpc import check_handoff, conversation_connection
+from core.desktop import Desktop, check_visible, revision
+from core.desktop_rpc import DesktopError
+from core.usage_profiles import registration_lock
+from core.usage_rpc import profile_connection
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, repr=False)
+class ExecutionIdentity:
+    number: int
+    active: str
+    session: str
+    workspace_type: str | None
+
+    @property
+    def stamp(self):
+        return self.active, self.session
+
+
+class AccountDesktop(Desktop):
+    """Sem seleção, conserva a leitura local. Nenhum envio volta para a fila por engano."""
+
+    def __init__(self, *args, worker=conversation_connection, handoff=check_handoff, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.worker, self.handoff = worker, handoff
+        self.route = self.session = None
+        self.running = None
+
+    def routes(self, owner):
+        return choices(self.gate, owner, self.project)
+
+    def _check(self, owner, route):
+        if not self.allow_input:
+            raise DesktopError("Entrada desabilitada no PC.")
+        verify_route(self.gate, owner, self.project, route)
+        if route != self.route or not self.session:
+            raise DesktopError("Selecione a conta novamente em /accounts.")
+
+    async def permission(self, owner, route, grant):
+        if self._lock.locked():
+            raise DesktopError("Há outra operação em andamento. Aguarde a conclusão.")
+        async with self._lock:
+            if self.running or (self.outbox.busy() and not (grant and self.outbox.owned_by(route.tag))):
+                raise DesktopError("Conclua o envio pendente com /status.")
+            await authorize_project(self.gate, owner, self.project, route, grant=grant)
+            if self.route == route:
+                self.route = self.session = None
+
+    async def choose(self, owner, route):
+        if self._lock.locked():
+            raise DesktopError("Conclua a confirmação no PC antes de escolher outra conta.")
+        async with self._lock:
+            if self.running or (self.outbox.busy() and not self.outbox.owned_by(route.tag)):
+                raise DesktopError("Conclua o envio na conta anterior. Use /status.")
+            verify_route(self.gate, owner, self.project, route)
+            async with asyncio.timeout(25), profile_connection(route.profile_id) as rpc:
+                identity = await verify_identity(rpc, self.gate, owner, route)
+            verify_route(self.gate, owner, self.project, route)
+            self.route, self.session = route, identity.session
+
+    async def _bound(self, rpc, owner, route, *, quota=False):
+        self._check(owner, route)
+        identity = await verify_identity(rpc, self.gate, owner, route, quota=quota)
+        self._check(owner, route)
+        if identity.session != self.session:
+            raise DesktopError("O login mudou. Selecione a conta novamente em /accounts.")
+        return ExecutionIdentity(route.number, route.tag, identity.session, identity.workspace_type)
+
+    @asynccontextmanager
+    async def _connection(self, user_id, writing=False):
+        if writing:
+            raise DesktopError("Use a confirmação de envio da conta selecionada.")
+        if self.running:
+            raise DesktopError("Execução em andamento. Aguarde o encerramento e consulte /status.")
+        route = self.route
+        if not route:
+            async with super()._connection(user_id) as pair:
+                yield pair
+            return
+        self._check(user_id, route)
+        async with asyncio.timeout(40), self.worker(route.profile_id) as rpc:
+            account = await self._bound(rpc, user_id, route)
+            yield rpc, account
+            await self._bound(rpc, user_id, route)
+
+    async def history(self, user_id, thread_id, cursor=None, *, previous=None):
+        route = self.route
+        view, name, body, older = await super().history(user_id, thread_id, cursor, previous=previous)
+        if route != self.route:
+            raise DesktopError("Seleção alterada. Use /refresh.")
+        method = None
+        if route and view.method and view.status == ("notLoaded", "completed"):
+            method = "turn/start"
+        return replace(view, method=method), name, body, older
+
+    async def _check_head(self, rpc, owner, route, expected, *, resumed=False):
+        tid = expected.thread_id
+        account = await self._bound(rpc, owner, route)
+        if not resumed:
+            await self._visible(rpc, tid)
+        thread, turn, _ = await self._read(rpc, tid, full=False)
+        current = revision(thread, turn, account)
+        state = ("idle" if resumed else "notLoaded", "completed")
+        if (not current.method or current.status != state
+                or replace(current, method="turn/start", status=expected.status) != expected):
+            raise DesktopError("A conversa ou a conta mudou. Use /refresh antes de confirmar.")
+        if (await rpc.call("thread/queue/list", {"threadId": tid, "limit": 1}))["data"]:
+            raise DesktopError("Há uma mensagem na fila original. Conclua o envio no PC.")
+        return thread
+
+    async def send(self, user_id, expected, text):
+        if (expected.method != "turn/start" or expected.status != ("notLoaded", "completed")
+                or not text.strip() or not self.route):
+            raise DesktopError("Selecione uma conta em /accounts e abra o turno mais recente.")
+        check_visible(text)
+        if self._lock.locked():
+            raise DesktopError("Outra operação está em andamento. Use /refresh depois de concluí-la.")
+        async with self._lock:
+            self._check(user_id, self.route)
+            if self.running or self.outbox.busy():
+                raise DesktopError("Já há uma mensagem em acompanhamento. Consulte /status.")
+            receipt = self.outbox.reserve(expected.thread_id, self.route.tag)
+            accepted = asyncio.get_running_loop().create_future()
+            task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted))
+            self.running = (receipt, task)
+        try:
+            return await accepted
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+
+    async def _execute(self, owner, route, expected, text, receipt, accepted):
+        attempted = False
+        tid = receipt.thread_id
+        try:
+            with registration_lock():
+                self._check(owner, route)
+                async with self.worker(route.profile_id) as rpc:
+                    async with asyncio.timeout(65):
+                        await self.handoff(tid, rpc)
+                        await self._bound(rpc, owner, route, quota=True)
+                        thread = await self._check_head(rpc, owner, route, expected)
+                        await rpc.resume(thread, self.project)
+                        await self.handoff(tid, rpc)
+                        await self._check_head(rpc, owner, route, expected, resumed=True)
+                        self._check(owner, route)
+                        attempted = True
+                        turn_id = await rpc.start_turn(tid, receipt.client_id, text)
+                        self.outbox.mark(receipt, "running")
+                        accepted.set_result(receipt.client_id)
+                    async with asyncio.timeout(900):
+                        await self._watch(rpc, turn_id, owner, route, tid)
+                        await self._bound(rpc, owner, route)
+        except Exception as exc:
+            logger.warning("Execução de conversa interrompida (%s)", type(exc).__name__)
+            if not accepted.done():
+                if attempted:
+                    notice = "Envio sem confirmação. Confira /status antes de repetir."
+                elif isinstance(exc, DesktopError):
+                    notice = str(exc)
+                else:
+                    notice = "Não foi possível preparar a sessão de conversa no PC."
+                accepted.set_exception(DesktopError(notice))
+        finally:
+            if not attempted:
+                self.outbox.finish(receipt)
+            if not accepted.done():
+                accepted.cancel()
+            self.running = None
+
+    async def _watch(self, rpc, turn_id, owner, route, tid):
+        pending = asyncio.create_task(rpc.completed(turn_id))
+        try:
+            while True:
+                if (await asyncio.wait([pending], timeout=5))[0]:
+                    return await pending
+                self._check(owner, route)
+                await self.handoff(tid, rpc)
+        finally:
+            if not pending.done():
+                pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
+    async def status(self, user_id, tid, client_id=None):
+        if self.running and self.running[0].thread_id == tid:
+            self._check(user_id, self.route)
+            return ("running", "") if client_id in (None, self.running[0].client_id) else ("none", "")
+        return await super().status(user_id, tid, client_id)
+
+    async def acknowledge(self, user_id, tid, client_id):
+        if self.running:
+            raise DesktopError("Aguarde o encerramento da execução atual.")
+        await super().acknowledge(user_id, tid, client_id)
+
+    async def stop_worker(self):
+        if self.running:
+            task = self.running[1]
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        self.route = self.session = self.selected = None
