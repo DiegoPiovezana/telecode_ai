@@ -81,6 +81,7 @@ class Availability:
     remaining: tuple
     relative: str
     eligible: bool
+    retry_at: int | None = None
 
 
 def availability(data, now):
@@ -150,7 +151,8 @@ def availability(data, now):
     relative = "\n".join(line.split(" (")[0] for line in lines)
     wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None
     eligible = data.get("ordinaryUsageAllowed") is True and all(v is not None and v > 0 for v in (short, week))
-    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible)
+    retry = max((stamp for balance, stamp in ((short, soon), (week, end)) if balance == 0 and stamp), default=None)
+    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry)
 
 
 def format_limits(data, now):

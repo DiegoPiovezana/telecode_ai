@@ -15,13 +15,22 @@ from core.alert_signals import read_signals, turn_key
 from core.conversation_routes import project_key
 from core.desktop import Desktop
 from core.desktop_alerts import activity, live_status
+from core.desktop_events import EventTail
 from core.desktop_profiles import profile, workspace_label
 from core.desktop_rpc import DesktopError, canonical_id
 from core.telegram_settings import alerts_enabled, names
 from core.usage_profiles import account_emails, list_accounts, scope_for
 
 logger = logging.getLogger(__name__)
+GOALS = {"complete": "goal_done", "blocked": "blocked", "budget_limited": "budget",
+         "usage_limited": "usage"}
 EVENTS = {
+    "goal_done": "✅ Objetivo concluído",
+    "blocked": "⚠️ Objetivo bloqueado",
+    "budget": "🟠 Orçamento de tokens do objetivo esgotado",
+    "context": "🟠 Limite de contexto atingido",
+    "usage": "🔴 Limite de uso atingido",
+    "attention": "🔔 O Codex pediu sua atenção",
     "completed": "✅ Turno concluído",
     "failed": "❌ Falha na conversa",
     "interrupted": "⏹ Turno interrompido",
@@ -29,6 +38,7 @@ EVENTS = {
     "question": "❓ Pedido de resposta no PC",
 }
 BALANCE = {
+    "recovered": "🟢 Cota disponível novamente",
     "weekly": "🔴 Limite semanal esgotado",
     "short": "🟠 Limite de 5h esgotado",
     "error": "⚠️ Falha ao consultar limites. Confira a sessão em /accounts.",
@@ -105,13 +115,20 @@ class Alerts:
 
     def reset(self, binding):
         self.binding = binding
-        self.since = int(time.time())
+        self.since = time.time()
+        self.tails = EventTail(self.since)
+        self.goals = {}
+        self.blocked = set()
+        self.recent = {}
+        self.next_quota = 300
+        self.due = {}
         self.turns = {}
         self.waiting = {}
         self.accounts = {}
         self.errors = {}
         self.pending = deque(maxlen=100)
         self.next_live = 0
+        self.next_delivery = 0
         self.seen_signals = {}
 
     def bind(self):
@@ -122,6 +139,15 @@ class Alerts:
             if alerts_enabled(gate, owner, scope):
                 return owner, scope
 
+    def enqueue(self, tag, event, item):
+        now = time.monotonic()
+        self.recent = {k: v for k, v in self.recent.items() if now - v < 45}
+        key = (item.tid, item.turn, event)
+        if key in self.recent:
+            return
+        self.recent[key] = now
+        self.pending.append((tag, event, item))
+
     async def conversations(self, owner, scope):
         service = self.service
         if not service.project:
@@ -130,18 +156,34 @@ class Alerts:
         allowed = set(service.gate.desktop_tags(owner))
         if isinstance(service, AccountDesktop):
             allowed.update(row.tag for row in service.routes(owner) if row.granted)
+        if self.bind() != (owner, scope):
+            return
+        extras = await asyncio.to_thread(self.tails.poll, rows, allowed)
         latest, legacy = {}, {}
+        goals = {}
         for tid, item in rows.items():
             latest[tid] = (item.turn, item.status, item.tag)
             before = self.turns.get(tid)
-            if (before == latest[tid] or item.status not in EVENTS
-                    or (not before and (not item.completed or item.completed < self.since))
-                    or (before and before[2] != item.tag) or service.outbox.pending(tid)):
+            changed = before != latest[tid] and (before or (item.completed and item.completed >= self.since))
+            event = item.status if changed and item.status in EVENTS else None
+            if item.goal:
+                gid, goal, updated = item.goal
+                goals[tid] = (gid, goal)
+                if goal in ("active", "blocked", "usage_limited", "budget_limited") and event == "completed":
+                    event = None
+                if (goal in GOALS and self.goals.get(tid) != goals[tid]
+                        and updated >= self.since * 1000):
+                    event = GOALS[goal]
+            extra = extras.get(tid)
+            if extra and event not in ("budget", "usage", "blocked", "goal_done"):
+                event = extra
+            if (not event or (before and before[2] != item.tag) or service.outbox.pending(tid)):
                 continue
             if item.tag in allowed:
-                self.pending.append((item.tag, item.status, item))
+                self.enqueue(item.tag, event, item)
             elif not item.tag:
-                legacy[tid] = item
+                legacy[tid] = (item, event)
+        self.goals = goals
         self.turns = latest
         try:
             signals = await asyncio.to_thread(read_signals, service.project)
@@ -154,12 +196,12 @@ class Alerts:
                 continue
             key = turn_key(item.turn)
             signal = signals.get(key)
-            if not signal or signal[1] < self.since or self.seen_signals.get(key) == signal:
+            if not signal or signal[1] < int(self.since) or self.seen_signals.get(key) == signal:
                 continue
             if item.tag in allowed:
                 requests[tid] = (item.tag, signal[0])
             elif not item.tag:
-                legacy[tid] = item
+                legacy.setdefault(tid, (item, signal[0]))
         if not requests and not legacy and time.monotonic() < self.next_live:
             return
         self.next_live = time.monotonic() + 30
@@ -169,12 +211,12 @@ class Alerts:
         except (OSError, DesktopError, ValueError, KeyError):
             live = {tid: (tag, event) for tid, (tag, turn, event) in self.waiting.items()
                     if tid in rows and rows[tid].turn == turn and rows[tid].status == "inProgress"}
-        for tid, item in legacy.items():
+        for tid, (item, event) in legacy.items():
             if tid in live and live[tid][1] == "visible":
-                if item.status == "inProgress":
-                    requests[tid] = (live[tid][0], signals[turn_key(item.turn)][0])
+                if event in ("question", "approval"):
+                    requests[tid] = (live[tid][0], event)
                 else:
-                    self.pending.append((live[tid][0], item.status, item))
+                    self.enqueue(live[tid][0], event, item)
         live.update(requests)
         waiting = {}
         for tid, (tag, event) in live.items():
@@ -187,27 +229,33 @@ class Alerts:
                 key = turn_key(item.turn)
                 self.seen_signals[key] = signals[key]
             if waiting[tid] != self.waiting.get(tid) or tid in requests:
-                self.pending.append((tag, event, item))
+                self.enqueue(tag, event, item)
         self.waiting = waiting
         self.seen_signals = {key: value for key, value in self.seen_signals.items() if key in signals}
 
-    async def quotas(self, owner, scope):
+    async def quotas(self, owner, scope, *, scheduled=False):
         service = self.service
         gate = service.gate
         rows = list_accounts(gate, owner, scope)
         active = None
-        if any(not row.profile_id for row in rows):
+        now = time.monotonic()
+        self.due = {r.tag: self.due.get(r.tag, 0) for r in rows}
+        due = {tag for tag, deadline in self.due.items() if not scheduled or deadline <= now}
+        if any(not row.profile_id and row.tag in due for row in rows):
             try:
                 async with service.connector(allow_input=False) as rpc:
                     active = (await profile(gate, owner, rpc)).active
             except (DesktopError, OSError, ValueError):
                 pass
-        visible = {row.tag for row in rows if row.profile_id or row.tag == active}
+        visible = {row.tag for row in rows if row.tag in due and (row.profile_id or row.tag == active)}
         limits = {}
         await account_emails(gate, owner, scope, rows, visible, limits=limits,
                              active=active, desktop=service.connector)
         if self.bind() != (owner, scope):
             return
+        self.blocked.intersection_update(self.due)
+        for tag in due:
+            self.due[tag] = time.monotonic() + 300
         for row in rows:
             tag = row.tag
             if tag not in visible:
@@ -220,11 +268,23 @@ class Alerts:
             if self.errors[tag] == 1:
                 continue
             previous = self.accounts.get(tag)
+            if value in ("short", "weekly"):
+                self.blocked.add(tag)
+                if status.retry_at:
+                    self.due[tag] = time.monotonic() + min(300, max(30, status.retry_at - time.time() + 3))
+            elif value == "ok" and tag in self.blocked and status.eligible:
+                self.blocked.remove(tag)
+                value = "recovered"
             if value in BALANCE and value != previous and (previous is not None or value == "error"):
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
+        self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())
 
     async def deliver(self, owner, scope):
+        if time.monotonic() < self.next_delivery:
+            return
+        if len(self.pending) >= 5:
+            self.next_delivery = time.monotonic() + 15
         for _ in range(min(5, len(self.pending))):
             tag, event, item = self.pending.popleft()
             if self.bind() != (owner, scope) or self.app.bot_data.get("alerts") is not self:
@@ -234,8 +294,6 @@ class Alerts:
                 if not permitted(service, owner, scope, tag) or service.outbox.pending(item.tid):
                     continue
                 if self.turns.get(item.tid) != (item.turn, item.status, item.tag):
-                    continue
-                if event in ("approval", "question") and self.waiting.get(item.tid) != (tag, item.turn, event):
                     continue
                 token = link(service, owner, scope, item.tid, tag)
                 text = f"{EVENTS[event]}\n\n💬 {item.name}\n📁 {service.project.name[:60]}"
@@ -264,10 +322,10 @@ class Alerts:
                 bound = self.bind()
                 if not bound or bound != self.binding or getattr(self.service, "running", None):
                     continue
-                await self.quotas(*bound)
+                await self.quotas(*bound, scheduled=True)
             except Exception as exc:
                 logger.warning("Consulta de alertas de conta indisponível (%s)", type(exc).__name__)
-            await asyncio.sleep(280)
+            await asyncio.sleep(self.next_quota - 20)
 
     async def close_signals(self):
         if self.service.project:
@@ -280,7 +338,7 @@ class Alerts:
         accounts = asyncio.create_task(self.account_loop())
         try:
             while True:
-                await asyncio.sleep(15)
+                await asyncio.sleep(5)
                 try:
                     bound = self.bind()
                     if self.binding != bound:

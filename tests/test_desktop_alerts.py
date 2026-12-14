@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import time
+from datetime import datetime, timezone
 import subprocess
 import sys
 from pathlib import Path
@@ -167,9 +169,9 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
     async def test_read_only_index_filters_and_latest(self):
         with closing(sqlite3.connect(self.root / "state_5.sqlite")) as db:
             db.execute("CREATE TABLE threads(id, name, creator_user_id, creator_account_id, cwd, archived, "
-                       "source, model_provider, attached_thread_parent_id, history_mode)")
+                       "source, model_provider, attached_thread_parent_id, history_mode, rollout_path)")
             db.execute("CREATE TABLE thread_spawn_edges(child_thread_id)")
-            db.execute("INSERT INTO threads VALUES (?, ?, 'usr', 'B', ?, 0, 'vscode','openai',NULL,'paginated')",
+            db.execute("INSERT INTO threads VALUES (?, ?, 'usr', 'B', ?, 0, 'vscode','openai',NULL,'paginated',NULL)",
                        (self.tid, "exemplo@example.test", str(self.root)))
             db.commit()
         with closing(sqlite3.connect(self.root / "thread_history_1.sqlite")) as db:
@@ -177,7 +179,12 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
             db.executemany("INSERT INTO thread_turns VALUES (?, ?, ?, ?, 123)",
                            [(self.tid, "a", "completed", 1), (self.tid, "b", "failed", 2)])
             db.commit()
+        with closing(sqlite3.connect(self.root / "goals_1.sqlite")) as db:
+            db.execute("CREATE TABLE thread_goals(thread_id, goal_id, status, updated_at_ms)")
+            db.execute("INSERT INTO thread_goals VALUES (?,?,?,?)", (self.tid, "g", "active", 100))
+            db.commit()
         result = activity(self.service, 42, self.root)[self.tid]
+        self.assertEqual(result.goal, ("g", "active", 100))
         self.assertEqual(result.tag, self.item.tag)
         self.assertEqual(result.status, "failed")
         self.assertNotIn("@", result.name)
@@ -221,3 +228,96 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         fire()
         self.assertFalse(read_signals(self.root))
         self.b.start_turn.assert_not_called()
+
+    async def test_goal_defers_completion_and_reports_transitions_once(self):
+        await self.tick()
+        for state, label in [("active", None), ("blocked", "bloqueado"), ("budget_limited", "tokens"),
+                             ("usage_limited", "Limite de uso"), ("complete", "Objetivo concluído")]:
+            self.bot.send_message.reset_mock()
+            self.rows[self.tid] = replace(self.item, status="completed", goal=("g", state, time.time()*1000))
+            await self.tick()
+            await self.tick()
+            if label:
+                self.bot.send_message.assert_awaited_once()
+                self.assertIn(label, self.bot.send_message.await_args.kwargs["text"])
+            else:
+                self.bot.send_message.assert_not_called()
+
+    async def test_recovery_requires_fresh_positive_balances_and_identity(self):
+        async def poll():
+            await self.monitor.quotas(42, self.scope)
+            await self.monitor.deliver(42, self.scope)
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=100, resetsAt=int(time.time()) + 60)
+        await poll()
+        self.assertLess(self.monitor.next_quota, 65)
+        bucket["primary"]["usedPercent"] = 10
+        bucket["secondary"]["usedPercent"] = None
+        await poll()
+        bucket["secondary"]["usedPercent"] = 5
+        self.b.data["ordinaryUsageAllowed"] = False
+        await poll()
+        self.bot.send_message.assert_not_called()
+        self.b.data["ordinaryUsageAllowed"] = True
+        await poll()
+        await poll()
+        self.bot.send_message.assert_awaited_once()
+        self.assertIn("Cota disponível novamente", self.bot.send_message.await_args.kwargs["text"])
+        self.assertIn("Conta 2", self.bot.send_message.await_args.kwargs["text"])
+
+    async def test_desktop_events_partial_records_duplicates_and_limits(self):
+        self.monitor.tails.root = self.root / "sessions"
+        parent = self.monitor.tails.root / "2026/12/14"
+        parent.mkdir(parents=True)
+        path = parent / f"rollout-test-{self.tid}.jsonl"
+        self.rows[self.tid] = replace(self.item, path=str(path))
+
+        def encode(kind, **payload):
+            return json.dumps(dict(type=kind, payload=payload, timestamp=datetime.now(timezone.utc).isoformat()))
+
+        first = encode("session_meta", originator="Codex Desktop", id=self.tid)
+        question = encode("response_item", type="function_call", name="request_user_input_async",
+                          arguments="hidden secret")
+        path.write_text(first + "\n" + question[:-2])
+        await self.tick()
+        self.bot.send_message.assert_not_called()
+        with path.open("a") as f:
+            f.write(question[-2:] + "\n")
+        self.live.return_value = {self.tid: (self.item.tag, "question")}
+        await self.tick()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertNotIn("hidden secret", repr(self.bot.send_message.await_args))
+        with path.open("a") as f:
+            f.write(encode("event_msg", type="turn_aborted", reason="context_window_exceeded") + "\n")
+        self.live.return_value = {}
+        self.rows[self.tid] = replace(self.rows[self.tid], status="failed")
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 2)
+        self.assertIn("Limite de contexto", self.bot.send_message.await_args.kwargs["text"])
+
+    async def test_no_rollout_access_without_grant_or_matching_identity(self):
+        from core.desktop_events import EventTail
+        tails = EventTail(0, self.root)
+        folder = self.root / "sessions/2026/12/14"
+        folder.mkdir(parents=True)
+        path = folder / f"rollout-private-{self.tid}.jsonl"
+        row = replace(self.item, path=str(path))
+        with patch.object(tails, "read") as read:
+            self.assertFalse(tails.poll({self.tid: row}, set()))
+            read.assert_not_called()
+        for header in (dict(originator="Codex Desktop", id=str(uuid4())),
+                       dict(originator="Codex Desktop", id=self.tid, agent_role="worker"),
+                       dict(originator="cli", id=self.tid)):
+            path.write_text(json.dumps(dict(type="session_meta", payload=header)) + "\n")
+            self.assertFalse(tails.poll({self.tid: row}, {row.tag}))
+            self.assertNotIn(self.tid, tails.positions)
+
+    async def test_early_check_only_queries_due_profile(self):
+        await self.monitor.quotas(42, self.scope)
+        self.a.wait.reset_mock()
+        self.b.wait.reset_mock()
+        self.monitor.due[self.accounts[1].tag] = 0
+        await self.monitor.quotas(42, self.scope, scheduled=True)
+        self.a.wait.assert_not_called()
+        self.b.wait.assert_awaited_once()

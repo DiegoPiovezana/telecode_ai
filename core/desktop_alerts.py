@@ -1,4 +1,4 @@
-"""Sinais locais de leitura. Nunca responder a RPCs, abrir rollouts ou executar turnos."""
+"""Sinais locais de leitura. Índices de conversas e objetivos em modo somente leitura."""
 
 import asyncio
 import json
@@ -22,6 +22,8 @@ class Activity:
     name: str
     tag: str | None
     completed: int | None = None
+    path: str | None = None
+    goal: tuple | None = None
 
 
 def _uri(home, filename):
@@ -43,8 +45,15 @@ def activity(service, owner, home=None):
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("ATTACH DATABASE ? AS history", (_uri(home, "thread_history_1.sqlite"),))
-        for tid, name, user, account, turn, status, completed in db.execute("""
-            SELECT t.id, t.name, t.creator_user_id, t.creator_account_id, h.turn_id, h.status, h.completed_at
+        goals = {}
+        if (home / "goals_1.sqlite").is_file():
+            db.execute("ATTACH DATABASE ? AS goals", (_uri(home, "goals_1.sqlite"),))
+            goals = {tid: (gid, state, stamp) for tid, gid, state, stamp in db.execute("""
+                SELECT g.thread_id, g.goal_id, g.status, g.updated_at_ms FROM goals.thread_goals g
+                JOIN main.threads t ON t.id = g.thread_id WHERE t.cwd COLLATE NOCASE IN (?, ?) AND NOT t.archived
+                """, (folder, "\\\\?\\" + folder))}
+        for tid, name, user, account, turn, status, completed, path in db.execute("""
+            SELECT t.id, t.name, t.creator_user_id, t.creator_account_id, h.turn_id, h.status, h.completed_at, t.rollout_path
             FROM main.threads t
             JOIN history.thread_turns h ON h.thread_id=t.id AND h.rollout_ordinal=(
                 SELECT max(x.rollout_ordinal) FROM history.thread_turns x WHERE x.thread_id=t.id)
@@ -66,7 +75,7 @@ def activity(service, owner, home=None):
                 name = ""
             if "@" in name or not name:
                 name = "Conversa " + tid[-8:]
-            result[tid] = Activity(tid, turn, status, name, tag, completed)
+            result[tid] = Activity(tid, turn, status, name, tag, completed, path, goals.get(tid))
     return result
 
 
