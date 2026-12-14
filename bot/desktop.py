@@ -9,8 +9,10 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
 from bot.access import authorize
+from bot.desktop_usage import usage_command
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
+from core.usage_profiles import list_accounts, scope_for
 
 logger = logging.getLogger(__name__)
 PAGE_TTL = 600
@@ -53,7 +55,7 @@ async def show_chats(update, context, cursor=None):
         buttons.append(("Mais conversas", ("list", older)))
     if cursor:
         buttons.append(("Início", ("list", None)))
-    buttons.append(("Contas", ("accounts",)))
+    buttons.extend([("Contas", ("accounts",)), ("Uso e limites", ("usage",))])
     text = ("Conversas do PC\nAbra uma conversa para consultar as mensagens originais."
             if chats else "Nenhuma conversa disponível neste projeto.")
     await panel(update, context, text, buttons)
@@ -103,18 +105,28 @@ async def show_accounts(update, context, page=None):
     context.user_data.pop("target", None)
     account = await service.accounts(update.effective_user.id)
     number = account.number
+    # Os espaços só de limites não recebem um número de autorização de conversas.
+    owner = update.effective_user.id
+    extra = []
+    try:
+        scope = scope_for(service.gate, owner)
+        extra = [(row.label, row.kind) for row in list_accounts(service.gate, owner, scope)
+                 if row.number is None]
+    except (DesktopError, OSError, ValueError, TypeError):
+        pass  # Preservar o menu de conversas se o cadastro de limites estiver indisponível.
     count = len(account.tags)
-    last = (count - 1) // ACCOUNTS_PER_PAGE
+    last = (count + len(extra) - 1) // ACCOUNTS_PER_PAGE
     if page is None:
         page = ((number or 1) - 1) // ACCOUNTS_PER_PAGE
     page = min(page, last)
     start = page * ACCOUNTS_PER_PAGE
-    visible = account.entries[start:start + ACCOUNTS_PER_PAGE]
-    lines = [f"Contas autorizadas · {count}", ""]
+    visible = (account.entries + tuple(extra))[start:start + ACCOUNTS_PER_PAGE]
+    lines = [f"Contas autorizadas · {count} para conversas", f"Só limites · {len(extra)}" if extra else ""]
     buttons = []
     for index, (label, category) in enumerate(visible, start=start + 1):
-        row = f"Conta {index} · {label or 'E-mail indisponível'} · {workspace_label(category)}"
-        lines.append(f"✅ {row} · Ativa no PC" if index == number else row)
+        title = f"Conta {index}" if index <= count else "Só limites"
+        row = f"{title} · {label or 'E-mail indisponível'} · {workspace_label(category)}"
+        lines.append(f"✅ {row} · Ativa no servidor local" if index == number else row)
     if last:
         lines.append(f"\nPágina {page + 1} de {last + 1}")
         if page:
@@ -124,7 +136,7 @@ async def show_accounts(update, context, page=None):
     lines.append("")
     if number:
         if number <= start or number > start + len(visible):
-            lines.append(f"A Conta {number} está ativa no PC.")
+            lines.append(f"A Conta {number} está ativa no servidor local.")
         if service.selected == account.stamp:
             lines.append(f"O bot está usando a Conta {number}.")
             previous = context.user_data.get("link")
@@ -134,11 +146,14 @@ async def show_accounts(update, context, page=None):
             lines.append(f"Confirme a Conta {number} para usá-la no Telegram.")
             buttons.append((f"Confirmar Conta {number}", ("select", account)))
     else:
-        lines.append("A conta ativa no PC ainda não está autorizada. Use registrar_conta.cmd no PC.")
-    if any(label is None or category is None for label, category in visible):
+        lines.append("A conta ativa no servidor local ainda não está autorizada. Use registrar_conta.cmd no PC.")
+    if any(label is None or category is None for label, category in visible[:max(0, count - start)]):
         lines.append("Para atualizar um cadastro antigo, selecione o espaço no PC e execute registrar_conta.cmd.")
-    lines.append("\nPara trocar, conclua os envios pendentes, selecione a conta no PC e toque em Verificar conta.")
-    buttons.extend([("Verificar conta", ("accounts",)), ("Conversas", ("list", None))])
+    lines.append("\nO servidor de conversas pode usar uma conta diferente da janela do Codex.")
+    lines.append("Para adicionar uma conta só para limites, abra /usage.")
+    lines.append("Para trocar, conclua os envios pendentes, selecione a conta no PC e toque em Verificar conta.")
+    buttons.extend([("Verificar conta", ("accounts",)), ("Conversas", ("list", None)),
+                    ("Uso e limites", ("usage",))])
     await panel(update, context, "\n".join(lines), buttons)
 
 
@@ -215,6 +230,8 @@ async def dispatch(update, context):
             return await show_history(update, context, *args)
         if action == "accounts":
             return await show_accounts(update, context, *args)
+        if action == "usage":
+            return await usage_command(update, context)
         if action == "select":
             number = await context.bot_data["desktop"].select(user_id, args[0])
             previous = context.user_data.get("link")
@@ -261,7 +278,13 @@ async def dispatch(update, context):
     cmd = text.split(maxsplit=1)[0].split("@")[0].lower() if text.strip() else ""
     if cmd == "/accounts":
         return await show_accounts(update, context)
-    if cmd in ("/start", "/help", "/chats"):
+    if cmd == "/help":
+        return await update.effective_message.reply_text(
+            "Desktop · comandos privados\n/chats · conversas originais\n/refresh · último turno\n"
+            "/status · envio confirmado\n/accounts · contas de conversas\n"
+            "/usage · limites e cadastro de contas no PC\n/lock · revogar o pareamento",
+            protect_content=True)
+    if cmd in ("/start", "/chats"):
         return await show_chats(update, context)
     tid = context.user_data.get("selected")
     if cmd == "/status" and tid:
@@ -301,6 +324,8 @@ def build_desktop_application(token, desktop):
     app = Application.builder().token(token).concurrent_updates(False).build()
     app.bot_data["desktop"] = desktop
     app.add_handler(TypeHandler(Update, authorize), group=-1)
+    app.add_handler(CommandHandler(["usage", "quota"], usage_command))
+    app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^pc:"))
     app.add_handler(CommandHandler(["start", "chats", "history", "refresh", "help", "accounts", "status"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))

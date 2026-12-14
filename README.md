@@ -2,6 +2,8 @@
 
 No Windows, o modo Desktop abre as conversas originais do Codex no Telegram e permite continuar uma delas por texto, com confirmação. O modo isolado usa um perfil separado para novas tarefas e anexos.
 
+Consulte o [guia de comandos](COMANDOS.md), o [cadastro e diagnóstico de limites](LIMITES.md) e as [orientações para o Codex](AGENTS.md).
+
 ## Início no Windows
 
 Use Python 3.11 ou mais recente, Codex com o App Server local disponível e uma conversa privada com o seu bot. No PowerShell, na pasta do projeto, prepare o ambiente na primeira instalação.
@@ -38,13 +40,19 @@ Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --pro
 3. **Enviar e receber esta resposta** atualiza a confirmação por até 2 min 30 s, apenas com a resposta desse pedido. **Enviar e consultar manualmente** aguarda que você use `/status`. Para respostas longas, use `/refresh` e avance pelas partes do turno.
 4. Mantenha a mesma conta ativa até o fim. Se o envio ficar na fila, abra a conversa original no PC e resolva ali eventuais pedidos de aprovação. Se a conexão cair, abra a mesma conversa com `/chats` e consulte `/status`. O bot não repete o envio automaticamente. Se o resultado continuar incerto, confira a fila e o turno no PC antes de encerrar o recibo local. Isso não cancela o pedido no Codex.
 
-O [App Server](https://learn.chatgpt.com/docs/app-server) é consultado pelo proxy local. O bot solicita os itens completos de cada turno (`itemsView=full`) e encaminha apenas o novo texto por `thread/queue/add`, com o ID original da conversa. A fila é experimental. O proxy pode indicar `notLoaded` enquanto outro processo mantém a conversa aberta. O bot não cria outra sessão, não reescreve o histórico, não produz resumos e não controla a compactação interna do Codex.
+O [App Server](https://learn.chatgpt.com/docs/app-server) é consultado pelo proxy local. O bot solicita os itens completos de cada turno (`itemsView=full`) e encaminha apenas o novo texto por `thread/queue/add`, com o ID original da conversa. A fila é experimental. O proxy pode indicar `notLoaded` enquanto outro processo mantém a conversa aberta. Para continuar uma conversa, o bot não cria outra sessão, não reescreve o histórico, não produz resumos e não controla a compactação interna do Codex.
 
 O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens longas em partes, mantém anexos, raciocínio e saídas de ferramentas no PC e bloqueia alguns padrões de credenciais. Essa filtragem é incompleta. Não abra conversas confidenciais no Telegram. Não há espelhamento automático de outras conversas. Os recibos em `data/desktop-queue.sqlite` guardam identificadores opacos e o estado do envio, sem o texto das mensagens.
 
+## Limites de várias contas
+
+No Telegram privado, envie `/usage` ou `/quota`. Toque em **Adicionar conta no PC**, autorize no computador, escolha o espaço no login oficial e confirme a máscara e o tipo no Windows. Repita para cada espaço. Você também pode abrir [configurar_uso.cmd](configurar_uso.cmd) diretamente no PC. A opção **Atualizar limites** consulta o saldo disponível de 5h e semanal, os horários de renovação e os resets bancados. A consulta preserva a conta do Desktop e a conversa aberta.
+
+As sessões de limites usam perfis separados do Codex com o cofre do Windows. O botão não concede acesso a conversas. Para conferir localmente execute `.\.venv\Scripts\python.exe run.py --usage-check`. Veja os [comandos e as etapas de login](COMANDOS.md) e as [proteções e limitações](LIMITES.md).
+
 ## Trocar de conta
 
-No modo Desktop, `/accounts` lista cada espaço autorizado com o e-mail parcialmente oculto e o tipo, como **Pessoal** ou **Business**. O ✅ indica o espaço ativo no Codex do PC. O painel informa separadamente se o bot já usa essa conta ou aguarda confirmação. Toque em **Verificar conta** para atualizar a lista.
+No modo Desktop, `/accounts` lista cada espaço autorizado com o e-mail parcialmente oculto e o tipo, como **Pessoal** ou **Business**. O ✅ indica o espaço ativo no servidor local de conversas. A janela do Codex pode mostrar outro espaço. Os perfis marcados **Só limites** não autorizam o acesso ao histórico. O painel informa separadamente se o bot já usa essa conta ou aguarda confirmação. Toque em **Verificar conta** para atualizar a lista.
 
 Se o mesmo e-mail tiver um espaço Pessoal e outro Business, autorize cada um no PC. Cada combinação de usuário e espaço recebe um número próprio. O bot usa os [tipos de plano do Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/account.rs#L10-L52) e, quando disponível, o tipo do espaço selecionado. A lista, o histórico e a confirmação de envio mostram o tipo sem divulgar o nome da organização.
 

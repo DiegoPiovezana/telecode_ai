@@ -110,6 +110,7 @@ class AccessGate:
         data.pop("desktop_accounts", None)
         data.pop("desktop_labels", None)
         data.pop("desktop_workspace_types", None)
+        data["usage_epoch"] = secrets.token_hex(16)
         data["paired_user_id"] = user_id
         data["pair_proof"] = self._pair_proof(data["key"], user_id)
         if desktop_identity:
@@ -155,6 +156,20 @@ class AccessGate:
     def _account_proof(data, fingerprint):
         value = f"desktop-account:v1:{data['pair_proof']}:{data['desktop_proof']}:{fingerprint}"
         return hmac.new(data["key"].encode("ascii"), value.encode(), hashlib.sha256).hexdigest()
+
+    def usage_scope(self, user_id):
+        """Um novo pareamento invalida os perfis de limites, mesmo com o mesmo ID."""
+        data = self._bound_data(user_id)
+        epoch = data.get("usage_epoch", "legacy")
+        return self._account_proof(data, f"usage-scope:v1:{epoch}")
+
+    def usage_catalog_proof(self, user_id, scope, records):
+        data = self._bound_data(user_id)
+        payload = json.dumps(records, sort_keys=True, separators=(",", ":"))
+        return self._account_proof(data, f"usage-catalog:v1:{scope}:{payload}")
+
+    def desktop_tags(self, user_id):
+        return tuple(self._bound_data(user_id).get("desktop_accounts", []))
 
     def desktop_accounts(self, user_id, fingerprint):
         data = self._bound_data(user_id)
@@ -213,7 +228,7 @@ class AccessGate:
     def unpair(self):
         data = self._read()
         if data:
-            for key in ("paired_user_id", "pair_proof", "desktop_proof", "desktop_accounts",
+            for key in ("paired_user_id", "pair_proof", "desktop_proof", "desktop_accounts", "usage_epoch",
                         "desktop_labels", "desktop_workspace_types", "authorized_user_id", "authorization_proof"):
                 data.pop(key, None)
             self._save(data)

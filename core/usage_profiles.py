@@ -1,0 +1,211 @@
+"""Cadastro local para /usage. Um vínculo de limites nunca concede acesso a conversas."""
+
+import asyncio
+import ctypes
+import hmac
+import json
+import os
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from core.access_key import WORKSPACE_TYPES, _valid_label
+from core.desktop_profiles import login, workspace_label, workspace_type
+from core.desktop_rpc import DesktopError
+from core.usage_rpc import LIMIT_PARAMS, profile_connection, retire_profile, usage_root
+
+
+@dataclass(frozen=True)
+class UsageAccount:
+    tag: str = field(repr=False)
+    label: str | None
+    kind: str | None
+    number: int | None = None
+    profile_id: str | None = field(default=None, repr=False)
+
+
+def scope_for(gate, owner):
+    try:
+        if owner and gate.paired_user_id() == owner:
+            return gate.usage_scope(owner)
+    except ValueError:
+        pass
+    raise DesktopError("Consulta bloqueada. Confira o pareamento no PC.")
+
+
+def verify_scope(gate, owner, scope):
+    if scope_for(gate, owner) != scope:
+        raise DesktopError("O pareamento mudou. Abra /usage novamente.")
+
+
+def catalog_path(scope, root=None):
+    if not re.fullmatch("[0-9a-f]{64}", scope):
+        raise DesktopError("Pareamento inválido.")
+    return (root or usage_root()) / (scope + ".json")
+
+
+def read_catalog(gate, owner, scope, root=None):
+    path = catalog_path(scope, root)
+    if not path.exists():
+        return {}
+    if path.resolve() != path:
+        raise DesktopError("O cadastro de limites foi redirecionado.")
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(catalog, dict):
+        raise DesktopError("Cadastro de limites inválido.")
+    proof, result = catalog.get("proof"), catalog.get("entries")
+    if (not isinstance(proof, str) or not proof.isascii() or not isinstance(result, dict)
+            or not hmac.compare_digest(proof, gate.usage_catalog_proof(owner, scope, result))):
+        raise DesktopError("Cadastro de limites inválido.")
+    for tag, record in result.items():
+        if (not re.fullmatch("[0-9a-f]{64}", tag) or not isinstance(record, dict)
+                or not re.fullmatch("[0-9a-f]{32}", record.get("profile", ""))):
+            raise DesktopError("Cadastro de limites inválido.")
+    return result
+
+
+def write_catalog(gate, owner, scope, records, root=None):
+    verify_scope(gate, owner, scope)
+    proof = gate.usage_catalog_proof(owner, scope, records)
+    path = catalog_path(scope, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix("." + uuid4().hex + ".tmp")
+    try:
+        with temp.open("x", encoding="utf-8") as f:
+            json.dump({"entries": records, "proof": proof}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def list_accounts(gate, owner, scope, root=None):
+    verify_scope(gate, owner, scope)
+    tags = gate.desktop_tags(owner)
+    labels = gate.desktop_labels(owner)
+    kinds = gate.desktop_workspace_types(owner)
+    saved = read_catalog(gate, owner, scope, root)
+    entries = []
+    for tag in dict.fromkeys((*tags, *saved)):
+        record = saved.get(tag, {})
+        label = record.get("label")
+        kind = record.get("kind")
+        entries.append(UsageAccount(
+            tag, label if _valid_label(label) else labels.get(tag),
+            kind if isinstance(kind, str) and kind in WORKSPACE_TYPES else kinds.get(tag),
+            tags.index(tag) + 1 if tag in tags else None, record.get("profile")))
+    verify_scope(gate, owner, scope)
+    return tuple(entries)
+
+
+def identify(gate, owner, identity):
+    return gate.desktop_accounts(owner, identity.fingerprint)[1]
+
+
+async def checked_limits(rpc, gate, owner, scope, tag, identity):
+    """Vincular a cota à identidade antes e depois da consulta, inclusive em troca de sessão."""
+    verify_scope(gate, owner, scope)
+    if identify(gate, owner, identity) != tag:
+        raise DesktopError("O perfil conectado pertence a outro espaço.")
+    data = await rpc.call("account/rateLimits/read", LIMIT_PARAMS.copy())
+    after = await login(rpc)
+    verify_scope(gate, owner, scope)
+    expected = json.loads(identity.fingerprint)[1]
+    if identity != after or data.get("accountId") != expected:
+        raise DesktopError("O Codex não confirmou o espaço dos limites.")
+    snapshot = codex_bucket(data)
+    kind = workspace_type(snapshot.get("planType"))
+    if kind and identity.workspace_type and kind != identity.workspace_type:
+        raise DesktopError("O plano retornado pertence a outro tipo de espaço.")
+    return data
+
+
+def codex_bucket(data):
+    buckets = data.get("rateLimitsByLimitId")
+    snapshot = buckets.get("codex") if isinstance(buckets, dict) else None
+    if snapshot is None and not buckets:
+        snapshot = data.get("rateLimits")
+    if not isinstance(snapshot, dict) or snapshot.get("limitId") not in (None, "codex"):
+        return {}
+    return snapshot
+
+
+@contextmanager
+def registration_lock():
+    import msvcrt
+    root = usage_root()
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / "register.lock").open("a+b") as handle:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise DesktopError("Já existe um cadastro em andamento no PC.") from None
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def confirm_at_pc(text):
+    """Somente na sessão interativa do Windows. Não prosseguir em caso de timeout."""
+    if os.name != "nt":
+        return False
+    prompt = ctypes.WinDLL("user32").MessageBoxTimeoutW
+    prompt.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint,
+                       ctypes.c_ushort, ctypes.c_uint]
+    prompt.restype = ctypes.c_int
+    # Sim/Não, Não por padrão, primeiro plano e prazo de 90 segundos.
+    return prompt(None, text, "TeleCodeAI · Limites do Codex", 0x10000 | 0x100 | 0x24, 0, 90000) == 6
+
+
+async def enroll(gate, owner, scope, *, from_telegram=False):
+    """Abrir o fluxo nativo no PC. A página de retorno pertence ao Codex local."""
+    verify_scope(gate, owner, scope)
+    with registration_lock():
+        if from_telegram and not await asyncio.to_thread(
+                confirm_at_pc, "Você pediu para adicionar uma conta pelo Telegram?\n\n"
+                "Abrir o login privado neste PC para consultar limites? "
+                "A sessão será protegida pelo cofre do Windows. Nenhuma conversa será liberada."):
+            raise DesktopError("O cadastro não foi autorizado no PC.")
+        verify_scope(gate, owner, scope)
+        records = read_catalog(gate, owner, scope)
+        profile_id = uuid4().hex
+        created = committed = False
+        try:
+            async with profile_connection(profile_id, enroll=True) as rpc:
+                async with asyncio.timeout(580):
+                    created = True
+                    await rpc.sign_in()
+                    identity = await login(rpc)
+            # Reabrir o mesmo perfil antes de publicar o vínculo. Isso também testa o cofre.
+            verify_scope(gate, owner, scope)
+            tag = identify(gate, owner, identity)
+            async with asyncio.timeout(35):
+                async with profile_connection(profile_id) as rpc:
+                    saved = await login(rpc)
+                    if identity.fingerprint != saved.fingerprint or identity.workspace_type != saved.workspace_type:
+                        raise DesktopError("O espaço mudou durante o cadastro.")
+                    await checked_limits(rpc, gate, owner, scope, tag, saved)
+            label = identity.label or "E-mail indisponível"
+            if from_telegram and not await asyncio.to_thread(
+                    confirm_at_pc, f"Permitir consultas de limites para {label} · "
+                    f"{workspace_label(identity.workspace_type)} no Telegram pareado?\n\n"
+                    "O bot não poderá abrir conversas ou usar resets por este vínculo. "
+                    "Se já houver uma sessão de limites para este usuário e espaço, ela será substituída."):
+                raise DesktopError("Cadastro cancelado no PC.")
+            verify_scope(gate, owner, scope)
+            previous = records.get(tag, {}).get("profile")
+            records[tag] = {"profile": profile_id, "label": identity.label, "kind": identity.workspace_type}
+            write_catalog(gate, owner, scope, records)
+            committed = True
+        finally:
+            if created and not committed:
+                await retire_profile(profile_id)
+        if previous and previous != profile_id:
+            await retire_profile(previous)
+        verify_scope(gate, owner, scope)
+        return label, identity.workspace_type

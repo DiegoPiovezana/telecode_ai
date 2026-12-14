@@ -244,7 +244,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             text = reply.args[0]
             self.assertIn("Contas autorizadas · 2", text)
             self.assertIn("Conta 1 · fer***da@example.test", text)
-            self.assertIn("✅ Conta 2 · seg***da@example.test · Tipo indisponível · Ativa no PC", text)
+            self.assertIn("✅ Conta 2 · seg***da@example.test · Tipo indisponível · Ativa no servidor local", text)
             self.assertEqual(text.count("✅"), 1)
             self.assertIn("Confirme a Conta 2", text)
             self.assertIs(reply.kwargs["protect_content"], True)
@@ -312,7 +312,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             await dispatch(update, ctx)
             text = update.effective_message.reply_text.await_args.args[0]
             self.assertIn("Conta 1 · exe***lo@example.test · Pessoal", text)
-            self.assertIn("✅ Conta 2 · exe***lo@example.test · Business · Ativa no PC", text)
+            self.assertIn("✅ Conta 2 · exe***lo@example.test · Business · Ativa no servidor local", text)
             self.assertEqual(text.count("✅"), 1)
             for raw in ("nome privado", "company-id", "private-id", "exemplo@example.test"):
                 self.assertNotIn(raw, text)
@@ -330,7 +330,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             update.message.text = "/accounts"
             await dispatch(update, ctx)
             text = update.effective_message.reply_text.await_args.args[0]
-            self.assertIn("✅ Conta 1 · exe***lo@example.test · Pessoal · Ativa no PC", text)
+            self.assertIn("✅ Conta 1 · exe***lo@example.test · Pessoal · Ativa no servidor local", text)
             self.assertIn("Conta 2 · exe***lo@example.test · Business", text)
             self.assertNotIn("thread/queue/add", dict(self.rpc.calls))
             self.assertTrue(all(not p["refreshWorkspaceMetadata"] for m, p in self.rpc.calls
@@ -376,7 +376,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await dispatch(update, ctx)
         text = update.callback_query.edit_message_text.await_args.args[0]
         self.assertEqual(text.count("a***@example.test"), 10)
-        self.assertIn("A Conta 11 está ativa no PC.", text)
+        self.assertIn("A Conta 11 está ativa no servidor local.", text)
 
     async def test_reopens_original_history_with_full_items_and_cursors(self):
         names, cursor = await self.desktop.chats(42, "page")

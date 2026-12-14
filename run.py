@@ -136,6 +136,8 @@ def main():
     local = parser.add_mutually_exclusive_group()
     local.add_argument("--pair", nargs="?", const="", metavar="ID", help="parear no computador e sair")
     local.add_argument("--register-account", action="store_true", help="autorizar o login atual no PC")
+    local.add_argument("--usage-login", action="store_true", help="conectar um espaço para consultar limites")
+    local.add_argument("--usage-check", action="store_true", help="ver limites no PC sem enviar ao Telegram")
     local.add_argument("--unpair", action="store_true", help="revogar o pareamento local e sair")
     parser.add_argument("--project", type=Path, help="restringir o Desktop a uma pasta de projeto")
     parser.add_argument("--allow-input", action="store_true", help="permitir texto confirmado na fila original do projeto")
@@ -147,6 +149,12 @@ def main():
     token = Config.TELEGRAM_BOT_TOKEN
     if not token:
         parser.error("Configure TELEGRAM_BOT_TOKEN no .env antes de iniciar.")
+    if args.usage_login or args.usage_check:
+        if args.isolated:
+            parser.error("As consultas locais de limites usam o pareamento Desktop.")
+        from core.desktop_usage import local_usage
+        asyncio.run(local_usage(add=args.usage_login))
+        return
     if args.register_account:
         from core.desktop_profiles import register_local
         number = asyncio.run(register_local())

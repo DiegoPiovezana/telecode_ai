@@ -18,7 +18,7 @@ class DesktopError(Exception):
 
 class LocalRPC:
     READ = frozenset({"initialize", "account/read", "thread/list", "thread/read", "thread/turns/list",
-                      "accountSession/list", "thread/queue/list"})
+                      "accountSession/list", "thread/queue/list", "account/rateLimits/read"})
     MAX_MESSAGE = 16 * 1024 * 1024
 
     def __init__(self, process, *, allow_input=False):
@@ -57,6 +57,8 @@ class LocalRPC:
     async def call(self, method, params):
         if method not in self.READ and not (self.allow_input and method == "thread/queue/add"):
             raise DesktopError("Operação não autorizada no Desktop.")
+        if method == "account/rateLimits/read" and params != {"excludeResetCreditDetails": True}:
+            raise DesktopError("A consulta de limites aceita apenas a leitura do saldo.")
         if method == "accountSession/list" and params != {"refreshWorkspaceMetadata": False}:
             raise DesktopError("Somente as sessões locais podem ser consultadas.")
         if method == "thread/queue/add":

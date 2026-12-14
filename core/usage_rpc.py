@@ -1,0 +1,202 @@
+"""Codex nativo em um CODEX_HOME de limites. Nunca abre threads ou usa o perfil do Desktop."""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import subprocess
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from core.desktop_rpc import DesktopError
+
+logger = logging.getLogger(__name__)
+LIMIT_PARAMS = {"excludeResetCreditDetails": True}
+_READ = {
+    "account/read": {"refreshToken": False},
+    "accountSession/list": {"refreshWorkspaceMetadata": False},
+    "account/rateLimits/read": LIMIT_PARAMS,
+}
+_WINDOWS_ENV = {
+    "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+    "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+}
+
+
+class LoginRequired(DesktopError):
+    def __init__(self):
+        super().__init__("Conecte este espaço novamente no PC.")
+
+
+def usage_root():
+    # Fora do clone e dos perfis do Desktop e do modo isolado.
+    if os.name != "nt":
+        raise DesktopError("O cadastro de limites requer o Windows.")
+    base = Path(os.environ["LOCALAPPDATA"]).resolve()
+    root = base / "TeleCodeAI" / "usage"
+    if root.resolve() != root:
+        raise DesktopError("A pasta de limites foi redirecionada.")
+    return root
+
+
+def profile_path(profile_id):
+    if not isinstance(profile_id, str) or not re.fullmatch("[0-9a-f]{32}", profile_id):
+        raise DesktopError("Identificador de perfil inválido.")
+    home = usage_root() / "profiles" / profile_id
+    if home.resolve() != home or (home / "auth.json").exists() or (home / "config.toml").exists():
+        raise DesktopError("Perfil de limites incompatível. Conecte a conta novamente.")
+    return home
+
+
+def clean_environment():
+    return {k: v for k, v in os.environ.items() if k.upper() in _WINDOWS_ENV}
+
+
+def process_options(home):
+    exe = Path.home() / ".codex/packages/app-server-daemon/current/bin/codex.exe"
+    if not exe.is_file():
+        raise DesktopError("O servidor do Codex não está instalado no PC.")
+    env = clean_environment()
+    env.update(CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home))
+    command = [
+        str(exe), "app-server", "--stdio", "-c", 'cli_auth_credentials_store="keyring"',
+        "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="on-request"',
+    ]
+    return command, env
+
+
+def open_login(url):
+    parsed = urlsplit(url)
+    if ("\\" in url or any(ord(c) <= 32 for c in url)
+            or parsed.scheme != "https" or parsed.hostname not in {"auth.openai.com", "chatgpt.com", "www.chatgpt.com"}
+            or parsed.port not in (None, 443) or parsed.username or parsed.password):
+        raise DesktopError("Endereço de login inesperado.")
+    for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        if key not in os.environ:
+            continue
+        for name, option in (("Microsoft/Edge/Application/msedge.exe", "--inprivate"),
+                             ("Google/Chrome/Application/chrome.exe", "--incognito")):
+            browser = Path(os.environ[key]) / name
+            if browser.is_file():
+                subprocess.Popen([str(browser), option, "--new-window", url], env=clean_environment(),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, close_fds=True)
+                return
+    raise DesktopError("Instale Edge ou Chrome para abrir o login privado.")
+
+
+class UsageRPC:
+    def __init__(self, process):
+        self.process = process
+        self.sequence = 0
+
+    async def _send(self, obj):
+        self.process.stdin.write((json.dumps(obj) + "\n").encode())
+        await self.process.stdin.drain()
+
+    async def _receive(self):
+        raw = await self.process.stdout.readline()
+        if not raw:
+            raise DesktopError("O Codex encerrou a consulta de limites.")
+        msg = json.loads(raw)
+        if "method" in msg and "id" in msg:
+            raise DesktopError("Pedido inesperado do servidor de limites.")
+        return msg
+
+    async def _request(self, method, params):
+        self.sequence += 1
+        await self._send({"method": method, "id": self.sequence, "params": params})
+        while True:
+            msg = await self._receive()
+            if msg.get("id") != self.sequence:
+                continue
+            if "error" in msg:
+                reason = str(msg["error"].get("message", "")).lower()
+                if "401" in reason or "token_revoked" in reason:
+                    raise LoginRequired()
+                raise DesktopError("O Codex não concluiu a consulta. Verifique o perfil no PC.")
+            return msg["result"]
+
+    async def start(self, home):
+        info = await self._request("initialize", {
+            "clientInfo": {"name": "telecodeai_usage", "version": "1.0.0"},
+            "capabilities": {"experimentalApi": True},
+        })
+        if not info.get("codexHome") or Path(info["codexHome"]).resolve() != home:
+            raise DesktopError("O Codex não confirmou o perfil exclusivo de limites.")
+        await self._send({"method": "initialized"})
+
+    async def call(self, method, params):
+        if (method not in _READ or params != _READ[method]
+                or any(type(value) is not bool for value in params.values())):
+            raise DesktopError("Este perfil aceita somente consultas de limites e identidade.")
+        result = await self._request(method, params)
+        if method == "account/read" and not result.get("account"):
+            raise LoginRequired()
+        return result
+
+
+class EnrollmentRPC(UsageRPC):
+    """Disponível apenas em um perfil vazio criado para um novo login local."""
+
+    async def sign_in(self):
+        if (await self._request("account/read", {"refreshToken": False})).get("account"):
+            raise DesktopError("O perfil de cadastro já tem um login.")
+        result = await self._request("account/login/start", {
+            "type": "chatgpt", "codexStreamlinedLogin": False, "useHostedLoginSuccessPage": False,
+        })
+        open_login(result["authUrl"])
+        while True:
+            msg = await self._receive()
+            if msg.get("method") == "account/login/completed":
+                details = msg["params"]
+                if details.get("loginId") != result["loginId"] or details.get("success") is not True:
+                    raise DesktopError("O login local não foi concluído. Confira o cofre do Windows.")
+                return
+
+
+@asynccontextmanager
+async def profile_connection(profile_id, *, enroll=False):
+    home = profile_path(profile_id)
+    if enroll:
+        home.mkdir(parents=True, exist_ok=False)
+    if not home.is_dir():
+        raise LoginRequired()
+    command, env = process_options(home)
+    process = await asyncio.create_subprocess_exec(
+        *command, env=env, cwd=home, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL, limit=4 * 1024 * 1024,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    client = EnrollmentRPC(process) if enroll else UsageRPC(process)
+    try:
+        async with asyncio.timeout(15):
+            await client.start(home)
+        yield client
+    finally:
+        process.stdin.close()
+        try:
+            async with asyncio.timeout(3):
+                await process.wait()
+        except TimeoutError:
+            if process.returncode is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+            await process.wait()
+
+
+async def retire_profile(profile_id):
+    """Limpar um cadastro descartado no CODEX_HOME exclusivo. Nunca chamar no proxy."""
+    try:
+        async with asyncio.timeout(20), profile_connection(profile_id) as client:
+            await client._request("account/logout", {})
+            info = await client._request("account/read", {"refreshToken": False})
+            if info.get("account"):
+                raise DesktopError("A sessão isolada continua ativa.")
+    except Exception as exc:
+        logger.warning("Limpeza da sessão de limites não confirmada (%s)", type(exc).__name__)
+        return False
+    return True
