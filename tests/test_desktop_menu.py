@@ -238,7 +238,11 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         aliases = await self.click(self.keys(accounts)["✏️ Apelidos"])
         cb = next(v for k, v in self.keys(aliases).items() if "Business" in k)
         self.assertNotIn("@", cb)
-        await self.click(cb)
+        prompt = await self.click(cb)
+        self.assertIn(self.b.email, prompt.args[0])
+        self.assertIn("Tipo · Business", prompt.args[0])
+        self.assertIn("Apelido atual · Sem apelido", prompt.args[0])
+        self.assertNotIn(self.b.email, repr(self.ctx.user_data))
         reply = await self.command("Trabalho")
         self.assertIn("Trabalho", reply.args[0])
         self.assertEqual(self.service.route.name, "Trabalho")
@@ -254,6 +258,20 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await self.data["usage_task"]
             self.assertEqual(collect.await_args.kwargs["nicknames"], {self.accounts[1].tag: "Trabalho"})
         self.b.start_turn.assert_not_called()
+
+    async def test_alias_prompt_checks_only_chosen_identity(self):
+        rename(self.gate, 42, self.scope, self.accounts[1], "Empresa")
+        for changed in (False, True):
+            page = await self.click("nav:aliases")
+            if changed:
+                self.b.user = "other"
+            with patch.object(self.a, "call", side_effect=AssertionError("outra conta")):
+                prompt = await self.click(self.keys(page)["Empresa · Business"])
+            self.assertIn("Apelido atual · Empresa", prompt.args[0])
+            self.assertIn("Tipo · Business", prompt.args[0])
+            self.assertIn("E-mail indisponível" if changed else self.b.email, prompt.args[0])
+            if changed:
+                self.assertNotIn(self.b.email, prompt.args[0])
 
     async def test_alias_validation_deduplication_and_new_pairing(self):
         a, b = self.accounts

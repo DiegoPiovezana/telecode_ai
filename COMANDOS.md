@@ -47,7 +47,7 @@ Para voltar à proteção, toque em **🔒 Bloquear cópia** no mesmo menu. A mu
 
 ### Apelidos
 
-Confira o endereço completo em `/accounts`. Toque em **✏️ Apelidos**, escolha a conta pelo nome atual e pelo tipo e digite o nome novo em até 5 minutos. Por exemplo, use **Casa** e **Trabalho**. Comece com uma letra e use até 20 caracteres, incluindo espaços, hífen e sublinhado. Para voltar à identificação numérica, selecione a conta e toque em **Remover apelido**.
+Confira o endereço completo em `/accounts`. Toque em **✏️ Apelidos**, escolha a conta e confira o e-mail verificado, o tipo e o apelido atual. Se aparecer **Sem apelido**, você está definindo o primeiro nome. Digite o novo apelido em até 5 minutos. Por exemplo, use **Casa** e **Trabalho**. Comece com uma letra e use até 20 caracteres, incluindo espaços, hífen e sublinhado. Para voltar à identificação numérica, selecione a conta e toque em **Remover apelido**.
 
 O bot consulta os perfis para ordenar antes da paginação e confere a identidade do usuário e do espaço antes de mostrar o endereço. **E-mail indisponível** indica que não havia uma sessão confirmada para o endereço. Confira o login no PC e atualize Contas. Os demais painéis identificam a conta pelo apelido ou **Conta N** e pelo tipo de espaço. Essa regra se aplica aos rótulos do bot e preserva o texto original das conversas.
 
