@@ -105,7 +105,7 @@ class UsageRPC:
             raise DesktopError("Pedido inesperado do servidor de limites.")
         return msg
 
-    def response_error(self, method):
+    def response_error(self, method, reason):
         return DesktopError("O Codex não concluiu a consulta. Verifique o perfil no PC.")
 
     async def _request(self, method, params):
@@ -117,9 +117,9 @@ class UsageRPC:
                 continue
             if "error" in msg:
                 reason = str(msg["error"].get("message", "")).lower()
-                if "401" in reason or "token_revoked" in reason:
+                if re.search(r"\b401\b", reason) or "token_revoked" in reason:
                     raise LoginRequired()
-                raise self.response_error(method)
+                raise self.response_error(method, reason)
             return msg["result"]
 
     async def start(self, home):

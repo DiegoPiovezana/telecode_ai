@@ -8,7 +8,7 @@
 - Desktop usa `bot/desktop.py`, `core/desktop.py`, `core/desktop_profiles.py`, `core/desktop_rpc.py` e `core/desktop_outbox.py`. Mantenha o ID da conversa original, a paginação integral do texto, a confirmação do envio e o recibo de recuperação. Para o seletor de contas leia [CONVERSAS.md](CONVERSAS.md), `bot/conversation_accounts.py`, `core/account_desktop.py`, `core/conversation_routes.py` e `core/conversation_rpc.py`.
 - Limites usam `bot/desktop_usage.py` e `core/desktop_usage.py`. Perfis e transporte ficam em `core/usage_profiles.py` e `core/usage_rpc.py`. Um cadastro para limites não autoriza conversas.
 - O modo isolado tem outros handlers em `bot/tg_bot.py` e `bot/handlers/`. Não reutilize o gerenciador de logins isolado no Desktop.
-- O servidor local, a janela do Codex e o perfil escolhido no Telegram podem indicar espaços diferentes. Preserve a autorização local por projeto e a exclusão de outros editores. Uma fila sem conta vinculada não serve como alternativa quando uma seleção falha. Valide usuário e espaço antes e depois das consultas. E-mail e tipo são rótulos de exibição.
+- O servidor local, a janela do Codex e o perfil escolhido no Telegram podem indicar espaços diferentes. Preserve a autorização local por projeto e a [exclusividade por conversa](CONVERSAS.md#bloqueio-por-conversa) de `core/conversation_lock.py`. Uma fila sem conta vinculada não serve como alternativa quando uma seleção falha. Valide usuário e espaço antes e depois das consultas. E-mail e tipo são rótulos de exibição.
 
 ## Cuidados
 
@@ -30,4 +30,6 @@ $env:TELECODEAI_CODEX_INTEGRATION = '1'
 git diff --check
 ```
 
-As integrações usam processos do Codex com perfil temporário e modelo local simulado. Confira falhas e testes ignorados. Para uma verificação real autorizada, use outro terminal sem as variáveis de teste e `run.py --usage-check`. Não publique mensagens de teste em chats reais.
+As integrações usam processos do Codex com perfil temporário e modelo local simulado. Por padrão o teste de concorrência inicia instâncias do executável gerenciado. Para validar também instalações específicas, informe os caminhos absolutos dos binários oficiais conferidos em `TELECODEAI_TEST_DESKTOP`, `TELECODEAI_TEST_IDE` e `TELECODEAI_TEST_CLI` apenas no terminal de teste. Antes de aceitar outro SHA-256, confira a procedência do binário e a implementação da trava no Codex, teste em perfis descartáveis a disputa simultânea e confira os turnos na requisição ao modelo. Nunca desative a validação no bot.
+
+Confira falhas e testes ignorados. Para uma verificação real autorizada, use outro terminal sem as variáveis de teste e `run.py --usage-check`. Não publique mensagens de teste em chats reais.

@@ -1,68 +1,23 @@
 """Sessão de conversa efêmera no perfil escolhido. Nenhum login ou mudança de conta."""
 
 import asyncio
-import os
 import re
-import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
-from uuid import UUID
 
+from core.conversation_lock import ConversationBusy, canonical_id, check_clients, check_writer
 from core.desktop_rpc import DesktopError, connect
-from core.usage_rpc import UsageRPC, clean_environment, profile_path, run_profile
+from core.usage_rpc import UsageRPC, profile_path, run_profile
 
 PROVIDER = "openai"
-CLOSE_EDITORS = ("Feche o Codex Desktop e a extensão do Codex no VS Code antes de enviar. "
-                 "Mantenha esta conversa fechada nos outros clientes até o fim. "
-                 "Depois use /refresh e confirme novamente.")
-
-
-def canonical_id(value):
-    try:
-        return isinstance(value, str) and str(UUID(value)) == value
-    except ValueError:
-        return False
-
-
-# O proxy não enxerga a memória de outro servidor stdio. Consultar apenas a presença
-# dos editores e de comandos de retomada por ID. Não capturar linhas de comando em logs.
-_EDITOR_CHECK = r"""
-$ErrorActionPreference = 'Stop'
-$clients = Get-CimInstance Win32_Process -Filter "Name='codex.exe' OR Name='codex-x86_64-pc-windows-msvc.exe'"
-foreach ($client in $clients) {
-    if ($client.ProcessId -eq [int]$env:TELECODE_CHILD) { continue }
-    $line = $client.CommandLine
-    if (-not $line) { exit 3 }
-    if ($line -match '(?:^|\s)app-server(?:\s|$)' -and
-        $line -notmatch '\sapp-server\s+(daemon|proxy)(?:\s|$)' -and
-        $line -notmatch '\s--managed-daemon(?:\s|$)' -and
-        ($line -notmatch '\s--stdio\s+-c\s+.*cli_auth_credentials_store.*keyring' -or
-         $line -match 'features\.shell_tool=false')) { exit 2 }
-    if ($line -match '\sresume\s' -and $line.Contains($env:TELECODE_THREAD)) { exit 2 }
-}
-exit 0
-"""
-
-
-def check_editors(tid, child):
-    if os.name != "nt" or not canonical_id(tid):
-        raise DesktopError("Identificação do histórico ou sistema incompatível.")
-    environment = clean_environment()
-    environment.update(TELECODE_CHILD=str(child), TELECODE_THREAD=tid)
-    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    result = subprocess.run(
-        [str(shell), "-NoProfile", "-NonInteractive", "-Command", _EDITOR_CHECK],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env=environment, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    if result.returncode == 2:
-        raise DesktopError(CLOSE_EDITORS)
-    if result.returncode:
-        raise DesktopError("Não foi possível confirmar que os editores estão fechados.")
 
 
 async def check_handoff(tid, rpc):
-    await asyncio.to_thread(check_editors, tid, rpc.process.pid)
+    # O proxy só enxerga suas próprias conversas. A exclusão entre processos
+    # cabe à trava nativa de thread/resume, mantida até o encerramento do filho.
+    await asyncio.to_thread(check_clients, rpc.process.pid)
+    if rpc.bound:
+        rpc.verify_writer(tid)
     control = Path.home() / ".codex/app-server-control/app-server-control.sock"
     if not control.exists():
         return
@@ -71,7 +26,7 @@ async def check_handoff(tid, rpc):
         while True:
             page = await proxy.call("thread/loaded/list", {"cursor": cursor, "limit": 100})
             if tid in page["data"]:
-                raise DesktopError("Conversa carregada no servidor local. Libere-a no PC e use /refresh.")
+                raise ConversationBusy()
             cursor = page.get("nextCursor")
             if not cursor:
                 return
@@ -101,14 +56,28 @@ def original_file(thread, home):
     return target
 
 
+def history_stamp(thread):
+    # O índice e a sessão carregada podem informar updatedAt diferentes.
+    # Verificar a revisão do arquivo original sem ler ou duplicar o histórico.
+    target = original_file(thread, Path.home() / ".codex")
+    info = target.stat()
+    return target, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, thread.get("name")
+
+
 class ConversationRPC(UsageRPC):
     """Sem método genérico de escrita. Uma retomada e um turno por processo."""
 
     bound = None
     started = False
 
-    def response_error(self, method):
+    async def start(self, home):
+        await super().start(home)
+        self.home = home
+
+    def response_error(self, method, reason):
         if method == "thread/resume":
+            if "already has an active writer" in reason:
+                return ConversationBusy()
             return DesktopError("O Codex recusou a retomada. Verifique a conta de origem e o projeto.")
         return DesktopError("O Codex não confirmou a operação nessa conta.")
 
@@ -122,8 +91,11 @@ class ConversationRPC(UsageRPC):
     async def resume(self, thread, project):
         if self.bound:
             raise DesktopError("Já existe uma conversa nesta execução.")
-        target = original_file(thread, Path.home() / ".codex")
+        self.snapshot = history_stamp(thread)
+        target = self.snapshot[0]
+        self.original_updated = thread["updatedAt"]
         tid = thread["id"]
+        check_writer(self.home, tid, prepare=True)
         self.bound = tid
         result = await self._request("thread/resume", {
             "threadId": tid, "excludeTurns": True, "cwd": str(project),
@@ -136,7 +108,19 @@ class ConversationRPC(UsageRPC):
                 or result["sandbox"]["type"] != "readOnly" or result["approvalPolicy"] != "on-request"
                 or resumed["status"].get("type") != "idle" or resumed.get("canAcceptDirectInput") is not True):
             raise DesktopError("A retomada mudou de conversa, projeto ou permissões.")
+        self.verify_writer(tid)
         self.ready = True
+
+    def verified_update(self, thread):
+        if (self.bound != thread["id"] or abs(thread["updatedAt"] - self.original_updated) > 1
+                or history_stamp(thread) != self.snapshot):
+            raise DesktopError("O histórico mudou durante a retomada. Use /refresh.")
+        return self.original_updated
+
+    def verify_writer(self, tid):
+        if self.bound != tid or self.process.returncode is not None:
+            raise DesktopError("O executor da conversa não está disponível.")
+        check_writer(self.home, tid)
 
     async def start_turn(self, tid, client_id, text):
         if (not getattr(self, "ready", False) or self.bound != tid or self.started

@@ -16,6 +16,7 @@ from telegram.ext import ApplicationHandlerStop
 from config import Config
 from core.access_key import AccessGate
 from core.account_desktop import AccountDesktop
+from core.conversation_lock import ConversationBusy
 from core.conversation_routes import choices
 from core.conversation_rpc import ConversationRPC, original_file
 from core.desktop_outbox import Outbox
@@ -37,6 +38,8 @@ class Server(Account):
         self.start_turn = AsyncMock(return_value="turn")
         self.completed = AsyncMock(return_value="completed")
         self.resume = AsyncMock(side_effect=self.load)
+        self.verify_writer = MagicMock()
+        self.verified_update = MagicMock(return_value=self.thread["updatedAt"])
 
     def load(self, thread, project):
         self.thread.update(status={"type": "idle"}, canAcceptDirectInput=True)
@@ -150,10 +153,19 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
             await self.service.send(42, view, "texto")
         self.b.start_turn.assert_not_called()
 
-    async def test_desktop_running_and_insufficient_quota_fail_closed(self):
+    async def test_stale_confirmation_is_rejected_before_normalizing_a_resumed_clock(self):
         view = await self.prepare()
-        self.guard.side_effect = DesktopError("Desktop aberto")
-        with self.assertRaisesRegex(DesktopError, "Desktop aberto"):
+        self.b.thread["updatedAt"] += 1
+        with self.assertRaisesRegex(DesktopError, "refresh"):
+            await self.service.send(42, view, "recusar")
+        self.b.resume.assert_not_called()
+        self.b.verified_update.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_busy_thread_and_insufficient_quota_fail_closed(self):
+        view = await self.prepare()
+        self.guard.side_effect = DesktopError("Conversa em uso")
+        with self.assertRaisesRegex(DesktopError, "Conversa em uso"):
             await self.service.send(42, view, "pedido")
         self.guard.side_effect = None
         self.b.data["ordinaryUsageAllowed"] = False
@@ -175,6 +187,25 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
             await self.service.choose(42, self.service.routes(42)[0])
         self.b.start_turn.assert_awaited_once()
         self.assertNotIn(b"texto", (self.root / "box.db").read_bytes())
+
+    async def test_slow_inventory_does_not_resume_or_send(self):
+        view = await self.prepare()
+        self.guard.side_effect = TimeoutError()
+        with self.assertRaisesRegex(DesktopError, "Nada enviado"):
+            await self.service.send(42, view, "não enviar")
+        self.b.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        self.assertFalse(self.service.outbox.busy())
+
+    async def test_lost_lock_before_start_does_not_create_a_pending_delivery(self):
+        view = await self.prepare()
+        self.b.verify_writer.side_effect = DesktopError("Trava perdida")
+        with self.assertRaisesRegex(DesktopError, "Trava perdida"):
+            await self.service.send(42, view, "nunca enviar")
+        self.b.resume.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+        self.assertFalse(self.service.outbox.busy())
+        self.proxy.assert_not_called()
 
     async def test_lock_cancels_and_invalidates_running_session(self):
         view = await self.prepare()
@@ -224,7 +255,35 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Business", text)
         self.assertIn("contexto original", text)
         self.assertIn("Original", text)
+        self.assertIn("outras conversas", text)
         self.b.start_turn.assert_not_called()
+
+    async def test_busy_confirmation_offers_only_read_or_navigation_without_resending(self):
+        await self.prepare()
+        self.b.resume.side_effect = ConversationBusy()
+        ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={"selected": "original"})
+        update = MagicMock(callback_query=None)
+        update.effective_user.id = 42
+        update.effective_message.reply_text = AsyncMock()
+        update.message.text = "/refresh"
+        await dispatch(update, ctx)
+        update.message.text = "rascunho"
+        await dispatch(update, ctx)
+        button = update.effective_message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        query = MagicMock(data=button.callback_data, answer=AsyncMock(), edit_message_text=AsyncMock())
+        update.callback_query = query
+        await dispatch(update, ctx)
+        await asyncio.gather(*ctx.bot_data["reply_tasks"])
+        notice = query.edit_message_text.await_args
+        self.assertIn("Nada enviado", notice.args[0])
+        self.assertEqual([item[0] for item in ctx.user_data["panel"][2]], ["read", "list"])
+        self.assertNotIn("rascunho", str(ctx.user_data))
+        await dispatch(update, ctx)  # O botão de envio anterior já expirou.
+        self.assertTrue(query.answer.await_args.kwargs["show_alert"])
+        self.b.resume.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+        self.assertFalse(self.service.outbox.busy())
+        self.proxy.assert_not_called()
 
     async def test_transport_does_not_accept_arbitrary_rpc_or_other_storage(self):
         client = ConversationRPC(MagicMock())

@@ -1,0 +1,159 @@
+"""Provas de exclusão no Windows sem ler credenciais ou conversas do PC."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+
+from core.conversation_lock import ConversationBusy, check_clients, check_writer
+from core.conversation_rpc import ConversationRPC, check_handoff, history_stamp
+from core.desktop_rpc import DesktopError
+
+
+@unittest.skipUnless(os.name == "nt", "travas de arquivo do Windows")
+class WindowsLocks(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(Path, "home", return_value=self.base))
+        self.desktop = self.base / ".codex"
+        self.worker = self.base / "profile"
+        self.root = self.desktop / "thread-writer-locks"
+        self.link = self.worker / "thread-writer-locks"
+        self.desktop.mkdir()
+        self.worker.mkdir()
+        self.tid = str(uuid4())
+
+    def test_requires_native_lock_on_exact_file_not_just_a_link_or_stale_file(self):
+        import msvcrt
+
+        check_writer(self.worker, self.tid, prepare=True)
+        check_writer(self.worker, self.tid, prepare=True)
+        self.assertTrue(self.link.samefile(self.root))
+        with self.assertRaises(DesktopError):
+            check_writer(self.worker, self.tid)
+        lock = self.root / f"{self.tid}.lock"
+        lock.touch()
+        with self.assertRaises(DesktopError):
+            check_writer(self.worker, self.tid)
+        with lock.open("r+b") as handle:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                check_writer(self.worker, self.tid)
+                with self.assertRaises(DesktopError):
+                    check_writer(self.worker, str(uuid4()))
+            finally:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        with self.assertRaises(DesktopError):
+            check_writer(self.worker, self.tid)
+        self.assertEqual(lock.read_bytes(), b"")
+
+    def test_does_not_follow_unexpected_junction_or_replace_an_existing_directory(self):
+        import _winapi
+
+        foreign = self.base / "foreign"
+        foreign.mkdir()
+        _winapi.CreateJunction(str(foreign), str(self.link))
+        for prepare in (True, False):
+            with self.assertRaises(DesktopError):
+                check_writer(self.worker, self.tid, prepare=prepare)
+        self.assertTrue(self.link.samefile(foreign))
+        self.assertFalse(list(foreign.iterdir()))
+        second = self.base / "other"
+        existing = second / self.link.name
+        existing.mkdir(parents=True)
+        note = existing / "preserve"
+        note.write_bytes(b"keep")
+        with self.assertRaises(DesktopError):
+            check_writer(second, self.tid, prepare=True)
+        self.assertEqual(note.read_bytes(), b"keep")
+
+    def test_rejects_redirected_root_invalid_id_and_hardlinked_file(self):
+        import _winapi
+
+        for tid in ("../escape", "not-a-thread", None):
+            with self.assertRaises(DesktopError):
+                check_writer(self.worker, tid, prepare=True)
+        with self.assertRaises(DesktopError):
+            check_writer(self.desktop, self.tid, prepare=True)
+        self.assertFalse(self.root.exists())
+        other = self.base / "elsewhere"
+        other.mkdir()
+        _winapi.CreateJunction(str(other), str(self.root))
+        with self.assertRaises(DesktopError):
+            check_writer(self.worker, self.tid, prepare=True)
+        self.root.rmdir()
+        self.root.mkdir()
+        sensitive = self.base / "untouched"
+        sensitive.write_bytes(b"private")
+        (self.root / f"{self.tid}.lock").hardlink_to(sensitive)
+        with self.assertRaises(DesktopError):
+            check_writer(self.worker, self.tid, prepare=True)
+        self.assertFalse(self.link.exists())
+        self.assertEqual(sensitive.read_bytes(), b"private")
+
+    def test_inventory_requires_known_clients_and_does_not_expose_paths(self):
+        binary = self.base / "never-execute-this.exe"
+        binary.write_bytes(b"unknown version")
+        with patch("core.conversation_lock.subprocess.run") as inventory:
+            for output in (b"[]", b"not json", json.dumps([str(binary)]).encode()):
+                inventory.return_value = SimpleNamespace(stdout=output)
+                with self.assertRaises(DesktopError) as error:
+                    check_clients(42)
+                self.assertNotIn(str(binary), str(error.exception))
+            inventory.side_effect = subprocess.TimeoutExpired("private", 12)
+            with self.assertRaises(DesktopError):
+                check_clients(42)
+
+
+class Handoff(unittest.IsolatedAsyncioTestCase):
+    async def test_loaded_timestamp_may_differ_only_with_the_original_rollout_intact(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(Path, "home", return_value=base))
+        tid = str(uuid4())
+        path = base / ".codex/sessions/2026/01/01" / f"rollout-{tid}.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"first")
+        thread = dict(id=tid, path=str(path), updatedAt=100, modelProvider="openai",
+                      historyMode="paginated", name="Original", sessionId="tree")
+        client = ConversationRPC(MagicMock())
+        client.bound = tid
+        client.snapshot = history_stamp(thread)
+        client.original_updated = thread["updatedAt"]
+        thread["updatedAt"] += 1
+        self.assertEqual(client.verified_update(thread), 100)
+        with self.assertRaises(DesktopError):
+            client.verified_update(dict(thread, updatedAt=102))
+        with self.assertRaises(DesktopError):
+            client.verified_update(dict(thread, name="Changed"))
+        path.write_bytes(b"first+second")
+        with self.assertRaises(DesktopError):
+            client.verified_update(thread)
+
+    async def test_conflict_message_stays_private_even_with_a_401_in_the_id(self):
+        client = ConversationRPC(MagicMock())
+        client._send = AsyncMock()
+        client._receive = AsyncMock(return_value={"id": 1, "error": {
+            "message": "private 401ab1cd-1234-1234-1234-123456789012 already has an active writer"}})
+        with self.assertRaises(ConversationBusy) as error:
+            await client._request("thread/resume", {})
+        self.assertNotIn("private", str(error.exception))
+        self.assertIn("/refresh", str(error.exception))
+
+    async def test_proxy_rejects_only_same_id_across_pages(self):
+        proxy, rpc = MagicMock(), MagicMock(bound=None)
+        proxy.call = AsyncMock(side_effect=[{"data": ["other"], "nextCursor": "next"},
+                                            {"data": ["target"]}, {"data": ["other"]}])
+        with (patch("core.conversation_rpc.check_clients"),
+              patch.object(Path, "exists", return_value=True),
+              patch("core.conversation_rpc.connect") as connect):
+            connect.return_value.__aenter__.return_value = proxy
+            with self.assertRaises(ConversationBusy):
+                await check_handoff("target", rpc)
+            await check_handoff("target", rpc)
+        self.assertTrue(all(call.kwargs == {"allow_input": False} for call in connect.call_args_list))
+        self.assertTrue(all(call.args[0] == "thread/loaded/list" for call in proxy.call.await_args_list))

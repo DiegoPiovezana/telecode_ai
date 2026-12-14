@@ -82,12 +82,14 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         mode = "Leitura do servidor local. Escolha a conta de envio em /accounts."
     elif service.allow_input and not cursor and revision.method:
         context.user_data["target"] = (revision, name, time.monotonic())
-        mode = ("Envie texto para revisar. Feche o Desktop e a extensão Codex antes de confirmar."
+        mode = ("Envie texto para revisar. Libere apenas esta conversa no PC antes de confirmar."
                 if revision.method == "turn/start" else "Envie texto para revisar antes de confirmar na fila do Codex.")
     elif receipt:
         mode = "Há um envio em acompanhamento. Use /status."
     elif cursor:
         mode = "Histórico · atualize antes de enviar."
+    elif isinstance(service, AccountDesktop) and revision.status[1] == "inProgress":
+        mode = "🔒 Conversa em andamento. Aguarde a conclusão no PC e use /refresh."
     elif service.allow_input:
         mode = "Entrada indisponível. Confira o estado da conversa no PC."
     buttons = []
@@ -274,9 +276,21 @@ async def dispatch(update, context):
                 row = service.route
                 if not row or revision.method != "turn/start" or row.tag != revision.stamp[0]:
                     raise DesktopError("Conta alterada. Abra /accounts.")
-                await panel(update, context, f"Verificando a conversa e a autorização de {row.title}…")
+                await panel(update, context, f"Verificando a conversa e a autorização de {row.title}…\n"
+                            "A primeira verificação do Codex pode levar até 2 min 30 s.")
+                checking = context.user_data["panel"]
+
+                async def on_busy(notice):
+                    # Uma resposta tardia não deve invalidar um painel mais recente.
+                    if context.user_data.get("panel") is not checking:
+                        return await query.message.edit_text(notice, parse_mode=None)
+                    await panel(update, context, notice, [
+                        ("Atualizar conversa", ("read", revision.thread_id, None, 0, revision)),
+                        ("Escolher outra conversa", ("list", None)),
+                    ])
+
                 track(context, send_selected(service, user_id, row, revision, text, query.message,
-                                             action == "send_reply", receive_reply))
+                                             action == "send_reply", receive_reply, on_busy))
                 return
             client_id = await service.send(user_id, revision, text)
             notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
@@ -322,8 +336,8 @@ async def dispatch(update, context):
         return await panel(update, context,
             f"Enviar com {row.title}?\nProjeto · {service.project.name[:60]}\nConversa · {name[:70]}\n\n"
             "O contexto original poderá ser compartilhado com esta conta e espaço. "
-            "Confira o texto acima. Feche o Desktop e a extensão Codex e mantenha esta conversa "
-            "fechada em todos os outros clientes até o fim.",
+            "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
+            "Desktop e VS Code podem continuar abertos em outras conversas.",
             [("Enviar e receber esta resposta", ("send_reply", revision, text)),
              ("Enviar e consultar manualmente", ("send", revision, text)),
              ("Cancelar", ("read", revision.thread_id, None, 0))])

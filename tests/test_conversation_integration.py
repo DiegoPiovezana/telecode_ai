@@ -15,7 +15,8 @@ from config import Config
 from core.access_key import AccessGate
 from core.account_desktop import AccountDesktop
 from core.conversation_routes import project_key
-from core.conversation_rpc import ConversationRPC
+from core.conversation_lock import ConversationBusy
+from core.conversation_rpc import ConversationRPC, check_handoff
 from core.desktop_outbox import Outbox
 from core.desktop_profiles import login
 from core.usage_profiles import identify, scope_for, write_catalog
@@ -24,6 +25,18 @@ from core.usage_rpc import clean_environment, run_profile
 
 @unittest.skipUnless(os.environ.get("TELECODEAI_CODEX_INTEGRATION") == "1", "requer Codex local e loopback")
 class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
+    async def turn(self, client, tid, prompt):
+        await client.call("turn/start", {"threadId": tid, "input": [{"type": "text", "text": prompt}]})
+        event = await client.wait_for(method="turn/completed")
+        self.assertEqual(event["params"]["threadId"], tid)
+        self.assertEqual(event["params"]["turn"]["status"], "completed")
+
+    async def release(self, client, tid):
+        await client.call("thread/unsubscribe", {"threadId": tid})
+        async with asyncio.timeout(12):
+            while tid in (await client.call("thread/loaded/list", {}))["data"]:
+                await asyncio.sleep(.15)
+
     async def test_desktop_to_selected_profile_and_back(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         desktop = base / ".codex"
@@ -33,22 +46,37 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         project = base / "project"
         project.mkdir()
         calls = []
-        http, port = await serve_model(calls)
+        received, respond = asyncio.Event(), asyncio.Event()
+
+        async def pause(body):
+            if b"telegram-test" in body and b"ide-test" not in body:
+                received.set()
+                await asyncio.wait_for(respond.wait(), timeout=30)
+
+        http, port = await serve_model(calls, pause=pause)
         await self.enterAsyncContext(http)
         for home in (desktop, worker):
             (home / "config.toml").write_text(
-                'model = "gpt-5.4"\nmodel_provider = "localtest"\n'
+                'model = "gpt-5.4"\nmodel_provider = "localtest"\nthread_unload_delay_secs=2\n'
                 'approval_policy = "on-request"\nsandbox_mode = "read-only"\n'
                 '[model_providers.localtest]\nname = "Test"\nwire_api = "responses"\n'
                 f'base_url = "http://127.0.0.1:{port}/v1"\nrequest_max_retries=0\nstream_max_retries=0\n',
                 encoding="utf-8")
         original = (desktop / "config.toml").read_bytes()
 
-        async with offline_app(desktop) as first:
-            tid = (await first.call("thread/start", {"cwd": str(project)}))["thread"]["id"]
-            await first.call("turn/start", {"threadId": tid, "input": [{"type": "text", "text": "original-test"}]})
-            event = await first.wait_for(method="turn/completed")
-            self.assertEqual(event["params"]["turn"]["status"], "completed")
+        first = await self.enterAsyncContext(offline_app(
+            desktop, executable=os.getenv("TELECODEAI_TEST_DESKTOP", CLI)))
+        ide = await self.enterAsyncContext(offline_app(
+            desktop, executable=os.getenv("TELECODEAI_TEST_IDE", CLI)))
+        cli = await self.enterAsyncContext(offline_app(
+            desktop, executable=os.getenv("TELECODEAI_TEST_CLI", CLI)))
+        tid = (await first.call("thread/start", {"cwd": str(project)}))["thread"]["id"]
+        await self.turn(first, tid, "original-test")
+        others = []
+        for client, label in ((first, "other-pc"), (ide, "other-ide")):
+            other = (await client.call("thread/start", {"cwd": str(project)}))["thread"]["id"]
+            await self.turn(client, other, label)
+            others.append((client, other))
 
         self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "111:test"))
         self.enterContext(patch("core.usage_profiles.usage_root", return_value=base))
@@ -83,35 +111,74 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
 
         self.enterContext(patch("core.usage_rpc.process_options", options))
         self.enterContext(patch("core.account_desktop.profile_connection", channel))
-        guard = AsyncMock()
+        guard = AsyncMock(wraps=check_handoff)
         service = AccountDesktop(project, True, gate=gate, outbox=Outbox(base / "test.sqlite"),
                                  worker=channel, handoff=guard)
+        self.addAsyncCleanup(service.stop_worker)
         await service.choose(42, service.routes(42)[0])
         view, _, body, _ = await service.history(42, tid)
         self.assertEqual(view.method, "turn/start")
         self.assertIn("original-test", body)
+        self.assertFalse((worker / "thread-writer-locks").exists())
+        # Trocar de conversa no Desktop não libera necessariamente o ID anterior.
+        with self.assertRaises(ConversationBusy):
+            await service.send(42, view, "blocked-test")
+        self.assertFalse(service.outbox.busy())
+        self.assertEqual(len(calls), 3)
+        self.assertTrue((worker / "thread-writer-locks").samefile(desktop / "thread-writer-locks"))
+        await self.release(first, tid)
+        view, *_ = await service.history(42, tid)
         client_id = await service.send(42, view, "telegram-test")
+        await asyncio.wait_for(received.wait(), timeout=10)
+        try:
+            for client, other in others:
+                self.assertIn(other, (await client.call("thread/loaded/list", {}))["data"])
+            for client in (first, ide, cli):
+                with self.assertRaisesRegex(RuntimeError, "already has an active writer"):
+                    await client.call("thread/resume", {"threadId": tid, "excludeTurns": True})
+            self.assertEqual(await service.status(42, tid, client_id), ("running", ""))
+        finally:
+            respond.set()
         if service.running:
             await asyncio.wait_for(service.running[1], timeout=35)
-        self.assertGreaterEqual(guard.await_count, 2)
-        self.assertEqual(await service.status(42, tid, client_id), ("completed", "sintetico-2"))
+        self.assertGreaterEqual(guard.await_count, 3)
+        self.assertEqual(await service.status(42, tid, client_id), ("completed", "sintetico-4"))
         self.assertFalse(service.outbox.busy())
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 4)
         for value in (b"original-test", b"sintetico-1", b"telegram-test"):
-            self.assertIn(value, calls[1])
+            self.assertIn(value, calls[-1])
         self.assertEqual((desktop / "config.toml").read_bytes(), original)
-        self.assertEqual(len(list(desktop.rglob("rollout-*.jsonl"))), 1)
+        self.assertEqual(len(list(desktop.rglob(f"rollout-*-{tid}.jsonl"))), 1)
         self.assertFalse(list(worker.rglob("rollout-*.jsonl")))
 
-        async with offline_app(desktop) as back:
-            resumed = await back.call("thread/resume", {"threadId": tid, "excludeTurns": True})
+        for client, prompt in ((ide, "ide-test"), (first, "desktop-test")):
+            resumed = await client.call("thread/resume", {"threadId": tid, "excludeTurns": True})
             self.assertEqual(resumed["thread"]["id"], tid)
-            await back.call("turn/start", {"threadId": tid, "input": [{"type": "text", "text": "desktop-test"}]})
-            last = await back.wait_for(method="turn/completed")
-            self.assertEqual(last["params"]["turn"]["status"], "completed")
-            turns = await back.call("thread/turns/list", {"threadId": tid, "itemsView": "full", "limit": 5})
-            self.assertEqual(len(turns["data"]), 3)
-            self.assertIn(client_id, json.dumps(turns))
-        self.assertEqual(len(calls), 3)
-        for value in (b"original-test", b"sintetico-1", b"telegram-test", b"sintetico-2", b"desktop-test"):
-            self.assertIn(value, calls[2])
+            await self.turn(client, tid, prompt)
+            for value in (b"original-test", b"sintetico-1", b"telegram-test", b"sintetico-4", b"ide-test"):
+                self.assertIn(value, calls[-1])
+            if client is ide:
+                await self.release(ide, tid)
+        self.assertIn(b"sintetico-5", calls[-1])
+        self.assertIn(b"desktop-test", calls[-1])
+        self.assertEqual(len(calls), 6)
+        for body in calls[3:]:
+            for unrelated in (b"blocked-test", b"other-pc", b"other-ide"):
+                self.assertNotIn(unrelated, body)
+        turns = await first.call("thread/turns/list", {"threadId": tid, "itemsView": "full", "limit": 5})
+        self.assertEqual(len(turns["data"]), 4)
+        self.assertEqual(json.dumps(turns).count(client_id), 1)
+        # Os quatro processos tentam adquirir uma conversa recém-liberada.
+        await self.release(first, tid)
+        async with channel(key) as candidate:
+            thread = (await candidate.call("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]
+            results = await asyncio.gather(
+                candidate.resume(thread, project),
+                *(client.call("thread/resume", {"threadId": tid, "excludeTurns": True})
+                  for client in (first, ide, cli)), return_exceptions=True)
+            self.assertEqual(sum(not isinstance(r, BaseException) for r in results), 1)
+            for result in results:
+                if isinstance(result, BaseException) and not isinstance(result, ConversationBusy):
+                    self.assertIn("already has an active writer", str(result))
+        self.assertFalse(service.outbox.busy())
+        self.assertEqual(len(calls), 6)

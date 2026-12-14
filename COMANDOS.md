@@ -15,7 +15,9 @@
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe o percentual restante de 5h e semanal, o tempo até cada renovação, a data e a hora no PC e a quantidade de resets bancados. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
-Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Em `/accounts`, autorize o perfil no PC e depois toque em **Usar Conta N**. Feche o Desktop e a extensão Codex antes de enviar. Reabra após a conclusão. A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **Uso e limites** também está em **Contas** e na lista de conversas.
+Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Em `/accounts`, autorize o perfil no PC e depois toque em **Usar Conta N**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
+
+A consulta de limites não muda a conversa, o destino de envio ou a conta do Codex. O botão **Uso e limites** também está em **Contas** e na lista de conversas.
 
 ## Adicionar uma conta a partir do Telegram
 

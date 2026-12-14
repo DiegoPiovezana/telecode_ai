@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from core.conversation_routes import (
     authorize_project, choices, verify_identity, verify_route,
 )
+from core.conversation_lock import ConversationBusy
 from core.conversation_rpc import check_handoff, conversation_connection
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
@@ -112,6 +113,10 @@ class AccountDesktop(Desktop):
             await self._visible(rpc, tid)
         thread, turn, _ = await self._read(rpc, tid, full=False)
         current = revision(thread, turn, account)
+        if resumed:
+            # Antes da trava, exigir updatedAt exato. Depois, confirmar o mesmo
+            # arquivo sob exclusão, além do turno, estado, sessão e conta.
+            current = replace(current, updated=rpc.verified_update(thread))
         state = ("idle" if resumed else "notLoaded", "completed")
         if (not current.method or current.status != state
                 or replace(current, method="turn/start", status=expected.status) != expected):
@@ -148,14 +153,22 @@ class AccountDesktop(Desktop):
             with registration_lock():
                 self._check(owner, route)
                 async with self.worker(route.profile_id) as rpc:
+                    # A primeira verificação pode ler várias instalações do Codex.
+                    # Ela ocorre antes da retomada e não consome o prazo de envio.
+                    try:
+                        async with asyncio.timeout(150):
+                            await self.handoff(tid, rpc)
+                    except TimeoutError:
+                        raise DesktopError("A verificação do Codex demorou demais. Nada enviado. "
+                                           "Use /refresh para conferir o último turno.") from None
                     async with asyncio.timeout(65):
-                        await self.handoff(tid, rpc)
                         await self._bound(rpc, owner, route, quota=True)
                         thread = await self._check_head(rpc, owner, route, expected)
                         await rpc.resume(thread, self.project)
                         await self.handoff(tid, rpc)
                         await self._check_head(rpc, owner, route, expected, resumed=True)
                         self._check(owner, route)
+                        rpc.verify_writer(tid)
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         self.outbox.mark(receipt, "running")
@@ -164,15 +177,18 @@ class AccountDesktop(Desktop):
                         await self._watch(rpc, turn_id, owner, route, tid)
                         await self._bound(rpc, owner, route)
         except Exception as exc:
-            logger.warning("Execução de conversa interrompida (%s)", type(exc).__name__)
+            if isinstance(exc, ConversationBusy) and not attempted:
+                logger.info("Envio recusado por conversa em uso.")
+            else:
+                logger.warning("Execução de conversa interrompida (%s)", type(exc).__name__)
             if not accepted.done():
                 if attempted:
-                    notice = "Envio sem confirmação. Confira /status antes de repetir."
+                    error = DesktopError("Envio sem confirmação. Confira /status antes de repetir.")
                 elif isinstance(exc, DesktopError):
-                    notice = str(exc)
+                    error = exc
                 else:
-                    notice = "Não foi possível preparar a sessão de conversa no PC."
-                accepted.set_exception(DesktopError(notice))
+                    error = DesktopError("Não foi possível preparar a sessão de conversa no PC.")
+                accepted.set_exception(error)
         finally:
             if not attempted:
                 self.outbox.finish(receipt)

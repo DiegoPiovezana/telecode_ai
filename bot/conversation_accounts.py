@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from core.conversation_lock import ConversationBusy
 from core.conversation_routes import verify_route
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
@@ -96,11 +97,11 @@ async def handle_route(update, context, action, args, panel):
     if previous:
         buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     await panel(update, context, f"✅ {row.title}\nSelecionada no Telegram para {service.project.name[:60]}.\n"
-                "Para enviar, feche o Codex Desktop e a extensão Codex. "
-                "Aguarde a resposta antes de reabrir.", buttons)
+                "Desktop e VS Code podem ficar abertos em outras conversas. "
+                "Libere no PC apenas a conversa que vai usar aqui.", buttons)
 
 
-async def send_selected(service, owner, row, revision, text, message, automatic, receive):
+async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy):
     try:
         verify_route(service.gate, owner, service.project, row)
         if service.route != row:
@@ -108,11 +109,13 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         client_id = await service.send(owner, revision, text)
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
+        if isinstance(exc, ConversationBusy):
+            return await on_busy(str(exc))
         error = str(exc) if isinstance(exc, DesktopError) else "Confira /status antes de repetir."
         await message.edit_text(error, parse_mode=None)
         return
     verify_scope(service.gate, owner, row.scope)
-    await message.edit_text(f"{row.title}\nPedido iniciado. Mantenha a conversa fechada no PC. "
+    await message.edit_text(f"{row.title}\nPedido iniciado. Aguarde a conclusão para retomar esta conversa no PC. "
                             "Use /status para acompanhar.", parse_mode=None)
     if automatic:
         await receive(service, owner, revision.thread_id, client_id, message)

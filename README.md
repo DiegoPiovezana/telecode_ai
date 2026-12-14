@@ -33,13 +33,13 @@ Por padrão o bot permite apenas leitura. Depois de parear, encerre a instância
 .\iniciar_bot.ps1 -Project 'C:\caminho\projeto' -AllowInput
 ```
 
-Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --project "C:\caminho\projeto" --allow-input`. Deixe o PC ligado e o bot rodando. O aplicativo Codex pode ser fechado sem encerrar a sessão da conta.
+Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --project "C:\caminho\projeto" --allow-input`. Deixe o PC ligado e o bot rodando. O Codex Desktop e o VS Code podem continuar abertos em outras conversas.
 
 1. Em `/accounts`, toque em **Autorizar Conta N no PC**. Confira o usuário, o espaço e a pasta na confirmação do Windows. O cadastro de limites por si só não autoriza conversas.
 2. Abra `/accounts` novamente, toque em **Usar Conta N** e escolha uma conversa em `/chats`. A conta escolhida vale para os próximos envios do Telegram. O login do aplicativo é preservado.
-3. Conclua os turnos pendentes. Feche o Codex Desktop e a extensão Codex no VS Code. Não mantenha a conversa aberta em outro cliente. Use `/refresh` no Telegram para ver o turno mais recente.
+3. Conclua o turno no PC e libere apenas a conversa escolhida nos outros clientes. O Codex pode mantê-la carregada por algum tempo após a troca de aba. Use `/refresh` no Telegram para ver o turno mais recente.
 4. Escreva e confira o destino. **Enviar e receber esta resposta** acompanha o pedido por até 2 min 30 s. **Enviar e consultar manualmente** permite consultar com `/status`. O executor aceita conversa em texto com ambiente de trabalho desabilitado. Use o PC para editar arquivos, rodar comandos ou aprovar ações.
-5. Aguarde a conclusão em `/status` ou a resposta automática antes de reabrir o aplicativo. Volte à mesma conversa no PC. Se o estado ficar incerto, consulte a [recuperação](CONVERSAS.md#recuperação) antes de reenviar.
+5. Aguarde a conclusão em `/status` ou a resposta automática para retomar a mesma conversa no PC. Se aparecer **Conversa em uso**, o bot não enviou o texto. Se o estado ficar incerto, consulte a [recuperação](CONVERSAS.md#recuperação) antes de reenviar.
 
 O bot usa o [App Server do Codex](https://learn.chatgpt.com/docs/app-server) para retomar a conversa paginada pelo ID original. O processo do perfil autorizado usa o índice local do Desktop e a própria autenticação. O bot não copia o histórico, não produz resumos nem controla a compactação interna do Codex. Consulte [contas, execução e limites da sincronização](CONVERSAS.md).
 
@@ -84,4 +84,4 @@ Mantenha `.env`, credenciais, chaves e dados de sessão fora do Git.
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-Para incluir os testes de integração no Windows, defina `$env:TELECODEAI_CODEX_INTEGRATION='1'` antes do comando. Os testes usam processos locais do Codex, perfis temporários, identidades simuladas e um modelo fictício em loopback. Verificam a fila nativa e a ida e volta Desktop → perfil selecionado → Desktop com o mesmo ID e os turnos anteriores.
+Para incluir os testes de integração no Windows, defina `$env:TELECODEAI_CODEX_INTEGRATION='1'` antes do comando. Os testes usam processos locais do Codex, perfis temporários, identidades simuladas e um modelo fictício em loopback. Verificam a fila nativa, a concorrência entre processos e a sequência Desktop → perfil selecionado → VS Code → Desktop com o mesmo ID e os turnos anteriores.

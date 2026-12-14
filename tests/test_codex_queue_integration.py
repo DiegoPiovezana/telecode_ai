@@ -48,12 +48,12 @@ class OfflineApp:
 
 
 @asynccontextmanager
-async def offline_app(home):
+async def offline_app(home, *, executable=CLI):
     keys = {"PATH", "SYSTEMROOT", "TEMP", "TMP", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA"}
     env = {k: v for k, v in os.environ.items() if k.upper() in keys}
     env.update(CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home))
     proc = await asyncio.create_subprocess_exec(
-        str(CLI), "app-server", "--stdio", env=env, cwd=home,
+        str(executable), "app-server", "--stdio", env=env, cwd=home,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         limit=8*1024*1024)
     client = OfflineApp(proc)
@@ -68,7 +68,7 @@ async def offline_app(home):
         await proc.communicate()
 
 
-async def serve_model(calls):
+async def serve_model(calls, *, pause=None):
     async def model(reader, writer):
         try:
             header = (await reader.readuntil(b"\r\n\r\n")).decode().splitlines()
@@ -79,6 +79,8 @@ async def serve_model(calls):
                 await writer.drain()
                 return
             calls.append(body)
+            if pause is not None:
+                await pause(body)
             rid = "resp_" + uuid4().hex
             message = {"type":"message", "id":"msg_" + uuid4().hex, "role":"assistant",
                        "content":[{"type":"output_text", "text":"sintetico-" + str(len(calls))}]}

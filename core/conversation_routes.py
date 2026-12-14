@@ -86,7 +86,8 @@ async def authorize_project(gate, owner, project, route, *, grant):
                 "Ao confirmar cada envio, o contexto da conversa poderá ser enviado a esta conta "
                 "e ao espaço escolhido, inclusive conteúdo anterior de outro espaço. "
                 "Apenas autorize se puder compartilhar esses dados.\n\n"
-                "Durante os envios, mantenha a conversa fechada nos outros clientes."
+                "O perfil usará as travas de conversa do Codex neste PC. "
+                "Durante o envio, use os outros clientes apenas em outras conversas."
             )
         else:
             notice = "Retirar a autorização de conversas deste projeto? O acesso aos limites será mantido."
