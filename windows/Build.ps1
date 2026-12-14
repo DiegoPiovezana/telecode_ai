@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.1.0',
+    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.1.1',
     [ValidatePattern('^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$')][string]$Repository = 'akewin/tg-chat-conn',
     [switch]$NewPublisher,
     [switch]$Test
@@ -55,18 +55,37 @@ Confirm-CommandResult
 [IO.File]::WriteAllText("$tmp\repo.txt", $Repository)
 [IO.File]::WriteAllText("$tmp\version.cs", ('[assembly:System.Reflection.AssemblyVersion("' + $Version + '.0")]'))
 Add-Type -AssemblyName System.Drawing
-$bitmap = [Drawing.Bitmap]::new(64,64)
-$graphics = [Drawing.Graphics]::FromImage($bitmap)
-$graphics.SmoothingMode = 'AntiAlias'
-$graphics.Clear([Drawing.Color]::Transparent)
-$graphics.FillEllipse([Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(10,54,72)),1,1,62,62)
-$pen = [Drawing.Pen]::new([Drawing.Color]::FromArgb(83,228,186),6)
-$pen.LineJoin = 'Round'
-$graphics.DrawLines($pen,[Drawing.Point[]]@([Drawing.Point]::new(26,20),[Drawing.Point]::new(14,32),[Drawing.Point]::new(26,44)))
-$graphics.DrawLines($pen,[Drawing.Point[]]@([Drawing.Point]::new(38,20),[Drawing.Point]::new(50,32),[Drawing.Point]::new(38,44)))
-$ico = [Drawing.Icon]::FromHandle($bitmap.GetHicon())
-$stream = [IO.File]::Create("$stage\TelecodeAI.ico")
-try { $ico.Save($stream) } finally { $stream.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
+$source = [Drawing.Image]::FromFile("$PSScriptRoot\TelecodeAI.png")
+$sizes = @(16,20,24,32,40,48,64,96,128,256)
+$writer = [IO.BinaryWriter]::new([IO.File]::Create("$stage\TelecodeAI.ico"))
+try {
+    if ($source.Width -ne $source.Height) { throw 'Expected square icon.' }
+    $writer.Write([uint16]0)
+    $writer.Write([uint16]1)
+    $writer.Write([uint16]$sizes.Count)
+    $offset = 6 + 16 * $sizes.Count
+    $frames = foreach ($size in $sizes) {
+        $bitmap = [Drawing.Bitmap]::new($size, $size)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $frame = [IO.MemoryStream]::new()
+        try {
+            $graphics.InterpolationMode = 'HighQualityBicubic'
+            $graphics.PixelOffsetMode = 'Half'
+            $graphics.DrawImage($source, 0, 0, $size, $size)
+            $bitmap.Save($frame, [Drawing.Imaging.ImageFormat]::Png)
+            $writer.Write([byte]($size % 256))
+            $writer.Write([byte]($size % 256))
+            $writer.Write([uint16]0)
+            $writer.Write([uint16]1)
+            $writer.Write([uint16]32)
+            $writer.Write([int]$frame.Length)
+            $writer.Write([int]$offset)
+            $offset += $frame.Length
+            ,$frame.ToArray()
+        } finally { $frame.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
+    }
+    foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
+} finally { $writer.Dispose(); $source.Dispose() }
 $refs = @("/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll",
     '/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/win32icon:$stage\TelecodeAI.ico",
     '/resource:windows\Main.xaml,screen',"/resource:$tmp\publisher.xml,publisher","/resource:$tmp\repo.txt,repository",

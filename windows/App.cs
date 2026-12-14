@@ -344,19 +344,27 @@ namespace Telecode {
             Application.Current.Shutdown();
         }
 #if TEST
-        internal Shell(Profile demo) { profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal Shell(Profile demo) { LoadIcon(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
         internal FrameworkElement Preview(string target) {
             Show(target);
             return (FrameworkElement)window.Content;
         }
 #endif
+        void LoadIcon() {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TelecodeAI.ico");
+            var frames = new System.Windows.Media.Imaging.IconBitmapDecoder(new Uri(path),
+                System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames;
+            var largest = frames[0];
+            foreach (var frame in frames) if (frame.PixelWidth > largest.PixelWidth) largest = frame;
+            window.Icon = largest;
+            ((FrameworkElement)window.Content).DataContext = largest;
+            tray.Icon = new System.Drawing.Icon(path, Forms.SystemInformation.SmallIconSize);
+        }
         public Shell(bool hidden) {
             profile = Profile.Load();
-            window.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
-                System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location).Handle,
-                Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            LoadIcon();
             Label("Version").Text = "Versão " + Updates.Current;
-            tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Abrir Telecode AI", null, (s,e) => Open());
             toggle.Click += async (s,e) => await Run(Toggle);

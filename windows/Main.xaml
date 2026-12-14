@@ -42,8 +42,10 @@
       <DockPanel>
         <StackPanel DockPanel.Dock="Top">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,45">
-            <Border Background="#53E4BA" CornerRadius="10" Padding="9,10">
-              <Path Data="M 0,6 L 7,0 M 0,6 L 7,12 M 14,0 L 21,6 L 14,12" Stroke="#112C41" StrokeThickness="2.8" StrokeLineJoin="Round"/>
+            <Border Width="42" Height="42" CornerRadius="10">
+              <Border.Background>
+                <ImageBrush ImageSource="{Binding}" RenderOptions.BitmapScalingMode="HighQuality"/>
+              </Border.Background>
             </Border>
             <TextBlock Text="Telecode AI" FontWeight="SemiBold" Foreground="White" FontSize="21" VerticalAlignment="Center" Margin="11,0,0,2" LineHeight="30"/>
           </StackPanel>

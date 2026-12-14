@@ -76,6 +76,9 @@ namespace Telecode {
             Console.WriteLine("OK embedded Python to Windows DPAPI migration");
             var app = new Application();
             var shell = new Shell(demo);
+            var icon = (BitmapSource)shell.Preview("Bot").DataContext;
+            if (icon.PixelWidth != 256 || icon.PixelHeight != 256) return 8;
+            Console.WriteLine("OK Windows icon");
             foreach (string page in new [] { "Bot", "Pair", "Project", "Home" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));
