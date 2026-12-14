@@ -32,6 +32,7 @@ def pages(blocks, priority=True):
             lines[0] = "👤 " + lines[0]
             block = "\n".join(lines).replace("\n5h · ", "\n⏳ 5h · ").replace(
                 "\nSemanal · ", "\n📆 Semanal · ").replace("\nResets bancados · ", "\n🎟 Resets bancados · ")
+            block = block.replace(" · renova em ", "\nRenova em ")
         if len((body + "\n\n" + block).encode("utf-16-le")) > 7600:
             yield body
             body = "📊 Limites do Codex · continuação"

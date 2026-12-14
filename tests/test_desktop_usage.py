@@ -172,6 +172,15 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         short["usedPercent"] = None
         self.assertIn("⚪", format_limits(data, now))
 
+    def test_renewal_starts_a_line_with_time_and_date(self):
+        from bot.desktop_usage import pages
+        block = ("Empresa · Business\n🟢 Disponível\n"
+                 "5h · 100% disponível · renova em 4h 33min (14/12 18:20)\n▰▰▰▰▰▰▰▰▰▰\n"
+                 "Semanal · 90% disponível · renova em 4d 12h 26min (19/12 02:13)\n▰▰▰▰▰▰▰▰▰▱")
+        page, = pages([block])
+        self.assertIn("⏳ 5h · 100% disponível\nRenova em 4h 33min (14/12 18:20)\n▰", page)
+        self.assertIn("📆 Semanal · 90% disponível\nRenova em 4d 12h 26min (19/12 02:13)\n▰", page)
+
     def test_priority_uses_48h_week_and_only_available_unexpired_credits(self):
         data = snapshot("A")
         now = 1000000
