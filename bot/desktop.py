@@ -12,7 +12,7 @@ from bot.access import authorize
 from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, body_pages, edit, order_button, ordering, styled
-from bot.private_menu import ActivePin, DESKTOP_COMMANDS, refresh_pin
+from bot.private_menu import ActivePin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
 from core.telegram_settings import copy_allowed, names, preferences, set_copy
 from bot.conversation_accounts import handle_route, send_selected, show_routes, track
 from bot.conversation_release import handle_release
@@ -39,7 +39,7 @@ async def show_home(update, context):
     service = context.bot_data["desktop"]
     context.user_data.pop("target", None)
     title = context.user_data.get("active_name")
-    lines = ["🏠 TeleCodeAI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
+    lines = ["🏠 Telecode AI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
     buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY]
     if isinstance(service, AccountDesktop):
         if service.route and service.route in service.routes(update.effective_user.id):
@@ -80,7 +80,7 @@ async def show_help(update, context):
                 "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n"
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
-                "toque em 🔓 Liberar conversa do PC.\n/status · Acompanhe o envio.\n\n"
+                "toque em 🔓 Liberar conversa do PC.\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
                 "📊 /usage · Consulte limites e renovações.\n"
                 "📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
                 "🔐 /lock · Revogue o pareamento.\n🏠 /menu · Volte ao início.",
@@ -281,16 +281,44 @@ async def show_status(update, context, tid):
             buttons.append(("Revisar recibo local", ("review", tid, pending.client_id)))
     if state in ("queued", "running", "uncertain", "unknown"):
         buttons.insert(0, ("Consultar envio", ("status", tid)))
-    text, body = result_text(state, answer)
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    view = context.user_data.get("link")
+    title = context.user_data.get("active_name")
+    header = ""
+    target = None
+    if view and title and tid == view.thread_id == context.user_data.get("selected"):
+        scope = scope_for(service.gate, owner)
+        route = getattr(service, "route", None)
+        target = pin_target(context, owner)
+        started = time.monotonic()
+        try:
+            limits = await selected_limits(service, owner, scope, view, route)
+        except (DesktopError, OSError, ValueError):
+            limits = None
+        verify_scope(service.gate, owner, scope)
+        if route != getattr(service, "route", None) or target != pin_target(context, owner):
+            raise DesktopError("A conta mudou. Consulte /status novamente.")
+        account = route.title if route else (
+            names(service.gate, owner).get(view.stamp[0], f"Conta {view.number}") +
+            " · " + workspace_label(view.workspace_type))
+        role = "Envio" if route else "Leitura"
+        details = limits.relative if limits else "⚪ Limites indisponíveis"
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
+                  f"📊 Limites da conta\n{details}")
+        balances = limits.remaining if limits else (None, None)
+    text, body = result_text(state, answer, limit=2900 if header else 3300)
+    if header:
+        text = header + ("\n\n" + text if body else "")
     await panel(update, context, text, buttons + [CHATS, HOME], body=body)
-    if tid == context.user_data.get("selected"):
-        await refresh_pin(context, update.effective_user.id)
+    if target:
+        await refresh_pin(context, owner, target=target, started=started, balances=balances)
 
 
-def result_text(state, answer):
+def result_text(state, answer, *, limit=3300):
     if not answer:
         return "📨 Situação do envio\n\n" + STATUS[state], None
-    parts = body_pages([("Codex", answer)])
+    parts = body_pages([("Codex", answer)], limit)
     first = next(parts)
     suffix = "\n\nUse /refresh para ler as demais partes." if next(parts, None) else ""
     return first.text + suffix, first

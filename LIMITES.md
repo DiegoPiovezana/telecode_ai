@@ -12,17 +12,22 @@ Sessão de limites
 🟢 Disponível
 5h · 73% disponível · renova em 1h 15min (03/02 16:00)
 ▰▰▰▰▰▰▰▱▱▱
-Semanal · 41% disponível
+Semanal · 41% disponível · renova em 3d 2h (06/02 16:45)
 ▰▰▰▰▱▱▱▱▱▱
 Resets bancados · 1 · expira em 1d (04/02 14:45)
 
 Trabalho · Business
 Sessão de limites · Só limites
 🟠 Limite 5h esgotado · renova em 2h (03/02 16:45)
+Semanal · renova em 5d (08/02 14:45)
 Resets bancados · 0
 ```
 
 ## Disponibilidade e prioridade
+
+Em `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
+
+O painel resumido de `/accounts` segue estas regras.
 
 - 🔴 Semanal esgotado tem precedência, mesmo se as duas janelas esgotarem. Só aparece a renovação semanal.
 - 🟠 Com saldo semanal e 5h esgotado, aparece apenas a renovação de 5h.

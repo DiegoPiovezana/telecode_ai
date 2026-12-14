@@ -39,6 +39,19 @@ def renewal(timestamp, now):
 WEEKLY_USE_HOURS = 48
 
 
+def _countdown(reset, now):
+    if not reset or reset <= now:
+        return "—"
+    minutes = math.ceil((reset - now) / 60)
+    days, rest = divmod(minutes, 1440)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return f"{days}d{hours}h" if hours else f"{days}d"
+    if hours:
+        return f"{hours}h{minutes:02}" if minutes else f"{hours}h"
+    return f"{minutes}min"
+
+
 def _window(item, now):
     used = item.get("usedPercent")
     reset = item.get("resetsAt")
@@ -66,6 +79,7 @@ class Availability:
     priority: tuple
     compact: str
     remaining: tuple
+    relative: str
 
 
 def availability(data, now):
@@ -91,11 +105,12 @@ def availability(data, now):
     elif count:
         credit += " · validade indisponível"
 
+    exhausted = week == 0 or (short == 0 and week is not None)
     if week == 0:
-        lines = ["🔴 Limite semanal esgotado · " + _when(end, now)]
+        lines = ["🔴 Limite semanal esgotado · " + _when(end, now), "5h · " + _when(soon, now)]
         key = (1, end or math.inf)
     elif short == 0 and week is not None:
-        lines = ["🟠 Limite 5h esgotado · " + _when(soon, now)]
+        lines = ["🟠 Limite 5h esgotado · " + _when(soon, now), "Semanal · " + _when(end, now)]
         key = (1, soon or math.inf)
     else:
         if short is None or week is None:
@@ -109,18 +124,29 @@ def availability(data, now):
             bonus = max(0, WEEKLY_USE_HOURS - (expiries[0] - now) / 3600) if expiries else 0
             margin = hours - WEEKLY_USE_HOURS * week / 100 - bonus
             key = (0, margin, -short, -week)
-        for name, value, reset in (("5h", short, soon), ("Semanal", week, end)):
-            if value is None:
-                lines.append(name + " · " + ("aguardando atualização" if reset and reset <= now else MISSING))
-                continue
-            line = f"{name} · {value:g}% disponível".replace(".", ",")
-            if name == "5h" or (reset and reset - now <= WEEKLY_USE_HOURS * 3600):
-                line += " · " + _when(reset, now)
-            lines.extend([line, _bar(value)])
-    summary = [line.split(" (")[0] for line in lines if not line.startswith(("▰", "▱"))]
+    summary = [lines[0].split(" (")[0]]
+    for name, value, reset in (("5h", short, soon), ("Semanal", week, end)):
+        if exhausted:
+            break
+        if value is None:
+            label = "aguardando atualização" if reset and reset <= now else MISSING
+        else:
+            label = f"{value:g}% disponível".replace(".", ",")
+        line = f"{name} · {label}"
+        countdown = _when(reset, now) if reset and reset > now else None
+        if countdown and (name == "5h" or reset - now <= WEEKLY_USE_HOURS * 3600):
+            summary.append(line + " · " + countdown.split(" (")[0])
+        else:
+            summary.append(line)
+        lines.append(line + " · " + countdown if countdown else line)
+        if value is not None:
+            lines.append(_bar(value))
     if count:
         summary.append(credit.split(" (")[0])
-    return Availability("\n".join(lines + [credit]), key, "\n".join(summary), (short, week))
+    lines.append(credit)
+    relative = "\n".join(line.split(" (")[0] for line in lines)
+    wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None
+    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative)
 
 
 def format_limits(data, now):

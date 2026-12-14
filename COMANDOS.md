@@ -1,4 +1,4 @@
-# Comandos do TeleCodeAI
+# Comandos do Telecode AI
 
 > Use o chat privado com o bot pareado. O modo Desktop é o padrão. Confira [como instalar e parear](README.md#início-no-windows) e [como funcionam os perfis de limites](LIMITES.md).
 
@@ -12,7 +12,7 @@
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
-| `/status` | Verifica o envio confirmado na conversa selecionada. Confira antes de reenviar. |
+| `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
 | `/accounts` | Mostra os e-mails completos confirmados, adiciona contas e gerencia apelidos. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
@@ -21,7 +21,7 @@ Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). S
 
 ## Menu e mensagem fixada
 
-Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra apenas o título curto e os saldos disponíveis da conta, por exemplo **Planejamento · 5h 45% · Semanal 25%**. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.
+Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.
 
 O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. Após respostas, o bot consulta apenas essa conta, no máximo uma vez a cada 30 segundos. Respostas próximas são agrupadas. O bot não consulta saldos em segundo plano quando não há atividade, nem acompanha turnos iniciados exclusivamente no PC.
 

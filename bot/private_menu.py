@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+import unicodedata
 
 from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
 from telegram.error import BadRequest, TelegramError
@@ -18,7 +19,7 @@ DESKTOP_COMMANDS = [
     BotCommand("menu", "🏠 Menu principal"),
     BotCommand("chats", "💬 Escolher uma conversa do PC"),
     BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
-    BotCommand("status", "📨 Acompanhar o envio confirmado"),
+    BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),
     BotCommand("accounts", "👤 Adicionar, nomear e escolher contas"),
     BotCommand("usage", "📊 Limites, renovações e resets"),
     BotCommand("help", "❔ Como usar o bot"),
@@ -73,7 +74,7 @@ async def remove_private(bot, owner, message_id):
             logger.warning("Não foi possível desafixar o painel (%s)", type(exc).__name__)
         try:
             await bot.edit_message_text(chat_id=owner, message_id=message_id,
-                                        text="🔐 TeleCodeAI · acesso revogado", reply_markup=None)
+                                        text="🔐 Telecode AI · acesso revogado", reply_markup=None)
         except TelegramError as exc:
             logger.warning("Não foi possível retirar os atalhos (%s)", type(exc).__name__)
 
@@ -94,15 +95,38 @@ def _percent(value):
     return "—" if value is None else f"{value:g}%".replace(".", ",")
 
 
-async def _balances(service, owner, scope, view, route):
+def pin_text(name, balances):
+    short, week = balances[:2]
+    wait = balances[2] if len(balances) > 2 else "—"
+    if week == 0:
+        prefix = f"🔴 7d 0% · {wait}"
+    elif short == 0 and week is not None:
+        prefix = f"🟠 5h 0% · {wait}"
+    else:
+        icon = "⚪" if short is None or week is None else "🟢"
+        prefix = f"{icon} {_percent(short)} / {_percent(week)}"
+    prefix += " · "
+    title = unicodedata.normalize("NFC", " ".join(name.split()))
+    room = max(2, 32 - len(prefix))
+    if len(title) > room:
+        title = title[:room - 1].rstrip().rstrip("\u200d") + "…"
+    return prefix + title
+
+
+async def selected_limits(service, owner, scope, view, route):
     tag = route.tag if route else view.stamp[0]
     limits = {}
     rows = list_accounts(service.gate, owner, scope)
     if route and route not in service.routes(owner):
-        return None, None
+        return None
     await account_emails(service.gate, owner, scope, rows, {tag}, limits=limits,
                          active=view.stamp[0], desktop=service.connector)
-    return limits[tag].remaining if tag in limits else (None, None)
+    return limits.get(tag)
+
+
+async def _balances(service, owner, scope, view, route):
+    status = await selected_limits(service, owner, scope, view, route)
+    return status.remaining if status else (None, None)
 
 
 AUTO_INTERVAL = 30
@@ -206,12 +230,9 @@ class ActivePin:
                 verify_scope(gate, owner, scope)
                 if generation != self.generation or route != getattr(self.service, "route", None):
                     return
-                title = " ".join(name.split())
-                if len(title) > 32:
-                    title = title[:31].rstrip() + "…"
-                text = f"{title} · 5h {_percent(balances[0])} · Semanal {_percent(balances[1])}"
+                text = pin_text(name, balances)
             else:
-                text = "TeleCodeAI"
+                text = "Telecode AI"
             action = _action(self.service, view, route, balances)
             key = (scope, mid, text, action)
             options = dict(chat_id=owner, text=text, reply_markup=quick_keys([[action]], "pin"), **styled(text))

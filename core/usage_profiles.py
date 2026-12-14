@@ -177,7 +177,7 @@ def registration_lock():
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def confirm_at_pc(text, title="TeleCodeAI · Limites do Codex"):
+def confirm_at_pc(text, title="Telecode AI · Limites do Codex"):
     """Somente na sessão interativa do Windows. Não prosseguir em caso de timeout."""
     if os.name != "nt":
         return False

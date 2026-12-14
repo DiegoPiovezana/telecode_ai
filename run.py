@@ -1,4 +1,4 @@
-"""TeleCodeAI. Pareamento local e modos Desktop e isolado."""
+"""Telecode AI. Pareamento local e modos Desktop e isolado."""
 
 import argparse
 import sys
@@ -125,7 +125,7 @@ def run_desktop(token, project, allow_input):
         if owner:
             await application.bot_data["active_pin"].update(owner)
         logger.info("Desktop pronto. Execução por conta %s.", "habilitada" if allow_input else "desabilitada")
-        print("TeleCodeAI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
+        print("Telecode AI no modo Desktop. Envie /id ao seu bot em conversa privada.", flush=True)
 
     async def on_error(update, context):
         logger.warning("Erro no bot (%s)", type(context.error).__name__)
@@ -152,7 +152,7 @@ async def unpair_local():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="TeleCodeAI · histórico do PC ou perfil isolado")
+    parser = argparse.ArgumentParser(description="Telecode AI · histórico do PC ou perfil isolado")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--desktop", action="store_true", help="consultar o Codex deste PC (padrão)")
     mode.add_argument("--isolated", action="store_true", help="perfil próprio do bot e troca de contas")

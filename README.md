@@ -1,4 +1,4 @@
-# TeleCodeAI
+# Telecode AI
 
 No Windows, o modo Desktop abre as conversas originais do Codex no Telegram e permite continuar uma delas por texto, com confirmação. O modo isolado usa um perfil separado para novas tarefas e anexos.
 

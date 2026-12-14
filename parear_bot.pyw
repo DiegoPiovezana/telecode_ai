@@ -22,7 +22,7 @@ def pair(user_id):
 
 def main():
     root = tk.Tk()
-    root.title("TeleCodeAI · Pareamento local")
+    root.title("Telecode AI · Pareamento local")
     root.resizable(False, False)
     panel = ttk.Frame(root, padding=24)
     panel.grid()

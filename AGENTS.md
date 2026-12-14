@@ -1,4 +1,4 @@
-# TeleCodeAI · instruções para agentes
+# Telecode AI · instruções para agentes
 
 > Comece pelos [comandos](COMANDOS.md). Para limites e autenticação consulte [LIMITES.md](LIMITES.md). Para sincronização leia [Continuar uma conversa](README.md#continuar-uma-conversa-no-desktop).
 
