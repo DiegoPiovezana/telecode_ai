@@ -223,7 +223,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         with record(gate, owner, scope, "stats:" + project, now) as base:
             old = base.get("files", {})
     partial = False
-    files, rows = {}, []
+    files, rows, prompts = {}, [], {}
     try:
         threads = indexed(home, service.project, floor)
     except (sqlite3.Error, OSError, DesktopError):
@@ -262,6 +262,12 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         title = "".join(c for c in title if c.isprintable())[:40] + " · " + token[:5]
         for hour, turn, model, effort, values in data["rows"]:
             rows.append((datetime.fromtimestamp(hour), turns.get(turn), title, model, effort, *values))
+            if turn:
+                item = prompts.setdefault(turn, [datetime.fromtimestamp(hour), turns.get(turn), title, model, effort, 0])
+                item[0] = max(item[0], datetime.fromtimestamp(hour))
+                item[5] += values[0]
+                if item[3:5] != [model, effort]:
+                    item[3:5] = ["Misto", "—"]
     if include != anonymous_stats(gate, owner, scope, project):
         raise DesktopError("A cobertura mudou. Atualize o gráfico.")
     if threads or not partial:
@@ -273,7 +279,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         raise DesktopError("As permissões mudaram. Atualize o gráfico.")
     verify_scope(gate, owner, scope)
     return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, labels=labels,
-                partial=partial, hidden=hidden, anonymous=anonymous_count)
+                partial=partial, hidden=hidden, anonymous=anonymous_count, prompts=list(prompts.values()))
 
 
 async def maintain(service):

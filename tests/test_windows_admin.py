@@ -63,6 +63,23 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
                     await self.call("select", await self.call("panel"))
             self.assertEqual(preferences(self.gate, 42, self.scope)["selection"], saved)
 
+    async def test_model_save_rechecks_choice(self):
+        from core.desktop import Revision
+        self.records["c"*64]["projects"] = [admin.project_key(self.project)]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        async def choose(service, owner, route):
+            service.route, service.session = route, "session"
+        view = Revision("chat","turn",0,None,"tree","openai",("a","b"),(),1,"business")
+        with patch.object(admin.AccountDesktop, "choose", choose), patch.object(
+                admin.AccountDesktop, "history", AsyncMock(return_value=(view,"",[],None))), patch(
+                    "core.prompt_usage.options", AsyncMock(return_value=[("test","high")])):
+            result = await self.call("models", panel, thread="chat")
+            value = result["rows"][0]["id"] + "/fixed"
+            await self.call("model_save", panel, value, thread="chat")
+            with self.assertRaises(admin.DesktopError):
+                await self.call("model_save", panel, value, thread="chat")
+
     async def test_group_authorization_requires_verified_owner_and_confirmation(self):
         bot = AsyncMock()
         bot.__aenter__.return_value = bot

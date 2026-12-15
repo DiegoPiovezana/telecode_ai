@@ -141,6 +141,25 @@ async def manage(req):
     value = data.get("value", "")
     if group and group.get("migration") and action in ("sync", "import", "control", "batch", "create", "attach", "change", "detach"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
+    if action in ("models", "model_save"):
+        from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
+        tid = data.get("thread")
+        require(enabled and route and route.granted and isinstance(tid, str) and tid)
+        await service.choose(owner, route)
+        view, _, _, _ = await service.history(owner, tid, structured=True)
+        pairs = await model_options(service, owner, view)
+        proof = gate.usage_catalog_proof(owner, "models:" + scope,
+                                        [snapshot(service, owner, scope, view), view.preference, pairs])
+        if action == "models":
+            return dict(summary=pin_detail(service, owner, scope, view, route.tag),
+                        rows=[dict(id=proof + "/" + str(i), name=model_title(pair)) for i, pair in enumerate(pairs)],
+                        cursor=proof)
+        parts = value.split("/")
+        require(len(parts) == 3 and parts[0] == proof and parts[1].isdigit())
+        index, mode = int(parts[1]), parts[2]
+        require(mode == "auto" or (mode in ("once", "fixed") and index < len(pairs)))
+        save_model(service, owner, view, scope, None if mode == "auto" else pairs[index], mode, view.preference)
+        return dict(message="Preferência salva. Use /refresh para atualizar o fixado no Telegram.")
     if action == "threshold":
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))

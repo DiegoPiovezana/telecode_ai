@@ -236,8 +236,20 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         updated = await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
                    "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.",
                              gate=service.gate, owner=owner)
+        from bot.prompt_panel import follow, meter_for
+        async def progress(value):
+            nonlocal updated
+            verify_scope(service.gate, owner, row.scope)
+            verify_route(service.gate, owner, service.project, row)
+            updated = await edit(updated or message, value, gate=service.gate, owner=owner) or updated
+        await follow(service, client_id, worker, progress)
+        context.bot_data.pop("account_display", None)
         if automatic:
             await receive(service, owner, revision.thread_id, client_id, updated or message)
+        else:
+            meter = meter_for(service, client_id)
+            if meter and meter.previous:
+                await progress(meter.text() + "\n\nConfira a resposta em /status.")
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)

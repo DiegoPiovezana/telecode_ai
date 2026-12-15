@@ -281,6 +281,8 @@ namespace Telecode {
             string result = "FAILED";
             try {
                 result = await child.Read((line, sender) => {
+                    if (line.StartsWith("PROMPT|", StringComparison.Ordinal) && line.Length < 4096)
+                        Label("PromptLive").Text = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<string>(line.Substring(7));
                     int surplus;
                     if (tray.Visible && line.StartsWith("SURPLUS|", StringComparison.Ordinal)
                         && Int32.TryParse(line.Substring(8), out surplus) && surplus >= 0 && surplus <= 10000)
@@ -300,6 +302,7 @@ namespace Telecode {
                 });
             } catch (Exception) { result = "FAILED"; }
             child.Dispose();
+            Label("PromptLive").Text = "Monitor pausado.";
             worker = null;
             ready = false;
             if (stopping != null) {
@@ -407,9 +410,9 @@ namespace Telecode {
             }
         }
         internal FrameworkElement Preview(string target) {
-            if (target == "Limits" || target == "Topics") {
+            if (target == "Limits" || target == "Topics" || target == "Models") {
                 Show("Accounts");
-                Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : 2;
+                Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : target == "Models" ? 3 : 2;
             } else Show(target);
             if (target == "Topics") {
                 Chats(false).GetAwaiter().GetResult();
@@ -417,7 +420,16 @@ namespace Telecode {
                 if (PickedChats().Length != 2 || !Btn("CreateTopic").IsEnabled || Btn("Attach").IsEnabled)
                     throw new InvalidDataException("Seleção de tópicos inválida");
             }
-            if (target == "Charts") LoadChart().GetAwaiter().GetResult();
+            if (target == "Models") {
+                SearchModels(false).GetAwaiter().GetResult();
+                ModelChats.SelectedIndex = 0;
+                LoadModels().GetAwaiter().GetResult();
+                if (!Btn("ModelSave").IsEnabled) throw new InvalidDataException("Modelo indisponível");
+            }
+            if (target == "Charts") {
+                Label("PromptLive").Text = "Processando · 1min 48s · Modelo A · Alto\n153.740 tokens\nEntrada 145.320 · cache 132.000\nSaída 8.420 · raciocínio 5.210";
+                LoadChart().GetAwaiter().GetResult();
+            }
             if (target == "Accounts") {
                 LoadAccounts().GetAwaiter().GetResult();
                 var list = ListBoxFor("AccountList");

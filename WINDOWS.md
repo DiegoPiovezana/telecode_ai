@@ -77,3 +77,9 @@ Para as versões seguintes, aumente a versão, mantenha o mesmo repositório e e
 O parâmetro `-Test` valida a assinatura, a rejeição de adulterações e versões antigas, a proteção do perfil, o canal com o Python embarcado e a navegação e a renderização das oito telas. Executa o instalador e uma reinstalação silenciosa em pasta temporária dentro de `build`, sem atalhos ou registro de desinstalação. Com o aplicativo aberto, `-TestUI` permite testar a interface sem executar o instalador. Antes de distribuir, execute o teste completo com `-Test` e o aplicativo fechado. Confira os testes Python do [guia de desenvolvimento](AGENTS.md#validação-no-windows) antes de distribuir.
 
 Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<versão>` como ativos da mesma [release mais recente do GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). Preserve os nomes e não altere o executável após assinar o manifesto. Compilar não faz push nem publica releases. Para distribuição pública, configure a assinatura Authenticode do instalador antes de gerar o manifesto e valide as licenças do código e das dependências.
+
+## Modelo por conversa e monitor ao vivo
+
+Abra **Contas e tópicos → Modelo**, selecione uma conta autorizada, pesquise o título e marque a conversa. Clique em **Consultar modelos**, escolha modelo, esforço e duração e confirme em **Salvar preferência**. Esse fluxo funciona mesmo sem grupo. A gravação usa a parada segura da administração do Windows. Aplique **/refresh** no Telegram para atualizar o fixado de um tópico aberto.
+
+Em **Consumo**, o cartão superior acompanha o turno iniciado pelo Telegram. O aplicativo recebe o resumo numérico localmente, sem o texto da mensagem. Consulte as [métricas e limites de atribuição](CONSUMO.md#consumo-por-prompt).

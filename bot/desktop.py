@@ -77,6 +77,9 @@ async def show_privacy(update, context):
                (resume_action, ("set_restore", scope, not restore)),
                (action, ("set_copy", scope, not enabled))]
     if isinstance(service, AccountDesktop):
+        monitor = settings.get("monitor", True)
+        buttons.append(("⏸ Desativar consumo ao vivo" if monitor else "▶️ Ativar consumo ao vivo",
+                        ("monitor", scope, not monitor)))
         buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
     await panel(update, context,
                 f"🔐 Permissões do Telegram\n\n{alert_status}\n"
@@ -101,6 +104,7 @@ async def show_help(update, context):
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
+                "🧠 /model · Modelo e esforço por conversa.\n"
                 "📈 /consumo · Gráficos, ranking e comparação semanal.\n"
                 "📊 /usage · Consulte limites e renovações.\n"
                 f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
@@ -330,6 +334,10 @@ async def show_status(update, context, tid):
         details = limits.relative if limits else "⚪ Limites indisponíveis"
         header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
                   f"📊 Limites da conta\n{details}")
+        if route:
+            from core.prompt_usage import pin_detail
+            header += "\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
+            buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
             header += "\n\n" + cached[3] + " · última consulta"
@@ -364,11 +372,16 @@ async def receive_reply(service, user_id, tid, client_id, message):
                     return
                 if state in ("completed", "failed", "interrupted"):
                     if service.gate.paired_user_id() == user_id:
+                        from bot.prompt_panel import meter_for
+                        meter = meter_for(service, client_id)
+                        summary = "\n\n" + meter.text() if meter and meter.previous else ""
                         text, body = result_text(state, answer)
+                        if summary:
+                            text = summary.strip() + "\n\n" + text
                         if body is not None and copy_allowed(service.gate, user_id):
                             await message.reply_text(text, protect_content=False, **styled(text, body=body))
                             if not getattr(message, "has_protected_content", None):
-                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.",
+                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo." + summary,
                                            gate=service.gate, owner=user_id)
                         else:
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
@@ -384,7 +397,8 @@ async def confirm_account(update, context, revision, text, name, notice=None):
     row = service.route
     if not row or revision.stamp != (row.tag, service.session):
         raise DesktopError("A seleção mudou. Reabra a conversa.")
-    prefix = notice + "\n\n" if notice else ""
+    from core.prompt_usage import title
+    prefix = (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
         "O contexto original poderá ser compartilhado com esta conta e espaço. "
@@ -446,6 +460,10 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "monitor":
+            from core.telegram_settings import set_monitor
+            set_monitor(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action == "capacity_set":
             from core.telegram_settings import capacity_threshold
             value = capacity_threshold(service.gate, user_id, *args)
@@ -460,6 +478,9 @@ async def dispatch(update, context):
             return await choose(update, context, *args)
         if action.startswith("topics") and "forum" in context.bot_data:
             return await context.bot_data["forum"].menu(update, context, action, *args)
+        if action == "model":
+            from bot.prompt_panel import selector
+            return await selector(context, user_id, action=args, update=update)
         if action == "changes":
             from pathlib import Path
             releases = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
@@ -632,6 +653,9 @@ async def dispatch(update, context):
         return await finish_alias(update, context, panel, scope, row, text)
     if cmd == "/topicos" and "forum" in context.bot_data:
         return await context.bot_data["forum"].menu(update, context)
+    if cmd == "/model":
+        from bot.prompt_panel import selector
+        return await selector(context, user_id, update=update)
     if cmd == "/consumo":
         from bot.usage_charts import charts
         return await charts(update, context, panel)
@@ -700,7 +724,7 @@ def build_desktop_application(token, desktop):
     app = Application.builder().token(token).concurrent_updates(False).build()
     app.bot_data["desktop"] = desktop
     app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
-                                        if c.command != "topicos" or isinstance(desktop, AccountDesktop)]
+                                        if c.command not in ("topicos", "model") or isinstance(desktop, AccountDesktop)]
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if isinstance(desktop, AccountDesktop) and desktop.allow_input:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
@@ -712,7 +736,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "model"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         await stop_alerts(application)

@@ -183,6 +183,7 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         if service.running:
             await asyncio.wait_for(service.running[1], timeout=35)
         self.assertGreaterEqual(guard.await_count, 3)
+        self.assertEqual(service._executor.meter.total, [130,120,80,10,2])
         self.assertEqual(await service.status(42, tid, client_id), ("completed", "sintetico-4"))
         self.assertFalse(service.outbox.busy())
         self.assertEqual(len(calls), 4)

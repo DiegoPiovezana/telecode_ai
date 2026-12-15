@@ -18,6 +18,7 @@ COMMANDS = (
     BotCommand("refresh", "🔄 Atualizar conversa e fixado"),
     BotCommand("history", "💬 Consultar histórico"),
     BotCommand("status", "📊 Verificar conversa e envio"),
+    BotCommand("model", "🧠 Modelo e esforço deste tópico"),
     BotCommand("usage", "🔋 Limites da conta vinculada"),
     BotCommand("account", "👤 Ver conta e trocar no privado"),
     BotCommand("vincular", "🔗 Solicitar vínculo no privado"),

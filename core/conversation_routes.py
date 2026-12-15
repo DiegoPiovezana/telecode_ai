@@ -72,6 +72,9 @@ async def verify_identity(rpc, gate, owner, route, *, quota=False):
         raise DesktopError("A sessão não corresponde à conta escolhida. Confira /accounts.")
     if quota:
         data = await checked_limits(rpc, gate, owner, route.scope, route.tag, identity)
+        if hasattr(rpc, "models"):
+            from core.prompt_usage import week
+            rpc.week_before = week(data)
         if data.get("ordinaryUsageAllowed") is not True:
             raise DesktopError("Uso indisponível nessa conta. Confira /usage ou escolha outra em /accounts.")
     return identity

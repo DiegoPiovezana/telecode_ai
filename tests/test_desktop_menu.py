@@ -153,11 +153,23 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.route, selected)
         self.b.start_turn.assert_not_called()
 
+    async def test_model_panel(self):
+        self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
+            dict(reasoningEffort="high")])]})
+        await self.enter()
+        first = self.keys(await self.command("/model"))
+        second = self.keys(await self.click(first["example · Alto"]))
+        result = await self.click(second["📌 Fixar na conversa"])
+        self.assertIn("example · Alto", result.args[0])
+        self.assertIn("example · Alto", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertIn("example · Alto", (await self.command("teste")).args[0])
+        self.b.start_turn.assert_not_called()
+
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.10.1", page.args[0])
-        self.assertIn("1.10.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.11.0", page.args[0])
+        self.assertIn("1.10.1", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -284,7 +296,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         rename(self.gate, 42, self.scope, self.accounts[1], "Trabalho")
         await self.enter()
         options = self.bot.send_message.await_args.kwargs
-        self.assertEqual(options["text"], "🟢 45% / 25% · Original")
+        self.assertEqual(options["text"], "🟢 45% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
         self.assertEqual([[b.callback_data for b in row] for row in options["reply_markup"].inline_keyboard],
                          [["pin:current"]])
         self.assertTrue(copy_allowed(self.gate, 42))
@@ -465,7 +477,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertNotRegex(reply.args[0], r"\d\d/\d\d \d\d:\d\d")
         self.a.wait.assert_not_called()
         self.b.wait.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
 
     def test_dynamic_pin(self):
         from bot.private_menu import pin_text
@@ -489,7 +501,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 await self.data["usage_task"]
             read.assert_not_called()
         self.bot.edit_message_text.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
         self.assertEqual(self.b.wait.await_count, 3)
         self.assertEqual(self.a.wait.await_count, 2)
 
@@ -538,7 +550,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         old = pin_target(self.ctx, 42)
         accounts = await self.command("/accounts")
         await self.click(next(value for key, value in self.keys(accounts).items() if key.startswith("Usar Conta 2")))
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
         from bot.private_menu import refresh_pin
         await refresh_pin(self.ctx, 42, target=old, balances=(1, 2))
         self.bot.edit_message_text.assert_awaited_once()
@@ -574,9 +586,10 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await pin.update(42, view, "Título " * 40)
         text = self.bot.edit_message_text.await_args.kwargs["text"]
         self.assertTrue(text.startswith("⚪ — / — · "))
-        self.assertTrue(text.endswith("…"))
-        self.assertLessEqual(len(text), 32)
-        self.assertNotIn("\n", text)
+        first, detail = text.split("\n")
+        self.assertTrue(first.endswith("…"))
+        self.assertLessEqual(len(first), 32)
+        self.assertIn("24h", detail)
         self.bot.send_message.assert_awaited_once()
 
     async def test_pin_recreated_only_when_missing_not_on_network_failure(self):

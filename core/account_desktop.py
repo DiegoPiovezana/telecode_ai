@@ -39,6 +39,8 @@ class ExecutionIdentity:
 @dataclass
 class _Executor:
     running: tuple | None = None
+    meter: object = None
+    emit: object = None
 
 
 class AccountDesktop(Desktop):
@@ -252,6 +254,9 @@ class AccountDesktop(Desktop):
                                                        previous=previous, structured=structured)
         if route != self.route:
             raise DesktopError("Seleção alterada. Use /refresh.")
+        if route:
+            from core.prompt_usage import choice
+            view = replace(view, preference=choice(self, user_id, view, route.scope))
         return view, name, body, older
 
     async def _check_head(self, rpc, owner, route, expected, *, resumed=False):
@@ -295,6 +300,8 @@ class AccountDesktop(Desktop):
             raise
 
     async def _execute(self, owner, route, expected, text, receipt, accepted):
+        from core.prompt_usage import Meter, catalog, choice, save_meter, store, week
+        meter = None
         attempted = False
         tid = receipt.thread_id
         try:
@@ -318,20 +325,55 @@ class AccountDesktop(Desktop):
                         thread = await self._check_head(rpc, owner, route, expected)
                         if self.before_turn:
                             await self.before_turn()
+                        pref = choice(self, owner, expected, route.scope)
+                        if pref != expected.preference:
+                            raise DesktopError("Modelo alterado. Atualize a conversa antes de confirmar.")
+                        if pref and pref[:2] not in await catalog(rpc):
+                            raise DesktopError("Modelo ou esforço indisponível nesta conta. Use /model.")
                         await rpc.resume(thread, self.project)
                         await self.handoff(tid, rpc)
                         await self._check_head(rpc, owner, route, expected, resumed=True)
                         self._check(owner, route)
                         if self.before_turn:
                             await self.before_turn()
+                        if pref != choice(self, owner, expected, route.scope):
+                            raise DesktopError("Modelo alterado. Use /refresh.")
+                        rpc.turn_options = dict(model=pref[0], effort=pref[1]) if pref else {}
+                        from core.telegram_settings import preferences
+                        enabled = preferences(self.gate, owner, route.scope).get("monitor", True)
+                        meter = Meter(receipt.client_id, tid, pref or getattr(rpc, "defaults", expected.model_pair),
+                                      self._executor.emit if enabled else None)
+                        meter.live = enabled
+                        self._executor.meter = rpc.meter = meter
                         rpc.verify_writer(tid)
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         self.outbox.mark(receipt, "running")
                         accepted.set_result(receipt.client_id)
+                        meter.publish()
+                        if pref and pref[2] == "once":
+                            with store(self, owner, expected, route.scope) as state:
+                                if state.get("once") == list(pref):
+                                    state.pop("once")
                     async with asyncio.timeout(900):
                         await self._watch(rpc, turn_id, owner, route, tid)
                         await self._bound(rpc, owner, route)
+                    if meter.previous and getattr(rpc, "week_before", None):
+                        try:
+                            before, reset = rpc.week_before
+                            async with asyncio.timeout(6):
+                                identity = await verify_identity(rpc, self.gate, owner, route)
+                                data = await checked_limits(rpc, self.gate, owner, route.scope, route.tag, identity)
+                            after, end = week(data)
+                            if reset and reset == end and None not in (before, after) and before >= after:
+                                meter.delta = before - after
+                        except Exception:
+                            logger.info("Sem comparação semanal para o turno.")
+                    if meter.previous:
+                        try:
+                            save_meter(self, owner, expected, route, meter, turn_id)
+                        except Exception:
+                            logger.warning("Medição local indisponível.")
                     from core.token_history import note_turn
                     await asyncio.to_thread(note_turn, self.gate, owner, route, tid, turn_id)
         except Exception as exc:
@@ -348,6 +390,8 @@ class AccountDesktop(Desktop):
                     error = DesktopError("Não foi possível preparar a sessão de conversa no PC.")
                 accepted.set_exception(error)
         finally:
+            if meter and attempted:
+                meter.publish(True)
             if not attempted:
                 self.outbox.finish(receipt)
             if not accepted.done():

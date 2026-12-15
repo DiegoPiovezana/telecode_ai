@@ -50,7 +50,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
         return await panel(update, context, "👤 Consumo por conta\n\nEscolha o filtro.", buttons + [HOME])
     if mode == 3:
         days = 14
-    if mode >= 7 and tag == "unknown":
+    if 7 <= mode <= 10 and tag == "unknown":
         return await panel(update, context, "Escolha uma conta cadastrada para ver os saldos.",
                            [("👤 Escolher conta", ("chart", "filter", scope, mode, tag, days)), HOME])
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")

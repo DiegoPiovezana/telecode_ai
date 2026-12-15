@@ -60,12 +60,15 @@ namespace Telecode {
         Choice Selected(string name) { return ListBoxFor(name).SelectedItem as Choice; }
         string Input(string name) { return Find<TextBox>(name).Text.Trim(); }
 
-        async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null) {
+        async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null, string modelQuery = null) {
 #if TEST
             await Task.CompletedTask;
             if (op == "chats") return new PanelData { chats = new [] {
                 new Choice { id="one", name="Melhorias de desempenho" }, new Choice { id="two", name="Expedição" }
             }};
+            if (op == "models") return new PanelData { cursor="demo",
+                summary="Modelo A · Alto · 24h 153.740 tk · Δ7d ≈2%",
+                rows=new [] {new Choice { id="demo/0", name="Modelo A · Alto" }} };
             if (op == "charts") return new PanelData {
                 image = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","chart-0.png"))),
                 rows = new [] { new Choice { refId="all", name="Todas as contas" } }
@@ -81,7 +84,7 @@ namespace Telecode {
                 ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
             var options = new { group=groupId,
-                reverse=op=="sync" ? new []{"assist","auto","manual"}[ListBoxFor("ReverseMode").SelectedIndex] : null, query=op=="chats" ? Input("ChatQuery") : "",
+                reverse=op=="sync" ? new []{"assist","auto","manual"}[ListBoxFor("ReverseMode").SelectedIndex] : null, query=op=="chats" ? (modelQuery ?? Input("ChatQuery")) : "",
                 threads=op=="batch" ? PickedChats().Select(c=>c.id).ToArray() : null, refId=account == null ? null : account.refId,
                 mode=new []{"off","fixed","lead"}[Math.Max(0,ListBoxFor("DeadlineMode").SelectedIndex)], op=op, value=value, revision=panel == null ? null : panel.revision,
                 account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
@@ -138,6 +141,8 @@ namespace Telecode {
                 Btn("GroupAction").IsEnabled = panel.linked || profile.Input;
                 Find<StackPanel>("TopicTools").Visibility = panel.linked ? Visibility.Visible : Visibility.Collapsed;
                 Fill("TopicAccount",panel.rows.Where(r=>r.granted).ToArray());
+                Fill("ModelAccount",panel.rows.Where(r=>r.granted).ToArray());
+                ResetModels(true);
                 Find<StackPanel>("SyncTools").Visibility = panel.plain ? Visibility.Collapsed : Visibility.Visible;
                 var syncAccount = panel.rows.FirstOrDefault(r=>r.granted && r.id==panel.syncId);
                 if (syncAccount != null) ListBoxFor("TopicAccount").SelectedItem = syncAccount;
@@ -280,6 +285,50 @@ namespace Telecode {
             Btn("More").Visibility = Visibility.Collapsed;
             Find<TextBox>("TopicId").Clear();
         }
+        string modelCursor, modelProof;
+        ListBox ModelChats { get { return Find<ListBox>("ModelChats"); } }
+        void ResetModels(bool clear) {
+            if (clear) {
+                modelCursor = null;
+                ModelChats.ItemsSource = new Choice[0];
+            }
+            modelProof = null;
+            Btn("ModelMore").IsEnabled = !String.IsNullOrEmpty(modelCursor);
+            Btn("ModelLoad").IsEnabled = ModelChats.SelectedItem != null;
+            Btn("ModelSave").IsEnabled = false;
+            Label("ModelInfo").Text = "Selecione uma conversa e consulte os modelos.";
+            Fill("ModelPairs", new Choice[0]);
+        }
+        async Task SearchModels(bool more) {
+            var account = Selected("ModelAccount");
+            if (account == null) { Say("Escolha uma conta autorizada."); return; }
+            var result = await Admin("chats",more ? modelCursor : "", account, null, Input("ModelQuery"));
+            if (result == null) return;
+            var old = ModelChats.ItemsSource as Choice[];
+            ModelChats.ItemsSource = more ? old.Concat(result.chats).ToArray() : result.chats;
+            modelCursor = result.cursor;
+            ResetModels(false);
+            if (ModelChats.Items.Count == 0) Say("Nenhuma conversa encontrada para esta conta.");
+        }
+        async Task LoadModels() {
+            var chat = ModelChats.SelectedItem as Choice;
+            if (chat == null) return;
+            var result = await Admin("models","",Selected("ModelAccount"),chat);
+            if (result == null || chat != ModelChats.SelectedItem) return;
+            Label("ModelInfo").Text = result.summary;
+            Fill("ModelPairs",result.rows);
+            modelProof = result.cursor;
+            Btn("ModelSave").IsEnabled = !String.IsNullOrEmpty(modelProof);
+        }
+        async Task SaveModel() {
+            var chat = ModelChats.SelectedItem as Choice;
+            var pair = Selected("ModelPairs");
+            int mode = ListBoxFor("ModelMode").SelectedIndex;
+            if (chat == null || modelProof == null || (mode != 2 && pair == null)) return;
+            string value = mode == 2 ? modelProof + "/0/auto" : pair.id + (mode == 1 ? "/once" : "/fixed");
+            await Change("model_save",value,Selected("ModelAccount"),chat,
+                "Aplicar a " + chat.name + " · " + (mode == 2 ? "Padrão do Codex" : pair.name) + "?");
+        }
         async Task Chats(bool more) {
             var result = await Admin("chats", more ? cursor : "", Selected("TopicAccount"));
             if (result == null) return;
@@ -399,6 +448,13 @@ namespace Telecode {
                 if (e.OriginalSource == tabs && !loading && tabs.SelectedIndex == 1) await Run(Limits);
             };
             Bind("Reload",LoadAccounts);
+            ListBoxFor("ModelAccount").SelectionChanged += (s,e)=>ResetModels(true);
+            Find<TextBox>("ModelQuery").TextChanged += (s,e)=>ResetModels(true);
+            ModelChats.SelectionChanged += (s,e)=>ResetModels(false);
+            Bind("ModelSearch",()=>SearchModels(false));
+            Bind("ModelMore",()=>SearchModels(true));
+            Bind("ModelLoad",LoadModels);
+            Bind("ModelSave",SaveModel);
             Bind("Chats",()=>Chats(false));
             Bind("More",()=>Chats(true));
             Bind("Add",()=>Change("add",Selected("Browser").id,null,null,

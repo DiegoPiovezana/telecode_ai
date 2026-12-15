@@ -16,6 +16,7 @@ from core.usage_profiles import account_emails, list_accounts, scope_for, verify
 logger = logging.getLogger(__name__)
 
 DESKTOP_COMMANDS = [
+    BotCommand("model", "🧠 Modelo e esforço da conversa"),
     BotCommand("menu", "🏠 Menu principal"),
     BotCommand("topicos", "🗂 Grupo privado e tópicos das conversas"),
     BotCommand("chats", "💬 Escolher uma conversa do PC"),
@@ -233,6 +234,9 @@ class ActivePin:
                 if generation != self.generation or route != getattr(self.service, "route", None):
                     return
                 text = pin_text(name, balances)
+                if getattr(view, "model_pair", None):
+                    from core.prompt_usage import pin_detail
+                    text += "\n" + pin_detail(self.service, owner, scope, view, route.tag if route else view.stamp[0])
             else:
                 text = "Telecode AI"
             action = _action(self.service, view, route, balances)

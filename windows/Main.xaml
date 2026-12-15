@@ -251,6 +251,31 @@
                   </StackPanel>
                 </StackPanel>
               </TabItem>
+              <TabItem Header="Modelo" Padding="14,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Modelo e esforço por conversa"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Escolha a conta para consultar os modelos. A preferência acompanha a conversa e será validada na conta de envio."/>
+                    <ComboBox Name="ModelAccount" DisplayMemberPath="Title" Padding="6" Margin="0,8"/>
+                    <DockPanel>
+                      <Button Name="ModelSearch" DockPanel.Dock="Right" Content="Pesquisar" Margin="8,0,0,0"/>
+                      <TextBox Name="ModelQuery" MaxLength="120" Padding="6" ToolTip="Título da conversa"/>
+                    </DockPanel>
+                    <ListBox Name="ModelChats" DisplayMemberPath="name" MaxHeight="130" MinHeight="42" Margin="0,8"/>
+                    <WrapPanel><Button Name="ModelMore" Content="Mais conversas"/><Button Name="ModelLoad" Content="Consultar modelos"/></WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Name="ModelInfo" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <ComboBox Name="ModelPairs" DisplayMemberPath="name" Padding="6" Margin="0,8"/>
+                    <ComboBox Name="ModelMode" SelectedIndex="0" Padding="6">
+                      <ComboBoxItem Content="Fixar para os envios desta conversa"/>
+                      <ComboBoxItem Content="Somente no próximo envio"/>
+                      <ComboBoxItem Content="Voltar ao padrão do Codex"/>
+                    </ComboBox>
+                    <Button Name="ModelSave" Content="Salvar preferência" Style="{StaticResource Primary}" Margin="0,10,0,0"/>
+                  </StackPanel></Border>
+                </StackPanel>
+              </TabItem>
             </TabControl>
           </StackPanel>
           <StackPanel Name="Versions">
@@ -277,6 +302,10 @@
           </StackPanel>
           <StackPanel Name="Charts">
             <TextBlock Style="{StaticResource Heading}" Text="Consumo"/>
+            <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
+              <TextBlock Text="PROMPT  ·  TELEGRAM" FontWeight="Bold" Foreground="#00695F"/>
+              <TextBlock Name="PromptLive" Text="Aguardando um envio pelo bot." Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21"/>
+            </StackPanel></Border>
             <Grid Margin="0,3,0,10">
               <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="0.7*"/></Grid.ColumnDefinitions>
               <ComboBox Name="ChartMode" Padding="7" Margin="0,0,6,0" SelectedIndex="0">
@@ -284,7 +313,7 @@
                 <ComboBoxItem Content="Modelo + esforço"/><ComboBoxItem Content="Semanas"/>
                 <ComboBoxItem Content="Chats"/><ComboBoxItem Content="Contas"/>
                 <ComboBoxItem Content="Horários"/><ComboBoxItem Content="Cotas"/>
-                <ComboBoxItem Content="Ciclos"/><ComboBoxItem Content="Capacidade"/><ComboBoxItem Content="Metas"/>
+                <ComboBoxItem Content="Ciclos"/><ComboBoxItem Content="Capacidade"/><ComboBoxItem Content="Metas"/><ComboBoxItem Content="Prompts"/>
               </ComboBox>
               <ComboBox Name="ChartAccount" Grid.Column="1" Padding="7" Margin="0,0,6,0" DisplayMemberPath="name"/>
               <ComboBox Name="ChartDays" Grid.Column="2" Padding="7" SelectedIndex="0">

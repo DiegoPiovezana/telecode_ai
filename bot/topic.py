@@ -110,7 +110,9 @@ class Topic:
                         self._remember_title(title_hash(self.name))
                 else:
                     self._remember_title(title_hash(self.name))
-            text = pin_text(self.name, balances)
+            from core.prompt_usage import pin_detail
+            text = pin_text(self.name, balances) + "\n" + pin_detail(
+                self.service, self.owner, self.scope, self.view, self.service.route.tag)
             pending = self.service.outbox.pending(self.tid)
             action = ("📨 Acompanhar envio", "status") if pending else (
                 "🔄 Conferir disponibilidade" if self.view.availability == "busy" else "💬 Abrir conversa", "open")
@@ -179,7 +181,8 @@ class Topic:
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
         details = limits.relative if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
-        await self.post(text)
+        from core.prompt_usage import pin_detail
+        await self.post(text + "\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag))
         if answer:
             await self.answer(answer)
         await self.pin(limits.remaining if limits else (None, None))
@@ -205,9 +208,11 @@ class Topic:
                                    "confira /refresh e envie novamente. Nada foi enviado.")
         if self.view.method != "turn/start" or self.service.outbox.busy():
             return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.")
+        from core.prompt_usage import title
         nonce = secrets.token_hex(12)
         mid = await self.post(
             f"📨 Confirmar envio?\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
+            f"🧠 {title(self.view.preference or self.view.model_pair)}\n\n"
             "A mensagem respondida e o contexto original serão enviados a essa conta. "
             "Mantenha a conversa livre no PC.",
             keyboard=quick_keys([[("✅ Enviar", nonce + ":send"), ("Cancelar", nonce + ":cancel")]], "topic"),
@@ -228,13 +233,18 @@ class Topic:
             running = self.service.running
             if running and running[0].client_id == client:
                 await self.progress(mid, "⏳ O Codex está respondendo. Acompanhe em /status.")
+                from bot.prompt_panel import follow
+                await follow(self.service, client, running[1], lambda value: self.progress(mid, value))
                 await asyncio.shield(running[1])
             await self.guard()
             await self.read()
             state, answer = await self.service.status(self.owner, self.tid, client)
             if answer:
                 await self.answer(answer)
-            await self.progress(mid, "📨 " + STATUS[state])
+            from bot.prompt_panel import meter_for
+            meter = meter_for(self.service, client)
+            summary = "\n\n" + meter.text() if meter and meter.previous else ""
+            await self.progress(mid, "📨 " + STATUS[state] + summary)
             await self.pin(automatic=True)
         except Exception as exc:
             logger.warning("Envio do tópico interrompido (%s)", type(exc).__name__)
@@ -245,6 +255,16 @@ class Topic:
     async def click(self, context, query, message):
         data = query.data
         mid = message.message_id
+        menu = getattr(self, "model_menu", None)
+        if menu and menu[0] == mid and data.startswith("topic:" + menu[1] + ":"):
+            self.model_menu = None
+            self.clear()
+            index = data.split(":")[-1]
+            if index.isdigit() and int(index) < len(menu[3]) and time.monotonic()-menu[2] <= PAGE_TTL:
+                await query.answer()
+                from bot.prompt_panel import selector
+                return await selector(context, self.owner, self, menu[3][int(index)][1])
+            return await query.answer("Use /model novamente.")
         if mid == self.validate()["pin"] and data in ("topic:open", "topic:status"):
             self.clear()
             await query.answer()
@@ -287,6 +307,10 @@ class Topic:
         if query:
             return await self.click(context, query, message)
         self.clear()
+        if command == "/model":
+            from bot.prompt_panel import selector
+            await self.read()
+            return await selector(context, self.owner, self)
         if command == "/usage":
             now = time.monotonic()
             if now < getattr(self, "usage_due", 0):

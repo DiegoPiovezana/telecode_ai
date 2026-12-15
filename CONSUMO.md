@@ -2,6 +2,16 @@
 
 > O painel usa as cotas das contas cadastradas e a telemetria das conversas locais do projeto configurado. Não mede cobrança ou faturamento. Confira também [prazos e prioridade](LIMITES.md#prazo-e-ritmo-por-conta).
 
+## Consumo por prompt
+
+O acompanhamento usa os eventos de uso do Codex para o turno iniciado pelo Telecode AI. Durante o processamento, observe a mensagem de envio ou **Consumo** no Windows. As atualizações intermediárias são limitadas a uma a cada cinco segundos, conforme os dados chegarem. Pode haver apenas um evento no final. A linha de conclusão encerra a medição e o estado do pedido continua disponível em **/status**.
+
+O total inclui entrada, contexto reapresentado e saída das chamadas observadas. Cache faz parte da entrada e raciocínio faz parte da saída. O contexto indica a proporção aproximada da janela da última chamada. Um aviso aparece no painel ao atingir um milhão de tokens, incluindo cache. A opção de acompanhamento em Permissões vale para o próximo turno e não apaga o histórico.
+
+Os tokens de 24h usam o índice local da conversa em blocos por hora e as medições dos envios recentes do bot, sem somar duas vezes o mesmo turno. Pode haver atraso da indexação e diferença na hora de corte. O indicador semanal compara leituras da mesma conta e do mesmo ciclo antes e após envios medidos pelo bot. É a soma das quedas observadas, sujeita a arredondamento, atraso do provedor e atividade simultânea. O Codex não fornece a fração exata da cota semanal atribuída a um prompt. O indicador não converte tokens em percentual.
+
+Em **/consumo → Prompts** ou **Consumo → Prompts**, veja os seis maiores turnos e a média das quatro combinações de modelo e esforço mais frequentes. Somente sessões identificadas do projeto entram nesse gráfico. Nenhum texto de prompt é necessário. Os títulos dos chats ficam visíveis na imagem.
+
 ## Metas
 
 Em **/consumo → Metas** ou **Consumo → Metas** no Windows, as barras azuis mostram a meta de consumo semanal e as verdes mostram o consumo real em pontos percentuais. Filtre por conta ou some as contas do filtro. Veja [como o ritmo é calculado](LIMITES.md#metas-de-consumo).

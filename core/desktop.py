@@ -33,6 +33,8 @@ class Revision:
     # Uma indicação de tela não é a autorização de envio nem parte da revisão.
     availability: str | None = field(default=None, compare=False)
     writer_locked: bool = field(default=False, compare=False)
+    model_pair: tuple = field(default=("", ""), compare=False)
+    preference: tuple = field(default=(), compare=False)
 
 
 class EmptyTopic(dict):
@@ -53,7 +55,8 @@ def revision(thread, turn, account):
     return Revision(thread["id"], turn.get("id", ""), thread.get("updatedAt", 0),
                     "thread/queue/add" if ready else None, thread.get("sessionId", ""),
                     thread.get("modelProvider", ""), account.stamp, (kind, turn.get("status")),
-                    account.number, account.workspace_type)
+                    account.number, account.workspace_type,
+                    model_pair=(thread.get("model"), thread.get("reasoningEffort")))
 
 
 def check_visible(text):

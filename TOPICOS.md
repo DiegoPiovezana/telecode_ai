@@ -91,6 +91,7 @@ Digite `/` no grupo privado autorizado. O Telecode AI cadastra as sugestões [so
 
 | Comando | Ação |
 | --- | --- |
+| `/model` | Escolhe modelo e esforço da conversa original deste tópico. |
 | `/refresh` | Atualiza a conversa e o fixado. |
 | `/history` | Mostra o último turno e a navegação pelo histórico. |
 | `/status` | Mostra o estado da conversa e do envio. |

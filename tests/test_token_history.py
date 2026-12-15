@@ -61,6 +61,7 @@ class History(unittest.IsolatedAsyncioTestCase):
     async def test_incremental_and_attribution(self):
         data = self.read()
         self.assertFalse(data["partial"])
+        self.assertEqual(sorted(p[5] for p in data["prompts"]), [100,300])
         self.assertEqual([(r[1],r[3],r[4],r[5]) for r in data["rows"]],
                          [(None, "model-A", "low", 100), (None, "model-B", "high", 300)])
         note_turn(self.gate, 42, self.service.route, self.tid, "two")

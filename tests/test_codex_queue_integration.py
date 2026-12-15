@@ -87,7 +87,9 @@ async def serve_model(calls, *, pause=None):
             events = [
                 {"type":"response.created","response":{"id":rid}},
                 {"type":"response.output_item.done", "output_index":0, "item":message},
-                {"type":"response.completed","response":{"id":rid,"status":"completed","output":[message]}}]
+                {"type":"response.completed","response":{"id":rid,"status":"completed","output":[message],
+                    "usage":{"input_tokens":120,"output_tokens":10,"total_tokens":130,
+                             "input_tokens_details":{"cached_tokens":80},"output_tokens_details":{"reasoning_tokens":2}}}}]
             data = "".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events).encode()
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: "
                          + str(len(data)).encode() + b"\r\n\r\n" + data)

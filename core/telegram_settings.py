@@ -138,6 +138,14 @@ def copy_allowed(gate, owner):
         return False
 
 
+def set_monitor(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if type(enabled) is not bool or values.get("monitor", True) == enabled:
+        raise DesktopError("Preferência alterada. Abra o menu novamente.")
+    values["monitor"] = enabled
+    _save(gate, owner, scope, values)
+
+
 def set_copy(gate, owner, scope, enabled):
     values = preferences(gate, owner, scope)
     if type(enabled) is not bool or values.get("allow_copy", False) == enabled:

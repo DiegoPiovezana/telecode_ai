@@ -101,6 +101,17 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
         return self.forum.sessions[12]
 
+    async def test_model_in_topic(self):
+        self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
+            dict(reasoningEffort="low")])]})
+        topic = await self.create()
+        await self.group("/model")
+        for index in range(2):
+            mid = list(self.sent)[-1]
+            await self.callback(mid, self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data)
+        self.assertEqual(topic.view.preference, ("example", "low", "fixed"))
+        self.b.start_turn.assert_not_called()
+
     async def test_private_setup_pin_and_durable_separate_selection(self):
         app = build_desktop_application("1234:test", self.service)
         self.assertIn("forum", app.bot_data)
@@ -713,7 +724,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         args = self.bot.set_my_commands.await_args
         self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"refresh", "history", "status", "usage", "account", "vincular", "help"})
+                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)

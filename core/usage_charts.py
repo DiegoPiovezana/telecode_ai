@@ -8,7 +8,7 @@ from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
 
-MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas")
+MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas", "Prompts")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
 INK, NOTE, BLUE, TEAL, TRACK = "#102940", "#50677c", COLORS[0], COLORS[1], "#eaf0f6"
 
@@ -89,6 +89,36 @@ def render(data, mode=0, account="all", days=14):
     text(1150, 44, f"{start:%d/%m} – {now:%d/%m/%Y}    ·    {now:%H:%M}", 24, "white", anchor="rm")
     text(49, 111, MODES[mode], 48, "white", True)
     text(1150, 115, name, 29, "white", width=580, anchor="rm")
+    if mode == 11:
+        prompts = [p for p in data.get("prompts", []) if start <= p[0].date() <= now.date()
+                   and (account == "all" or (p[1] or "unknown") == account)]
+        box(36, 200, 1128, 490, "white", 20)
+        text(66, 248, "Maiores consumos por prompt", 30, INK, True)
+        text(1132, 248, f"{len(prompts)} turnos", 23, NOTE, anchor="rm")
+        ordered = sorted(prompts, key=lambda p: p[5], reverse=True)
+        for i, (stamp, _, chat, model, effort, count) in enumerate(ordered[:6]):
+            y = 312 + 63*i
+            text(65, y, f"{stamp:%d/%m %Hh}   {chat}", 22, INK, True, 427)
+            text(500, y, f"{model} · {effort}", 21, NOTE, width=267)
+            box(780, y-9, 194*count/max(1, ordered[0][5]), 18, TEAL, 7)
+            text(1134, y, short(count), 22, BLUE, True, 145, "rm")
+        box(36, 712, 1128, 294, "white", 20)
+        text(66, 757, "Média por modelo e esforço", 29, INK, True)
+        groups = defaultdict(list)
+        for _, _, _, model, effort, n in prompts:
+            groups[model, effort].append(n)
+        for i, ((model, effort), values) in enumerate(sorted(groups.items(), key=lambda r: -len(r[1]))[:4]):
+            y = 817 + i*47
+            text(66, y, model+" · "+effort, 22, INK, width=545)
+            text(695, y, f"{len(values)} turnos", 22, NOTE)
+            text(1130, y, number(round(sum(values)/len(values)))+" tk", 22, BLUE, True, anchor="rm")
+        if not ordered:
+            text(600, 465, "Nenhum turno identificado no período", 28, NOTE, anchor="mm")
+        text(50, 1045, "Turnos identificados no projeto · inclui tokens em cache", 24, INK, True)
+        text(50, 1092, "Sem sessões anônimas. Horário local da última hora registrada por turno.", 21, NOTE)
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
     if mode == 10:
         from core.usage_goals import daily_goals, fmt
         dates = [start + timedelta(days=i) for i in range(days)]

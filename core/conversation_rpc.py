@@ -101,6 +101,11 @@ class ConversationRPC(UsageRPC):
             return await self._request(method, params)
         return await super().call(method, params)
 
+    async def models(self, cursor=None):
+        if self.started:
+            raise DesktopError("Envio em andamento.")
+        return await self._request("model/list", {"limit": 100, "includeHidden": False, "cursor": cursor})
+
     async def resume(self, thread, project):
         if self.bound:
             raise DesktopError("Já existe uma conversa nesta execução.")
@@ -127,6 +132,7 @@ class ConversationRPC(UsageRPC):
                 or resumed["status"].get("type") != "idle" or resumed.get("canAcceptDirectInput") is not True):
             raise DesktopError("A retomada mudou de conversa, projeto ou permissões.")
         self.verify_writer(tid)
+        self.defaults = result.get("model"), result.get("reasoningEffort")
         self.ready = True
 
     def _initial_settings(self, current):
@@ -178,6 +184,7 @@ class ConversationRPC(UsageRPC):
         result = await self._request("turn/start", {
             "threadId": tid, "clientUserMessageId": client_id,
             "input": [{"type": "text", "text": text}], "environments": [],
+            **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
         })
         turn_id = result["turn"]["id"]
         if not turn_id:
@@ -189,6 +196,11 @@ class ConversationRPC(UsageRPC):
             event = await self._receive()
             if event.get("method") == "account/updated":
                 raise DesktopError("A sessão mudou durante a execução.")
+            if event.get("method") == "thread/tokenUsage/updated":
+                params = event.get("params") or {}
+                if (isinstance(params, dict) and params.get("threadId") == self.bound
+                        and params.get("turnId") == turn_id and getattr(self, "meter", None)):
+                    self.meter.update(params.get("tokenUsage"))
             if event.get("method") == "turn/completed":
                 params = event["params"]
                 if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:

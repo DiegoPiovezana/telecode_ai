@@ -31,11 +31,21 @@ Em **/usage** confira a meta por hora e por dia, o ritmo real e a sobra prevista
 
 Use **/usage → Alerta geral** para escolher o percentual e **/consumo → Capacidade** para comparar os saldos registrados. Consulte o [cálculo do painel geral](LIMITES.md#capacidade-geral).
 
+## Modelo e esforço por conversa
+
+Com uma conta autorizada, abra uma conversa em **/chats** e use **/model** no privado ou no próprio tópico. Escolha a combinação oferecida pelo Codex e toque em **Fixar na conversa** ou **Apenas próximo envio**. A preferência vale para o mesmo projeto e a mesma árvore da conversa, inclusive ao trocar de conta. Um envio aceito consome a opção temporária e restaura a preferência fixa anterior. **Padrão do Codex** remove ambas. Sem preferência, vale a configuração resolvida pelo Codex ao retomar. O modelo informado pelo histórico pode diferir do padrão da sessão de envio.
+
+O catálogo é consultado na conta escolhida. A oferta não garante acesso nem saldo. Se o modelo deixar de estar no catálogo da conta de envio, o bot recusa a seleção antes de enviar. Se o pedido for recusado pelo provedor, confira **/status** antes de repetir. Alterar uma preferência não abre um turno nem reescreve mensagens. O próprio Codex pode registrar o modelo usado no histórico.
+
+Em **/menu → Permissões** ative ou desative o acompanhamento ao vivo para os próximos envios. Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
+
 ## Menu e mensagem fixada
 
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.
 
-O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. Após respostas, o bot consulta apenas essa conta, no máximo uma vez a cada 30 segundos. Respostas próximas são agrupadas. A atualização do fixado é independente dos [alertas do Desktop](#alertas-do-desktop).
+A segunda linha mostra modelo, esforço, tokens observados na conversa nas últimas 24h e variação aproximada da cota semanal da conta de envio. **1×** indica uma preferência temporária. **—** indica falta de dados. A variação inclui apenas janelas de envio medidas pelo bot e pode incluir consumo simultâneo de outras conversas.
+
+O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. A atualização automática do saldo no fixado respeita um intervalo de 30 segundos. A medição do turno pode fazer uma consulta adicional no final para comparar a cota semanal. Respostas próximas são agrupadas. A atualização do fixado é independente dos [alertas do Desktop](#alertas-do-desktop).
 
 Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, o bot tenta retomar a seleção e atualizar o fixado. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 

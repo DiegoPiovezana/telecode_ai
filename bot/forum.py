@@ -613,7 +613,7 @@ class Forum:
             await self.check(owner, group["key"])
             return await self.bot.send_message(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None,
                                                text=HELP, protect_content=True)
-        if group and command in ("/account", "/usage") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):

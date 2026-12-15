@@ -47,6 +47,9 @@ def busy(data):
 
 def supervise(app):
     app.bot_data["capacity_notice"] = emit
+    service = app.bot_data["desktop"]
+    if hasattr(service, "_executor"):
+        service._executor.emit = lambda text: emit("PROMPT|" + json.dumps(text, ensure_ascii=True))
     # A parada também passa pela fila serial. Nunca cortar uma confirmação em andamento.
     loop = asyncio.get_running_loop()
 
@@ -221,7 +224,7 @@ def main():
     if action == "admin":
         from bot.windows_admin import manage, PanelError
         from core.desktop_rpc import DesktopError
-        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts")
+        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models")
         if write and not acquire_single_instance():
             return emit("DUPLICATE")
         try:
