@@ -1005,6 +1005,33 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await plan(self.forum, 42, self.service, key))[0])
         self.bot.create_forum_topic.assert_awaited_once()
 
+    async def test_import_missing_history_and_retry(self):
+        from bot.topic_sync import configure
+        from bot.topic_import import step, enqueue, plan, control, progress
+        from core.conversation_rpc import ConversationRPC, MissingHistory
+        from core.desktop_rpc import DesktopError
+        error = ConversationRPC.response_error(None, "thread/turns/list", "invalid history for id missing source rollout")
+        self.assertIsInstance(error, MissingHistory)
+        self.assertNotIsInstance(ConversationRPC.response_error(None, "thread/turns/list", "access denied"), MissingHistory)
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "manual", self.service)
+        rows, _ = await plan(self.forum, 42, self.service, key)
+        enqueue(self.forum, 42, key, self.forum.group["sync_account"], [("missing", "Teste"), *rows])
+        with patch("bot.topic_import.preview", side_effect=error):
+            await step(self.forum, 42)
+        self.assertFalse(self.forum.group["job"]["paused"])
+        await step(self.forum, 42)
+        self.bot.create_forum_topic.assert_awaited_once()
+        job = self.forum.group["job"]
+        self.assertIn("Concluída com pendências", progress(job))
+        control(self.forum, 42, key, job["token"], "retry")
+        self.assertEqual(list(self.forum.group["job"]["queue"]), ["missing"])
+        with patch("bot.topic_import.preview", side_effect=DesktopError("denied")):
+            await step(self.forum, 42)
+        self.assertTrue(self.forum.group["job"]["paused"])
+        self.bot.create_forum_topic.assert_awaited_once()
+
     async def test_import_succeeds_without_reimport_or_echo(self):
         from bot.topic_sync import configure, scan, detached
         from bot.topic_import import step, enqueue, plan

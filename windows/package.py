@@ -38,8 +38,8 @@ def stage(root, dest):
             shutil.copyfile(source, target)
 
     modules = subprocess.check_output(["git", "ls-files", "-z", "core", "bot"], cwd=root).decode().split("\0")
-    for item in ["config.py", "run.py", *modules]:
-        if item.endswith(".py"):
+    for item in ["CHANGELOG.md", "config.py", "run.py", *modules]:
+        if item == "CHANGELOG.md" or item.endswith(".py"):
             target = dest / item
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / item, target)

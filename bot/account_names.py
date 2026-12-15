@@ -124,6 +124,7 @@ async def finish_deadline(update, context, panel, scope, row, mode, expected, te
     owner = update.effective_user.id
     try:
         plan = configure(service.gate, owner, scope, row, expected, mode, text)
+        context.bot_data.pop("account_display", None)
         rows = list_accounts(service.gate, owner, scope)
         label = names(service.gate, owner).get(row.tag, f"Conta {rows.index(row)+1}" if row in rows else "Conta")
         result = (f"✅ Prioridade atualizada\n\n👤 {label} · {workspace_label(row.kind)}\n"

@@ -256,6 +256,14 @@
           <StackPanel Name="Versions">
             <TextBlock Style="{StaticResource Heading}" Text="Atualizações"/>
             <TextBlock Style="{StaticResource Note}" Name="Installed"/>
+            <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
+              <TextBlock Text="NOVIDADES  ·  ÚLTIMA VERSÃO" FontWeight="Bold" Foreground="#00695F"/>
+              <TextBlock Name="LatestTitle" FontSize="18" FontWeight="SemiBold" Margin="0,6,0,6"/>
+              <TextBlock Name="LatestBody" TextWrapping="Wrap" LineHeight="21"/>
+            </StackPanel></Border>
+            <Expander Header="Histórico de versões" Margin="4,4,4,10">
+              <StackPanel Name="PastVersions"/>
+            </Expander>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock FontWeight="SemiBold" FontSize="16" Text="Atualização automática"/>
               <CheckBox Name="Automatic" Content="Atualizar quando o bot estiver livre"/>

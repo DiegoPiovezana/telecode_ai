@@ -113,7 +113,7 @@ def identify(gate, owner, identity):
     return gate.desktop_accounts(owner, identity.fingerprint)[1]
 
 
-async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None):
+async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None, display_cache=None):
     """Consultar uma vez por sessão. Nunca persistir endereços ou retornos brutos."""
     now = time.time()
     slots = asyncio.Semaphore(4)
@@ -133,8 +133,16 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                     if email := identity.display_email:
                         emails[row.tag] = email
                     if limits is not None:
+                        cached = display_cache.get(row.tag) if display_cache is not None else None
+                        if cached and time.monotonic() < cached[0] and all(
+                                not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry, cached[1].target)):
+                            verify_scope(gate, owner, scope)
+                            limits[row.tag] = cached[1]
+                            return
                         data = await checked_limits(rpc, gate, owner, scope, row.tag, identity, details=True)
                         limits[row.tag] = observed(gate, owner, scope, row.tag, data, now)
+                        if display_cache is not None and None not in limits[row.tag].remaining[:2]:
+                            display_cache[row.tag] = (time.monotonic() + 5, limits[row.tag])
         except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
             # Uma sessão expirada não impede a seleção das outras.
             return

@@ -97,7 +97,7 @@ async def scan(forum, owner):
     mode = group.get("sync", "assist")
     if group.get("migration") or group.get("plain") or mode not in ("assist", "auto"):
         return
-    if group.get("job"):
+    if (group.get("job") or {}).get("queue"):
         return
     if "since" not in group:
         forum.save(owner, dict(group, since=int(time.time())))
@@ -117,6 +117,7 @@ async def scan(forum, owner):
     skip = set(group.get("seen", [])) | {r["saved"]["thread_id"] for r in group["topics"].values()}
     from bot.topic_import import excluded, conflict
     skip.update(excluded(group))
+    skip.update((group.get("job") or {}).get("pending", {}))
     candidates = [(date, tid) for tid, _, date in rows if tid not in skip]
     if not candidates:
         return

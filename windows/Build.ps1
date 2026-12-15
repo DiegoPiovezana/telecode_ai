@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.10.0',
+    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.10.1',
     [ValidatePattern('^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$')][string]$Repository = 'akewin/tg-chat-conn',
     [switch]$NewPublisher,
     [switch]$TestUI,
@@ -93,7 +93,7 @@ try {
 } finally { $writer.Dispose(); $source.Dispose() }
 $refs = @("/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll",
     '/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/win32icon:$stage\TelecodeAI.ico",
-    '/resource:windows\Main.xaml,screen',"/resource:$tmp\publisher.xml,publisher","/resource:$tmp\repo.txt,repository",
+    '/resource:CHANGELOG.md,changes','/resource:windows\Main.xaml,screen',"/resource:$tmp\publisher.xml,publisher","/resource:$tmp\repo.txt,repository",
     "$tmp\version.cs",'windows\Runtime.cs','windows\Release.cs','windows\App.cs','windows\Admin.cs')
 & $csc @common /target:winexe "/out:$stage\TelecodeAI.exe" @refs
 Confirm-CommandResult

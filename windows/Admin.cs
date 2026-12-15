@@ -29,6 +29,7 @@ namespace Telecode {
         public string sync { get; set; }
         public string reverse { get; set; }
         public string importStatus { get; set; }
+        public bool retryPending { get; set; }
         public bool paused { get; set; }
         public string syncId { get; set; }
         public string image { get; set; }
@@ -146,7 +147,7 @@ namespace Telecode {
                     panel.syncId!=null ? "Confira a autorização" : "Não definida");
                 bool importing = !String.IsNullOrEmpty(panel.importStatus);
                 Label("ImportStatus").Text = panel.importStatus ?? "";
-                Btn("ImportAll").Content = importing ? (panel.paused ? "Retomar" : "Pausar") : "Importar conversas existentes";
+                Btn("ImportAll").Content = panel.retryPending ? "Tentar apenas pendentes" : importing ? (panel.paused ? "Retomar" : "Pausar") : "Importar conversas existentes";
                 Btn("ImportAll").IsEnabled = importing || (profile.Input && panel.restoring && syncAccount != null);
                 Btn("SkipImport").Visibility = panel.paused ? Visibility.Visible : Visibility.Collapsed;
                 Btn("CancelImport").Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
@@ -203,6 +204,7 @@ namespace Telecode {
             var rows = Find<StackPanel>("QuotaRows");
             if (panel == null) return;
             if (DateTime.UtcNow < lastQuery.AddSeconds(60)) {
+                if (rows.Children.Count > 0 && quotaRevision == panel.revision) return;
                 Say("Aguarde um minuto entre consultas de limites.");
                 if (rows.Children.Count == 0) Label("QuotaTime").Text = "Aguarde um minuto e clique em Atualizar.";
                 return;
@@ -419,7 +421,7 @@ namespace Telecode {
                 panel.linked ? "Desvincular o grupo e todos os tópicos? As mensagens e fixados permanecerão no Telegram." : null));
             Bind("SaveThreshold",()=>Change("threshold",(ListBoxFor("Threshold").SelectedIndex*10).ToString()));
             Bind("ImportAll",()=>String.IsNullOrEmpty(panel.importStatus) ? Change("import") :
-                Change("control", panel.paused ? "resume" : "pause"));
+                Change("control", panel.retryPending ? "retry" : panel.paused ? "resume" : "pause"));
             Bind("SkipImport",()=>Change("control","skip"));
             Bind("CancelImport",()=>Change("control","cancel",null,null,"Cancelar a importação? Os tópicos criados serão mantidos."));
             Bind("SaveSync",()=>Change("sync",new []{"assist","auto","manual"}[ListBoxFor("SyncMode").SelectedIndex],Selected("TopicAccount")));

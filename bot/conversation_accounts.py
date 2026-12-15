@@ -41,8 +41,13 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     priority = ordering(context.bot_data, scope)
     limits = {}
     if not permissions and rows:
-        emails = await account_emails(service.gate, owner, scope, list_accounts(service.gate, owner, scope),
-                                      {row.tag for row in rows}, limits=limits)
+        accounts = list_accounts(service.gate, owner, scope)
+        key = (owner, scope, service.project, tuple(rows), tuple(accounts))
+        saved = context.bot_data.get("account_display")
+        if not saved or saved[0] != key:
+            saved = context.bot_data["account_display"] = (key, {})
+        emails = await account_emails(service.gate, owner, scope, accounts,
+                                      {row.tag for row in rows}, limits=limits, display_cache=saved[1])
         if rows != service.routes(owner):
             raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
         rows = sorted(rows, key=lambda row: order_key(row.name, limits.get(row.tag), priority))

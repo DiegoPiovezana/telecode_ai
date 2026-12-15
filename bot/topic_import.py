@@ -5,10 +5,13 @@ import secrets
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
-from bot.forum import STALE, title_hash
+from bot.forum import STALE, MissingPermissions, title_hash
+from telegram.error import NetworkError, RetryAfter
+from core.usage_rpc import LoginRequired
 from bot.selection import snapshot
 from bot.topic_sync import isolated, preview
 from core.desktop_rpc import DesktopError
+from core.conversation_rpc import MissingHistory
 from core.telegram_settings import forums, preferences, copy_allowed
 
 logger = logging.getLogger(__name__)
@@ -66,29 +69,45 @@ def enqueue(forum, owner, key, proof, rows):
 
 
 def progress(job):
-    state = "⏸ Pausada" if job["paused"] else "📥 Em andamento" if job["queue"] else "✅ Concluída"
-    return (f"{state} · {job['total'] - len(job['queue'])}/{job['total']}\n"
-            f"Criados · {job['done']}  ·  Ignorados · {job['skipped']}")
+    pending = job.get("pending", {})
+    state = ("📋 Concluída com pendências" if pending and not job["queue"] else
+             "⏸ Pausada" if job["paused"] else "📥 Em andamento" if job["queue"] else "✅ Concluída")
+    lines = [f"{state} · {job['total'] - len(job['queue'])}/{job['total']}",
+             f"Criados · {job['done']}  ·  Ignorados · {job['skipped']}"]
+    if pending:
+        lines.append(f"🕓 Codex não encontrou o arquivo de origem · {len(pending)}")
+        lines.append("Itens do lote · " + ", ".join(str(v[1]) for v in list(pending.values())[:12])
+                     + ("…" if len(pending) > 12 else ""))
+    if job.get("reason"):
+        lines.append(job["reason"])
+    return "\n".join(lines)
 
 
 def control(forum, owner, key, token, op):
     group = forum.binding(owner, key)
     job = group.get("job")
-    if not job or job["token"] != token or group.get("migration") or op not in ("pause", "resume", "cancel", "skip"):
+    if not job or job["token"] != token or group.get("migration") or op not in ("pause", "resume", "cancel", "skip", "retry"):
         raise DesktopError(STALE)
     if op == "cancel":
         forum.save(owner, dict(group, job=None))
-        return "Importação cancelada. Os tópicos criados foram mantidos."
+        return "Lote encerrado. Os tópicos criados foram mantidos."
+    if op == "retry":
+        if job["queue"] or not job.get("pending") or job["account"] != group.get("sync_account"):
+            raise DesktopError(STALE)
+        queue = {tid: item[0] for tid, item in job["pending"].items()}
+        job = dict(job, queue=queue, pending={}, done=0, skipped=0, total=len(queue), mid=None)
+    if not job["queue"]:
+        raise DesktopError(STALE)
     if op == "skip":
-        if not job["paused"]:
+        if not job["paused"] or not job["queue"]:
             raise DesktopError(STALE)
         queue = dict(job["queue"])
         del queue[next(iter(queue))]
         job = dict(job, queue=queue, skipped=job["skipped"] + 1)
-        if not queue:
+        if not queue and not job.get("pending"):
             forum.save(owner, dict(group, job=None))
             return progress(dict(job, paused=False))
-    current = dict(job, paused=op == "pause", token=secrets.token_hex(12))
+    current = dict(job, reason="", paused=op == "pause" or not job["queue"], token=secrets.token_hex(12))
     forum.save(owner, dict(group, job=current))
     return progress(current)
 
@@ -111,31 +130,43 @@ async def report(forum, owner, job, detail=""):
 async def step(forum, owner):
     group = forum.load(owner)
     job = group.get("job")
-    if not job or job["paused"] or group.get("migration") or group.get("plain"):
+    if not job or not job["queue"] or job["paused"] or group.get("migration") or group.get("plain"):
         return
     key = group["key"]
     tid, digest = next(iter(job["queue"].items()))
     detail = ""
+    stage = "grupo e permissões do Telegram"
     try:
         group = await forum.check(owner, key)
+        stage = "conta padrão e autenticação"
         if job["account"] != group.get("sync_account"):
             raise DesktopError(STALE)
         if tid in linked(group) or tid in excluded(group) or conflict(group, digest):
             job = dict(job, skipped=job["skipped"] + 1)
+            detail = "Vínculo existente, criação não confirmada ou título em conflito."
         else:
             service = await isolated(forum, owner, job["account"])
-            saved, title, context = (await preview(forum, owner, service, [tid]))[0]
-            if title_hash(title) != digest:
+            stage = "verificação da conversa e do projeto"
+            try:
+                saved, title, context = (await preview(forum, owner, service, [tid]))[0]
+            except MissingHistory:
+                pending = dict(job.get("pending", {}))
+                pending[tid] = [digest, job["total"] - len(job["queue"]) + 1]
+                job = dict(job, pending=pending)
+            if tid in job.get("pending", {}):
+                detail = "Tente novamente as pendentes em /topicos após o lote."
+            elif title_hash(title) != digest:
                 job = dict(job, skipped=job["skipped"] + 1)
                 detail = "Título alterado. Revise a conversa em /topicos."
             else:
+                stage = "criação e vínculo do tópico"
                 result = await forum.link(owner, context, key, None, saved, title, None, service=service)
                 job = dict(job, done=job["done"] + 1)
                 if "⚠" in result:
                     detail = "Confira o fixado com /refresh no tópico."
         queue = dict(job["queue"])
         del queue[tid]
-        job = dict(job, queue=queue)
+        job = dict(job, queue=queue, paused=not queue and bool(job.get("pending")))
     except Exception as exc:
         logger.warning("Importação pausada (%s)", type(exc).__name__)
         if not forum.group or forum.group.get("migration"):
@@ -144,11 +175,22 @@ async def step(forum, owner):
         # assinada em Forum.link também bloqueia a repetição em um novo lote.
         detail = ("Confira o grupo antes de retomar. Se o tópico existir, use /vincular nele."
                   if tid in excluded(forum.group) else "Confira a conta e a conversa. Retome ou ignore o item em /topicos.")
-        job = dict(job, paused=True)
+        reason = f"Falha na etapa de {stage}."
+        if isinstance(exc, MissingPermissions):
+            reason = "Faltam permissões · " + ", ".join(exc.missing)
+        elif isinstance(exc, LoginRequired):
+            reason = "Sessão expirada. Reconecte a conta padrão no PC."
+        elif isinstance(exc, RetryAfter):
+            reason = "O Telegram pediu uma pausa. Aguarde antes de retomar."
+        elif isinstance(exc, (NetworkError, TimeoutError)):
+            reason = f"Sem confirmação durante a etapa de {stage}."
+        elif isinstance(exc, MissingHistory):
+            reason = "Arquivo de origem indisponível ao confirmar o vínculo."
+        job = dict(job, paused=True, reason=f"⚠️ Item {job['total'] - len(job['queue']) + 1} · {reason}")
     current = forum.binding(owner, key)
     if (current.get("job") or {}).get("token") != job["token"]:
         return
-    forum.save(owner, dict(current, job=job if job["queue"] else None))
+    forum.save(owner, dict(current, job=job if job["queue"] or job.get("pending") else None))
     updated = await report(forum, owner, job, detail)
     if updated != job and job["queue"]:
         forum.save(owner, dict(forum.binding(owner, key), job=updated))

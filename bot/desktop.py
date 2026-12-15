@@ -43,7 +43,7 @@ async def show_home(update, context):
     context.user_data.pop("target", None)
     title = context.user_data.get("active_name")
     lines = ["🏠 Telecode AI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
-    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY]
+    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY, ("✨ Novidades", ("changes",))]
     if "forum" in context.bot_data:
         buttons.insert(1, TOPICS)
     if isinstance(service, AccountDesktop):
@@ -460,6 +460,16 @@ async def dispatch(update, context):
             return await choose(update, context, *args)
         if action.startswith("topics") and "forum" in context.bot_data:
             return await context.bot_data["forum"].menu(update, context, action, *args)
+        if action == "changes":
+            from pathlib import Path
+            releases = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
+            index = args[0] if args else 0
+            title, body = releases[index].strip().split("\n", 1)
+            badge = "✨ Última versão" if not index else "📖 Histórico"
+            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + body.strip().replace("- ", "• ").replace("\n", "\n\n")
+            buttons = [(label, ("changes", i)) for label, i in
+                       (("⬅️ Mais recente", index-1), ("Anterior ➡️", index+1)) if 0 <= i < len(releases)]
+            return await panel(update, context, text, buttons + [HOME])
         if action == "home":
             return await show_home(update, context)
         if action == "alert_page":

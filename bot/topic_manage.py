@@ -62,6 +62,10 @@ async def manage(forum, update, context, action, key, *args):
     if action == "topics_import_control":
         return await show(control(forum, owner, key, *args))
     if action == "topics_import" and job:
+        if not job["queue"] and job.get("pending"):
+            return await show(progress(job), [
+                ("🔄 Tentar novamente apenas as pendentes", ("topics_import_control", key, job["token"], "retry")),
+                ("Encerrar lote", ("topics_import_control", key, job["token"], "cancel"))])
         buttons = [("▶️ Retomar" if job["paused"] else "⏸ Pausar",
                     ("topics_import_control", key, job["token"], "resume" if job["paused"] else "pause"))]
         if job["paused"]:

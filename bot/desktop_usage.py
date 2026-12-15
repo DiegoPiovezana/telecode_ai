@@ -56,6 +56,7 @@ async def show_login_options(update, context, panel, scope):
 
 
 async def show_usage(message, data, owner, scope, *, destination=None, context=None):
+    data.pop("account_display", None)
     service = data["desktop"]
     gate = service.gate
     back = quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]])

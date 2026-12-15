@@ -118,3 +118,11 @@ O bot confere o grupo, o dono, a quantidade de membros e as permissões ao acess
 A verificação e a publicação são chamadas separadas da API. Uma entrada simultânea ou o acesso posterior ao histórico podem expor conteúdo. Um administrador recebe mensagens do grupo. O bot protege as próprias mensagens contra encaminhamento, mas não controla as mensagens dos participantes, capturas de tela ou o histórico visível a futuros membros. Evite conteúdo sensível e mantenha o grupo exclusivo.
 
 Em `/topicos`, remova um vínculo individual ou o grupo inteiro com confirmação. `/lock` no privado revoga o pareamento. As mensagens e os fixados anteriores ficam no Telegram. Apague-os manualmente se necessário antes de compartilhar o grupo. O arquivo de preferências assinado guarda identificadores, provas de conta e sessão e referências dos fixados e as pastas autorizadas. Rascunhos, títulos e textos não são gravados nesse arquivo.
+
+## Pendências de importação
+
+Em **/topicos → Gerenciar importação**, retome um lote pausado. A partir da versão 1.10.1, se o Codex informar que falta o arquivo de origem durante a leitura inicial, o item fica pendente e o lote continua. O relatório identifica a posição no lote. A lista fica vinculada à conta e ao projeto, sem copiar históricos.
+
+Ao final, toque em **Tentar novamente apenas as pendentes** ou use **Tentar apenas pendentes** no Windows. Cada tentativa verifica o grupo, a conta, o título e o vínculo novamente. Encerrar o lote descarta a lista e preserva os tópicos criados.
+
+Se o Codex continuar sem localizar a origem, confira se a conversa abre no Desktop. A presença do arquivo atual não comprova que a cadeia do histórico está íntegra. O bot não recria conversas nem edita o índice para recuperar a origem. Falhas de permissão, sessão, integridade ou confirmação de criação pausam a fila. Se o tópico já existe, confira o grupo e use **/vincular** nele.

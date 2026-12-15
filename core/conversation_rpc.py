@@ -66,6 +66,10 @@ def history_stamp(thread):
     return target, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, thread.get("name")
 
 
+class MissingHistory(DesktopError):
+    """O índice existe, mas o Codex não localizou o histórico do turno."""
+
+
 class ConversationRPC(UsageRPC):
     """Sem método genérico de escrita. Uma retomada e um turno por processo."""
 
@@ -78,6 +82,9 @@ class ConversationRPC(UsageRPC):
         self.home = home
 
     def response_error(self, method, reason):
+        if (method == "thread/turns/list" and "invalid" in reason and "history" in reason
+                and "missing source rollout" in reason):
+            return MissingHistory("O Codex não localizou o histórico original.")
         if method == "thread/resume":
             if "already has an active writer" in reason:
                 return ConversationBusy()

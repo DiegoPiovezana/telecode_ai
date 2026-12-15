@@ -110,7 +110,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_menu_separate_from_chats_and_stable_after_restart(self):
         home = await self.command("/start")
         self.assertEqual(set(self.keys(home).values()),
-                         {"nav:chats", "nav:accounts", "nav:usage", "nav:help", "nav:privacy"})
+                         {"nav:chats", "nav:accounts", "nav:usage", "nav:help", "nav:privacy", "nav:changes"})
         self.assertTrue(home.kwargs["entities"])
         self.assertTrue(home.kwargs["protect_content"])
         self.assertNotIn("Original", home.args[0])
@@ -152,6 +152,24 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(collect.await_args.kwargs["priority"])
         self.assertEqual(self.service.route, selected)
         self.b.start_turn.assert_not_called()
+
+    async def test_changes_and_account_cache(self):
+        menu = self.keys(await self.command("/menu"))
+        page = await self.click(menu["✨ Novidades"])
+        self.assertIn("1.10.1", page.args[0])
+        self.assertIn("1.10.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        await self.command("/accounts")
+        count = self.b.wait.await_count
+        self.assertGreater(count, 0)
+        await self.command("/accounts")
+        self.assertEqual(self.b.wait.await_count, count)
+        cache = self.data["account_display"][1]
+        import time
+        for tag, (until, status) in cache.items():
+            self.assertLessEqual(until - time.monotonic(), 5)
+            cache[tag] = (0, status)
+        await self.command("/accounts")
+        self.assertGreater(self.b.wait.await_count, count)
 
     async def test_addresses_are_only_in_accounts_and_follow_verified_sessions(self):
         self.a.email = "exemplo@example.test\nConta falsa"
@@ -916,9 +934,13 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.a.wait.assert_awaited_once()
         self.assertEqual(self.service.route.number, 2)
         self.a.data["ordinaryUsageAllowed"] = False
+        # A previsão é visual e pode refletir a leitura anterior durante cinco segundos.
+        self.assertIn("Próxima conta · Casa · Pessoal", (await self.command("/accounts")).args[0])
+        self.data.pop("account_display")
         self.assertIn("Próxima conta · Nenhuma disponível", (await self.command("/accounts")).args[0])
         self.a.data["ordinaryUsageAllowed"] = True
         self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        self.data.pop("account_display")
         self.assertIn("Próxima conta · Nenhuma disponível", (await self.command("/accounts")).args[0])
         await self.service.stop_worker()
         self.assertIn("Próxima conta · Escolha a conta atual", (await self.command("/accounts")).args[0])

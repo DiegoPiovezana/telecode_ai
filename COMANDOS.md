@@ -158,3 +158,9 @@ O comando `.\.venv\Scripts\python.exe run.py --isolated` inicia o perfil separad
 | `/new`, `/resume`, `/chats`, `/sessions`, `/active` | Criar, retomar ou alternar conversas. |
 | `/draft`, `/send`, `/voice` | Preparar texto, anexos e áudio. |
 | `/model`, `/queue`, `/steer`, `/stop`, `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
+
+## Novidades e consulta rápida
+
+No privado, abra **/menu → ✨ Novidades** para ver a versão mais recente e navegar pelas anteriores. O Windows mostra o mesmo [histórico](CHANGELOG.md) em **Atualizações**.
+
+Em **/accounts**, o painel reutiliza o status por até cinco segundos após a leitura. Ele confere a identidade a cada abertura. Use **/usage** para solicitar uma consulta atualizada. O cache serve apenas para exibição.

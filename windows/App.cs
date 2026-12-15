@@ -87,6 +87,20 @@ namespace Telecode {
             }
             if (page == "Accounts") Say("As alterações aguardam o bot ficar livre e pausam a conexão temporariamente.");
             if (page == "Versions") {
+                var releases = Updates.Resource("changes").Replace("\r","").Split(new [] {"\n## "}, StringSplitOptions.None);
+                var past = Find<StackPanel>("PastVersions");
+                past.Children.Clear();
+                for (int i=1; i<releases.Length; i++) {
+                    var parts = releases[i].Trim().Split(new [] {'\n'}, 2);
+                    string body = parts[1].Trim().Replace("- ", "• ").Replace("\n", "\n\n");
+                    if (i==1) {
+                        Label("LatestTitle").Text = parts[0];
+                        Label("LatestBody").Text = body;
+                    } else {
+                        past.Children.Add(new Expander { Header=parts[0], Margin=new Thickness(8),
+                            Content=new TextBlock {Text=body, TextWrapping=TextWrapping.Wrap, Margin=new Thickness(10)} });
+                    }
+                }
                 Box("Automatic").IsChecked = profile.Auto;
                 Label("Installed").Text = "Versão instalada · " + Updates.Current;
                 Say("As preferências de atualização são salvas neste computador.");

@@ -118,7 +118,8 @@ async def manage(req):
                     group=str(group["chat"]) if group else "",
                     sync=(group or {}).get("sync", "assist"),
                     reverse=(group or {}).get("reverse", "assist"),
-                    importStatus=progress(job) if job else "", paused=bool(job and job["paused"]),
+                    importStatus=progress(job) if job else "", paused=bool(job and job["paused"] and job["queue"]),
+                    retryPending=bool(job and not job["queue"] and job.get("pending")),
                     syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, name=("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
