@@ -53,6 +53,16 @@ Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. A ma
 
 Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. A [troca automática](COMANDOS.md#troca-automática-por-limite) usa essa prioridade entre contas elegíveis. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
 
+### Metas de consumo
+
+Abra **/usage** no privado ou **Limites** no Windows. A meta usa o saldo semanal em pontos percentuais (pp) dividido pelas horas disponíveis até o prazo da conta ou a renovação, o que vier primeiro. Se as 5h acabaram, desconta a espera conhecida. Sem tempo útil, o saldo restante aparece como sobra. Uma sobra no prazo antecipado ainda pode ser aproveitada antes da renovação real.
+
+Com 60% restantes e 12 horas úteis, a meta é de 5 pp/h. A taxa diária equivalente é de 120 pp/dia, mas a meta para as próximas 24h é de apenas 60 pp. As metas de 1, 5, 24 e 48 horas respeitam a espera e o saldo atual. O cálculo pressupõe consumo uniforme, sem novas pausas, novas recargas ou aplicação de resets bancados.
+
+O total soma as taxas individuais das contas com metas calculáveis. O painel distingue o conjunto autorizado no projeto quando há outras contas. Para a comparação real, entram somente perfis com ao menos duas horas medidas nas últimas 24 horas. A taxa real divide as quedas de saldo pelo tempo observado, incluindo pausas e ignorando aumentos, trocas de ciclo e lacunas acima de seis horas. O consumo pode incluir outros projetos. Percentuais de contas diferentes têm peso igual e não equivalem a quantidades fixas de tokens.
+
+A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e suavização. Por isso pode divergir da comparação com as últimas 24h. O aviso de risco segue **Permissões → Alertas do Desktop** e o controle de repetição por conta e prazo. O Telegram privado detalha a meta e a bandeja mostra a previsão sem identificar a conta. Confira o [gráfico de metas](CONSUMO.md#metas).
+
 ### Prazo e ritmo por conta
 
 O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa termina no primeiro entre o horário escolhido e o fim do ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação. Uma meta recorrente já vencida mantém a urgência até o próximo ciclo. A data de renovação exibida é sempre a real.

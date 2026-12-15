@@ -267,8 +267,14 @@ namespace Telecode {
             string result = "FAILED";
             try {
                 result = await child.Read((line, sender) => {
+                    int surplus;
+                    if (tray.Visible && line.StartsWith("SURPLUS|", StringComparison.Ordinal)
+                        && Int32.TryParse(line.Substring(8), out surplus) && surplus >= 0 && surplus <= 10000)
+                        tray.ShowBalloonTip(5000, "Telecode AI", String.Format(
+                            "Sobra prevista de {0:0.##} pp da cota semanal no prazo. Confira as metas em Limites.",
+                            surplus / 100.0), Forms.ToolTipIcon.Warning);
                     if (line == "SURPLUS" && tray.Visible)
-                        tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobrar saldo semanal. Confira os prazos.", Forms.ToolTipIcon.Warning);
+                        tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobra semanal. Confira a meta por hora e o ritmo real em Limites.", Forms.ToolTipIcon.Warning);
                     if (line == "CAPACITY" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Capacidade baixa. Confira os limites das contas.", Forms.ToolTipIcon.Warning);
                     if (line == "READY") {

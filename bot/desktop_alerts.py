@@ -370,7 +370,9 @@ class Alerts:
                 if notify:
                     due = renewal(status.target, time.time()) if status.target > time.time() else "já vencido"
                     text += f"\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n{status.risk}"
-                keyboard = quick_keys([[("👤 Contas", "accounts")]])
+                    if getattr(status, "goal", None):
+                        text += "\n\n" + "\n".join(status.goal.lines(time.time()))
+                keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
                 await self.app.bot.send_message(chat_id=owner, text=text,
                                                 protect_content=not copy_allowed(service.gate, owner),
@@ -378,7 +380,8 @@ class Alerts:
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
                     if self.app.bot_data.get("capacity_notice"):
-                        self.app.bot_data["capacity_notice"]("SURPLUS")
+                        left = round(status.goal.left * 100) if getattr(status, "goal", None) else None
+                        self.app.bot_data["capacity_notice"]("SURPLUS" if left is None else f"SURPLUS|{left}")
             except TelegramError as exc:
                 if event == "risk":
                     self.risks.pop(tag, None)

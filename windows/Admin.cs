@@ -75,7 +75,7 @@ namespace Telecode {
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
-                threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado",
+                threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado\n\n🎯 Metas de consumo semanal\npp = pontos percentuais · soma das cotas\nTodas · 2/2 com tempo útil\n3 pp/h · 72 pp/dia equivalentes\nPróximas 24h · 72 pp\nReal · 2 de 3 pp/h · 2/2 medidas\nSobra prevista nos prazos · 14 pp",
                 bars=new [] {new double[]{40,25,35},new double[]{45,25,30}},
                 ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
@@ -237,7 +237,7 @@ namespace Telecode {
                         }
                         card.Children.Add(bar);
                     } else {
-                        bool title = line.StartsWith("📊") || line.StartsWith("⏳") || line.StartsWith("📆") || line.StartsWith("📈");
+                        bool title = line.StartsWith("🎯") || line.StartsWith("📊") || line.StartsWith("⏳") || line.StartsWith("📆") || line.StartsWith("📈");
                         card.Children.Add(new TextBlock {Text=line, TextWrapping=TextWrapping.Wrap, FontSize=title ? 16 : 14,
                             FontWeight=title ? FontWeights.SemiBold : FontWeights.Normal, Foreground=Brushes.DarkSlateGray});
                     }

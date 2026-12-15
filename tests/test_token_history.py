@@ -82,6 +82,51 @@ class History(unittest.IsolatedAsyncioTestCase):
         await self.service.permission(42, self.service.routes(42)[1], False)
         self.assertFalse(self.read()["rows"])
 
+    async def test_anonymous_consent_and_scope(self):
+        from core.token_history import anonymous_stats, project_key
+        args = self.gate, 42, self.scope, project_key(self.service.project)
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("UPDATE threads SET creator_user_id=NULL")
+        db.close()
+        self.assertEqual(self.read()["hidden"], 1)
+        anonymous_stats(*args, True)
+        self.assertFalse(self.read()["rows"])
+        source = self.file.read_text(encoding="utf8").splitlines()
+        meta = json.loads(source[0])
+        meta["payload"]["cwd"] = str(self.service.project)
+        source[0] = json.dumps(meta)
+        self.file.write_text("\n".join(source)+"\n", encoding="utf8")
+        for _ in range(2):
+            data = self.read()
+            self.assertEqual(sum(r[5] for r in data["rows"]), 400)
+            self.assertTrue(all(r[1:3] == (None, None) for r in data["rows"]))
+            self.assertEqual(data["anonymous"], 1)
+        self.assertEqual(render(data, 4), render(dict(data, rows=[]), 4))
+        anonymous_stats(*args, False)
+        self.assertFalse(self.read()["rows"])
+
+    async def test_secondary_uuid_in_indexed_filename(self):
+        from core.token_history import scan
+        renamed = self.file.with_name(self.file.stem + "_" + str(uuid4()) + ".jsonl")
+        self.file.rename(renamed)
+        def read(path):
+            return scan(self.home, self.tid, str(path), {}, 0, self.now, 1024**2)[0]
+        self.assertEqual(len(read(renamed)["rows"]), 2)
+        with self.assertRaises(ValueError):
+            read(renamed.with_name(self.file.stem + "_invalid.jsonl"))
+        renamed.write_text(renamed.read_text().replace(self.tid, str(uuid4())))
+        with self.assertRaises(ValueError):
+            read(renamed)
+
+    async def test_coverage_buttons(self):
+        with patch("bot.usage_charts.report", return_value=b"png"):
+            first = self.keys(await self.command("/consumo"))
+            confirm = self.keys(await self.click(first["Cobertura · Só autorizadas"]))
+            await self.click(confirm["Incluir totais anônimos"])
+            page = self.keys(await self.command("/consumo"))
+            self.assertIn("Cobertura · Inclui anônimas", page)
+            self.b.start_turn.assert_not_called()
+
     async def test_no_untrusted_session(self):
         self.file.write_text(self.file.read_text().replace(self.tid, str(uuid4())))
         self.assertTrue(self.read()["partial"])
@@ -111,14 +156,17 @@ class History(unittest.IsolatedAsyncioTestCase):
             self.bot.send_document.assert_awaited_once()
             self.assertEqual(self.bot.send_document.await_args.kwargs["chat_id"],42)
             self.assertEqual(generate.call_count,3)
+            await self.click(self.keys(await self.command("/consumo"))["Metas"])
+            self.assertEqual(generate.call_args.args[-3:], (10, "all", 14))
             self.b.start_turn.assert_not_called()
 
     def test_retention(self):
         args = (self.gate,42,self.scope,self.accounts[0].tag)
         with record(*args, self.now) as state:
-            state.update(history=[[self.now,80,self.now+10,40]], turns={digest("one"):self.now})
+            state.update(history=[[self.now,80,self.now+10,40]], goals=[[self.now,self.now,self.now+10]], turns={digest("one"):self.now})
         with record(*args, self.now+WINDOW+1) as state:
             self.assertEqual(state["history"],[])
+            self.assertEqual(state["goals"],[])
             self.assertEqual(state["turns"],{})
 
     def test_weighting_and_renewal(self):

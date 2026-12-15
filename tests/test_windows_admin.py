@@ -93,6 +93,8 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(data["rows"]), 3)
             await self.call("charts", value="1/7", refId=data["rows"][1]["refId"])
             self.assertEqual(chart.call_args.args[-3:], (1, "c"*64, 7))
+            await self.call("charts", value="10/14")
+            self.assertEqual(chart.call_args.args[-3:], (10, "all", 14))
             with self.assertRaises(admin.PanelError):
                 await self.call("charts", value="0/14", refId="forged")
 

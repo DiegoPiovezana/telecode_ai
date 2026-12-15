@@ -8,7 +8,7 @@ from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
 
-MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade")
+MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
 INK, NOTE, BLUE, TEAL, TRACK = "#102940", "#50677c", COLORS[0], COLORS[1], "#eaf0f6"
 
@@ -63,6 +63,7 @@ def render(data, mode=0, account="all", days=14):
         days = 14
     start = now.date() - timedelta(days=days-1)
     rows = [r for r in data["rows"] if start <= r[0].date() <= now.date()
+            and (mode != 4 or r[2] is not None)
             and (account == "all" or (r[1] or "unknown") == account)]
     if mode == 3:
         start = now.date() - timedelta(days=7+now.weekday())
@@ -88,6 +89,49 @@ def render(data, mode=0, account="all", days=14):
     text(1150, 44, f"{start:%d/%m} – {now:%d/%m/%Y}    ·    {now:%H:%M}", 24, "white", anchor="rm")
     text(49, 111, MODES[mode], 48, "white", True)
     text(1150, 115, name, 29, "white", width=580, anchor="rm")
+    if mode == 10:
+        from core.usage_goals import daily_goals, fmt
+        dates = [start + timedelta(days=i) for i in range(days)]
+        tags = [tag for tag in labels if account in ("all", tag)]
+        readings = daily_goals(data["history"], data.get("goals", {}), tags, dates)
+        valid = [r for r in readings if r is not None]
+        planned, used = [sum(r[i] for r in valid) for i in (0, 1)]
+        cards = [("Meta acumulada", planned, BLUE), ("Consumo real", used, TEAL),
+                 ("Abaixo da meta" if used < planned else "Acima da meta" if used > planned else "Diferença",
+                  abs(used-planned), INK)]
+        for i, (title, amount, color) in enumerate(cards):
+            x = 36 + 380*i
+            box(x, 204, 368, 145, "white", 18)
+            text(x+24, 244, title, 25, NOTE)
+            text(x+24, 301, fmt(amount)+" pp" if valid else "—", 37, color, True, 320)
+        box(36, 373, 1128, 630, "white", 22)
+        text(68, 423, "Cota semanal por dia", 32, INK, True)
+        for i, (title, color) in enumerate((("Meta", BLUE), ("Real", TEAL))):
+            box(832+i*155, 411, 24, 24, color, 6)
+            text(868+i*155, 423, title, 24, color, True)
+        scale = max([1] + [max(r) for r in valid])
+        for level in (0, .25, .5, .75, 1):
+            y = 909 - level*408
+            box(145, y, 975, 2, TRACK)
+            text(126, y, fmt(scale*level), 19, NOTE, width=78, anchor="rm")
+        step = 972 / days
+        for j, (date, reading) in enumerate(zip(dates, readings)):
+            x = 146 + step*(j+.5)
+            text(x, 953, date.strftime("%d"), 23, INK, True, anchor="mm")
+            if reading is None:
+                text(x, 883, "—", 22, NOTE, anchor="mm")
+                continue
+            for i, color in enumerate((BLUE, TEAL)):
+                h = reading[i]*408/scale
+                box(x + (i-1)*step*.36+2, 909-h, step*.36-4, h, color, 4)
+        if not valid:
+            text(635, 699, "Aguardando duas leituras com meta no mesmo ciclo", 28, NOTE, True, anchor="mm")
+        text(48, 1040, "Pontos percentuais (pp) somados nos intervalos observados", 25, INK, True)
+        text(48, 1080, "A meta usa o saldo e o prazo no início de cada intervalo. Inclui uso fora do projeto.", 22, NOTE)
+        text(48, 1120, "Traço indica ausência de comparação   ·   Hoje em andamento", 22, NOTE)
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
     if mode == 9:
         dates = [start + timedelta(days=i) for i in range(days)]
         tags = [tag for tag in labels if account in ("all", tag)]
@@ -175,7 +219,8 @@ def render(data, mode=0, account="all", days=14):
                     box(x-43+j*45, 901-h, 41, h, COLORS[j], 4)
                 else:
                     y -= h
-                    box(x-width*.34, y, width*.68, h, COLORS[j])
+                    if h > 0:
+                        box(x-width*.34, min(y, 899), width*.68, max(2, h), COLORS[j])
     elif mode in (4, 5):
         sums = Counter()
         for r in rows:
@@ -255,8 +300,12 @@ def render(data, mode=0, account="all", days=14):
         box(60, 425, 1080, 553, "white")
         text(600, 694, "Sem tokens registrados neste filtro", 34, NOTE, True, anchor="mm")
     text(50, 1041, subtitle, 24, INK, True)
-    text(50, 1085, "Tokens do projeto   ·   " + ("Leitura parcial · atualize para revisar" if data["partial"]
-         else "Somente sessões locais verificadas") + "   ·   Hoje em andamento", 22, NOTE)
+    coverage = "Leitura parcial · atualize para revisar" if data["partial"] else "Hoje em andamento"
+    if data.get("hidden"):
+        coverage += f"   ·   {data['hidden']} sessões fora das permissões"
+    elif data.get("anonymous") and account in ("all", "unknown"):
+        coverage += "   ·   Sem sessões anônimas no ranking" if mode == 4 else "   ·   Inclui totais anônimos"
+    text(50, 1085, "Tokens do projeto   ·   " + coverage, 22, NOTE)
     missing = sum(r[5] for r in rows if not r[1])
     text(50, 1120, f"Sem conta confirmada neste filtro · {number(missing)} tokens", 22, NOTE)
     output = BytesIO()

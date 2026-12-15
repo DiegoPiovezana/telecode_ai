@@ -6,6 +6,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 
+from core.usage_goals import Goal
+
 
 def codex_bucket(data):
     buckets = data.get("rateLimitsByLimitId")
@@ -89,9 +91,10 @@ class Availability:
     expiry: int | None = None
     hours_full: float = WEEKLY_USE_HOURS
     measured: bool = False
+    goal: Goal | None = None
 
 
-def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False):
+def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False, actual=None):
     bucket = codex_bucket(data)
     windows = {}
     for key in ("primary", "secondary"):
@@ -155,6 +158,7 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
     if count:
         summary.append("🎟️ " + credit.split(" (")[0])
     lines.append(credit)
+    goal = None
     risk = ""
     if target and end and week is not None:
         custom = target < end
@@ -168,6 +172,9 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
             delta = required - (target - now) / 3600
             source = "observado" if measured else "inicial"
             lines.append(f"📈 Ritmo {source} · {hours_full:.1f}h para 100%".replace(".", ","))
+            if short is not None and (short > 0 or soon):
+                goal = Goal(week, soon if short == 0 else now, target, 100 / hours_full, actual)
+                lines.extend(goal.lines(now))
             if target <= now:
                 risk = "⚠️ Prazo vencido com saldo semanal"
                 lines.append(risk)
@@ -181,7 +188,7 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
     eligible = data.get("ordinaryUsageAllowed") is True and all(v is not None and v > 0 for v in (short, week))
     retry = max((stamp for balance, stamp in ((short, soon), (week, end)) if balance == 0 and stamp), default=None)
     return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry, target, risk,
-                        (soon, end), count, min(expiries, default=None), hours_full, measured)
+                        (soon, end), count, min(expiries, default=None), hours_full, measured, goal)
 
 
 def format_limits(data, now):

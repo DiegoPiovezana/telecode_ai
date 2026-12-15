@@ -59,6 +59,8 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
 
     async def test_alert_once_even_on_restart(self):
         configure(*self.args, self.row, None, "lead", "24")
+        notices = []
+        self.data["capacity_notice"] = notices.append
         for _ in range(2):
             monitor = self.data["alerts"] = Alerts(self.ctx.application)
             await monitor.quotas(42, self.scope)
@@ -68,6 +70,9 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(msg["protect_content"])
         self.assertEqual(msg["chat_id"], 42)
         self.assertIn("Risco", msg["text"])
+        self.assertIn("Sobra prevista", msg["text"])
+        self.assertEqual(len(notices), 1)
+        self.assertRegex(notices[0], r"^SURPLUS\|[0-9]+$")
         self.assertNotIn("@", msg["text"])
 
     async def test_cancel_pending_alert(self):

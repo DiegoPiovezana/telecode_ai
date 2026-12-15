@@ -2,6 +2,12 @@
 
 > O painel usa as cotas das contas cadastradas e a telemetria das conversas locais do projeto configurado. Não mede cobrança ou faturamento. Confira também [prazos e prioridade](LIMITES.md#prazo-e-ritmo-por-conta).
 
+## Metas
+
+Em **/consumo → Metas** ou **Consumo → Metas** no Windows, as barras azuis mostram a meta de consumo semanal e as verdes mostram o consumo real em pontos percentuais. Filtre por conta ou some as contas do filtro. Veja [como o ritmo é calculado](LIMITES.md#metas-de-consumo).
+
+Cada intervalo usa a meta registrada no início, com o prazo vigente e a espera conhecida pelas 5h. O gráfico divide o consumo proporcionalmente quando um intervalo atravessa a meia-noite. Soma apenas intervalos comparáveis de até seis horas no mesmo ciclo, sem aumento do saldo e com tempo útil. O traço marca falta de comparação. A série começa após duas leituras válidas a partir da versão 1.10.0. As leituras anteriores continuam disponíveis para estimar o ritmo.
+
 ## Capacidade
 
 No privado, escolha **/consumo → Capacidade**. No Windows, escolha **Consumo → Capacidade → Gerar gráfico**. Compare os saldos médios de 5h e semanais em 7 ou 14 dias. Cada dia usa a última amostra completa registrada por conta no horário do PC, inclusive consumo fora do projeto. A fração abaixo do dia indica a cobertura. Um traço marca dias sem dados. O filtro usa o cadastro atual. As barras mostram o saldo observado, sem reconstruir permissões antigas ou somar resets. Confira a [capacidade utilizável agora](LIMITES.md#capacidade-geral) no painel de limites.
@@ -30,7 +36,11 @@ As contas são independentes pelo par usuário e espaço, inclusive quando têm 
 
 ## Cobertura e privacidade
 
-Os tokens vêm dos registros locais de sessões raiz não arquivadas do projeto, com criador vinculado ao Desktop pareado ou autorizado para o projeto. O índice do Codex é aberto em modo somente leitura. O leitor verifica o arquivo original, identifica modelo e esforço no contexto do turno e calcula diferenças dos contadores acumulados. Em início ou reinício do contador utiliza a última contagem individual válida. Contadores repetidos não são somados. Um turno sem conta de execução confirmada entra em **Sem atribuição**. A conta criadora não prova quem executou os turnos seguintes.
+Por padrão, os tokens vêm dos registros locais de sessões raiz não arquivadas do projeto, com criador vinculado ao Desktop pareado ou autorizado para o projeto. No privado, use **/consumo → Cobertura** para incluir ou excluir os totais anônimos do projeto no Windows e no Telegram. A preferência é assinada e vale para o projeto e pareamento atuais. Ao excluir, o aplicativo descarta o índice ampliado. Imagens salvas anteriormente permanecem nos respectivos destinos.
+
+Os totais anônimos incluem sessões locais sem criador identificado ou autorizado. O leitor verifica o projeto no índice e nos metadados da sessão, inclusive quando um caminho antigo resolve para a pasta atual. Só aceita o arquivo original da árvore de sessões com ID correspondente, inclusive nomes com um segundo UUID. Soma por hora, modelo e esforço em **Sem atribuição**. As sessões anônimas ficam fora do ranking de chats e dos filtros de contas individuais. A opção não concede acesso para abrir conversas ou executar turnos.
+
+O índice do Codex é aberto em modo somente leitura. O leitor verifica o arquivo original, identifica modelo e esforço no contexto do turno e calcula diferenças dos contadores acumulados. Em início ou reinício do contador utiliza a última contagem individual válida. Contadores repetidos não são somados. Um turno sem conta de execução confirmada entra em **Sem atribuição**. A conta criadora não prova quem executou os turnos seguintes.
 
 Novos turnos concluídos pelo Telecode AI podem ser atribuídos à conta verificada antes e depois da execução. O vínculo usa resumos criptográficos de identificadores técnicos, sem gravar o texto das conversas. O painel não acessa outras máquinas. Arquivos ausentes, sessões não verificáveis e trechos ainda em processamento podem deixar os totais parciais. O primeiro carregamento pode exigir mais de uma atualização.
 

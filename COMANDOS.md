@@ -23,6 +23,10 @@ Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). S
 
 Nos grupos autorizados, consulte as [sugestões de comandos](TOPICOS.md#sugestões-de-comandos). Use `/account` para a conta da conversa e `/accounts` no privado para a administração global.
 
+## Metas e cobertura
+
+Em **/usage** confira a meta por hora e por dia, o ritmo real e a sobra prevista. Abra **/consumo → Metas** para comparar os dias. Em **/consumo → Cobertura** confirme se deseja somar estatísticas anônimas das demais sessões locais do projeto nos dois aplicativos. Confira [cobertura e privacidade](CONSUMO.md#cobertura-e-privacidade).
+
 ## Capacidade das contas
 
 Use **/usage → Alerta geral** para escolher o percentual e **/consumo → Capacidade** para comparar os saldos registrados. Consulte o [cálculo do painel geral](LIMITES.md#capacidade-geral).

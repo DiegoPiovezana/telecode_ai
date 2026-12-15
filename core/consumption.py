@@ -69,6 +69,8 @@ def record(gate, owner, scope, tag, now, root=None):
         cutoff = now - 14 * 86400
         if "history" in state:
             state["history"] = [p for p in state["history"] if p[0] >= cutoff]
+        if "goals" in state:
+            state["goals"] = [p for p in state["goals"] if p[0] >= cutoff]
         if "turns" in state:
             state["turns"] = {k: v for k, v in state["turns"].items() if v >= cutoff}
         yield state
@@ -186,7 +188,15 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                                  and other.get("windowDurationMins") == 300 else None)
                         hours, measured = estimate(state, week, end, now, short)
                         target = effective_target(state.get("plan"), end)
-                        return availability(data, now, target=target, hours_full=hours, measured=measured)
+                        from core.usage_goals import recent
+                        history = state["history"]
+                        status = availability(data, now, target=target, hours_full=hours, measured=measured,
+                                              actual=recent(history, now))
+                        if status.goal and history and history[-1][0] == int(now):
+                            samples = state.setdefault("goals", [])
+                            if not samples or samples[-1][0] != int(now):
+                                samples.append([int(now), int(status.goal.start), target])
+                        return status
                 except (sqlite3.Error, OSError, ValueError, TypeError, DesktopError):
                     from core.usage_profiles import verify_scope
                     verify_scope(gate, owner, scope)

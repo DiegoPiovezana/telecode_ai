@@ -1,6 +1,7 @@
 """Capacidade relativa das contas. Nenhuma consulta adicional ao Codex."""
 import time
 
+from core.usage_goals import goal_summary
 from core.limit_display import Availability, renewal
 
 
@@ -53,6 +54,10 @@ def overview(accounts, limits, project, labels, now=None):
         if upcoming:
             stamp, alias = min(upcoming)
             lines.append(f"Próxima renovação · {alias} {renewal(stamp, now)}")
+    groups = [("Todas", valid)]
+    if len(authorized) != len(valid) and authorized:
+        groups.append(("Autorizadas no projeto", authorized))
+    lines.extend(goal_summary(groups, now))
     credits = [s.credits for _, s in valid if s.credits is not None]
     expires = [s.expiry for _, s in valid if s.expiry and s.expiry > now]
     count = str(sum(credits)) if credits else "indisponível"

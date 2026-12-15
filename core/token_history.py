@@ -68,15 +68,15 @@ def counts(obj):
         return values
 
 
-def consume(state, row, tid, floor, now, buckets):
+def consume(state, row, tid, floor, now, buckets, anonymous=False):
     body = row.get("payload")
     if not isinstance(body, dict):
         return
     kind = body.get("type") if row.get("type") == "event_msg" else row.get("type")
     if kind in ("task_started", "turn_started", "turn_context"):
         turn = body.get("turn_id")
-        key = digest(tid + "/" + turn) if isinstance(turn, str) and turn else ""
-        if key != state.get("turn"):
+        key = digest(tid + "/" + turn) if not anonymous and isinstance(turn, str) and turn else ""
+        if key != state.get("turn") or (anonymous and kind != "turn_context"):
             state.update(turn=key, model="N/D", effort="N/D")
         if kind == "turn_context":
             state.update(model=label(body.get("model")), effort=label(body.get("effort")))
@@ -106,18 +106,22 @@ def consume(state, row, tid, floor, now, buckets):
             buckets[key][i] += value
 
 
-def scan(home, tid, path, saved, floor, now, budget):
+def scan(home, tid, path, saved, floor, now, budget, anonymous_project=None):
     root = home / "sessions"
     p = Path(path)
+    # Alguns rollouts do índice têm um segundo UUID após o ID da conversa.
+    suffix = p.stem.rpartition("-" + str(tid))
     if (not canonical_id(tid) or not p.is_absolute() or not p.name.startswith("rollout-")
-            or not p.name.endswith("-" + tid + ".jsonl") or not re.fullmatch(r"\d{4}/\d{2}/\d{2}", "/".join(p.parts[-4:-1]))):
+            or p.suffix != ".jsonl" or not suffix[1]
+            or (suffix[2] and not (suffix[2].startswith("_") and canonical_id(suffix[2][1:])))
+            or not re.fullmatch(r"\d{4}/\d{2}/\d{2}", "/".join(p.parts[-4:-1]))):
         raise ValueError()
     target = root.joinpath(*p.parts[-4:])
     if target.resolve(strict=True) != target or not target.samefile(p):
         raise ValueError()
     ident = _file_id(target.lstat())
     identity = list(ident[:2])
-    with target.open("rb") as stream:
+    with target.open("rb", buffering=(16 if saved else 512) * 1024) as stream:
         if list(_file_id(os.fstat(stream.fileno()))[:2]) != identity:
             raise ValueError()
         first = stream.readline(MAX_LINE + 1)
@@ -128,6 +132,11 @@ def scan(home, tid, path, saved, floor, now, budget):
         if (meta.get("type") != "session_meta" or details.get("id") != tid or details.get("agent_role")
                 or details.get("thread_source") not in (None, "user")):
             raise ValueError()
+        if anonymous_project is not None:
+            cwd = Path(str(details.get("cwd", "")).removeprefix("\\\\?\\"))
+            if (not cwd.is_absolute() or cwd.drive.casefold() != anonymous_project.drive.casefold()
+                    or (cwd != anonymous_project and cwd.resolve(strict=True) != anonymous_project)):
+                raise ValueError()
         state = dict(saved)
         offset = state.get("offset", 0)
         stream.seek(max(0, offset - 256))
@@ -155,7 +164,7 @@ def scan(home, tid, path, saved, floor, now, budget):
             if not any(k in line[:180] for k in (b'"turn_context"', b'"task_started"', b'"turn_started"', b'"token_count"')):
                 continue
             try:
-                consume(state, json.loads(line), tid, floor, now, buckets)
+                consume(state, json.loads(line), tid, floor, now, buckets, anonymous_project is not None)
             except (KeyError, ValueError, TypeError, OverflowError, OSError, AttributeError):
                 state["gap"] = True
         used = offset - state.get("offset", len(first))
@@ -176,25 +185,43 @@ def accounts(gate, owner, scope):
     return labels
 
 
+def anonymous_stats(gate, owner, scope, project, enabled=None):
+    """Consentimento por projeto vinculado ao pareamento local."""
+    with record(gate, owner, scope, "anonymous:" + project, time.time()) as state:
+        if enabled is not None:
+            state["enabled"] = enabled is True
+        active = state.get("enabled") is True
+    if enabled is False:
+        with record(gate, owner, scope, "stats-full:" + project, time.time()) as cache:
+            cache.pop("files", None)
+            cache["revision"] = cache.get("revision", 0) + 1
+    return active
+
+
 def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
     now = int(now or time.time())
     floor = now - WINDOW
     home = home or Path.home() / ".codex"
     gate = service.gate
     project = project_key(service.project)
-    key = "stats:" + project
+    include = anonymous_stats(gate, owner, scope, project)
+    key = ("stats-full:" if include else "stats:") + project
     roster = list_accounts(gate, owner, scope)
     allowed = {a.tag for a in roster if a.number or project in a.projects}
     labels = accounts(gate, owner, scope)
-    turns, history = {}, {}
+    turns, history, goals = {}, {}, {}
     for tag in labels:
         with record(gate, owner, scope, tag, now) as state:
             history[tag] = state.get("history", [])
+            goals[tag] = state.get("goals", [])
             if tag in allowed:
                 turns.update(dict.fromkeys(state.get("turns", {}), tag))
     with record(gate, owner, scope, key, now) as state:
         old = state.get("files", {})
         rev = state.get("revision", 0)
+    if include and not old:
+        with record(gate, owner, scope, "stats:" + project, now) as base:
+            old = base.get("files", {})
     partial = False
     files, rows = {}, []
     try:
@@ -203,22 +230,28 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         threads = []
         partial = True
     creators = {}
+    hidden = anonymous_count = 0
     for tid, name, user, account, path, created in threads:
-        if not user or not account:
-            partial = True
-            continue
-        if (user, account) not in creators:
+        if user and account and (user, account) not in creators:
             creators[user, account] = gate.desktop_accounts(owner, json.dumps([user, account]))[1]
-        if creators[user, account] not in allowed:
+        anonymous = creators.get((user, account)) not in allowed
+        if anonymous and not include:
+            hidden += 1
             continue
-        token = digest(tid)
+        token = digest(("anonymous/" if anonymous else "") + tid)
         try:
-            data, used, more = scan(home, tid, path, old.get(token, {}), max(created, floor), now, max(0, budget))
+            data, used, more = scan(home, tid, path, old.get(token, {}), max(created, floor), now, max(0, budget),
+                                    service.project if anonymous else None)
             budget -= used
             files[token] = data
             partial |= more or bool(data.get("gap"))
         except (ValueError, TypeError, AttributeError, OSError, DesktopError, RuntimeError):
             partial = True
+            continue
+        if anonymous:
+            anonymous_count += 1
+            for hour, _, model, effort, values in data["rows"]:
+                rows.append((datetime.fromtimestamp(hour), None, None, model, effort, *values))
             continue
         try:
             title = " ".join(check_visible(name or "").split())
@@ -229,14 +262,18 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         title = "".join(c for c in title if c.isprintable())[:40] + " · " + token[:5]
         for hour, turn, model, effort, values in data["rows"]:
             rows.append((datetime.fromtimestamp(hour), turns.get(turn), title, model, effort, *values))
+    if include != anonymous_stats(gate, owner, scope, project):
+        raise DesktopError("A cobertura mudou. Atualize o gráfico.")
     if threads or not partial:
         with record(gate, owner, scope, key, now) as state:
             if rev == state.get("revision", 0) and files != old:
                 state.update(files=files, revision=rev + 1)
-    if roster != list_accounts(gate, owner, scope) or project_key(service.project) != project:
+    if (roster != list_accounts(gate, owner, scope) or project_key(service.project) != project
+            or include != anonymous_stats(gate, owner, scope, project)):
         raise DesktopError("As permissões mudaram. Atualize o gráfico.")
     verify_scope(gate, owner, scope)
-    return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, labels=labels, partial=partial)
+    return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, labels=labels,
+                partial=partial, hidden=hidden, anonymous=anonymous_count)
 
 
 async def maintain(service):
