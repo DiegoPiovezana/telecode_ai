@@ -990,6 +990,62 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.forum.group["job"]["queue"]), 49)
         self.assertEqual(self.bot.create_forum_topic.await_count, 1)
 
+    def test_import_progress_is_checked_count_not_created(self):
+        from bot.topic_import import progress
+        job = dict(total=102, queue=dict.fromkeys(range(46)), done=28, skipped=0,
+                   paused=False, pending=dict.fromkeys(range(28)))
+        text = progress(job)
+        self.assertIn("55%", text)
+        self.assertIn("56 de 102", text)
+        self.assertIn("Tópicos criados · 28", text)
+        self.assertIn("Pendências · 28", text)
+        self.assertIn("Na fila · 46", text)
+        self.assertNotIn("Itens do lote", text)
+        almost = progress(dict(job, total=500, queue={"last":1}))
+        self.assertIn("99%", almost)
+        self.assertNotIn("100%", almost)
+
+    async def test_import_live_notice_and_read_only_refresh(self):
+        from bot.topic_sync import configure
+        from bot.topic_import import step
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "manual", self.service)
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Importar conversas existentes"])
+        start = await self.click(self.keys(page)["📥 Importar todas (1)"], mid=778)
+        self.assertIn("Atualização automática", start.args[0])
+        self.assertEqual(self.forum.load(42)["job"]["mid"], 778)
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        before = self.forum.load(42)["job"]
+        page = await self.click(self.keys(page)["🔄 Atualizar progresso"])
+        self.assertEqual(before, self.forum.load(42)["job"])
+        self.bot.create_forum_topic.assert_not_called()
+        await step(self.forum, 42)
+        report = self.bot.edit_message_text.await_args.kwargs
+        self.assertEqual((report["chat_id"], report["message_id"]), (42, 778))
+        self.assertIn("Concluída · 100%", report["text"])
+        self.assertTrue(report["entities"])
+        page = await self.click(self.keys(page)["🔄 Atualizar progresso"])
+        self.assertIn("já foi encerrado", page.args[0])
+        self.assertFalse(self.forum.load(42).get("job"))
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_import_replaces_deleted_or_unprotected_notice(self):
+        from bot.topic_import import report
+        from telegram.error import BadRequest
+        await self.authorize()
+        job = dict(total=2, queue={"next":"x"}, done=1, skipped=0, paused=False, mid=999, protected=True)
+        self.bot.edit_message_text.side_effect = BadRequest("Message to edit not found")
+        new = await report(self.forum, 42, job)
+        self.assertNotEqual(new["mid"], 999)
+        self.assertTrue(self.sent[new["mid"]]["protect_content"])
+        self.assertTrue(self.sent[new["mid"]]["disable_notification"])
+        self.bot.edit_message_text.reset_mock()
+        fresh = await report(self.forum, 42, dict(new, protected=False))
+        self.bot.edit_message_text.assert_not_called()
+        self.assertNotEqual(fresh["mid"], new["mid"])
+        self.assertEqual(self.sent[fresh["mid"]]["chat_id"], 42)
+
     async def test_import_panel_pause_resume_timeout_and_restart(self):
         from bot.topic_sync import configure
         from bot.topic_import import step, plan, control
@@ -1036,6 +1092,12 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once()
         job = self.forum.group["job"]
         self.assertIn("Concluída com pendências", progress(job))
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        detail = await self.click(self.keys(page)["🔎 Ver pendências"])
+        self.assertIn("Posições no lote sem arquivo de origem", detail.args[0])
+        self.assertTrue(detail.args[0].endswith("\n1"))
+        page = await self.click(self.keys(detail)["⬅️ Progresso"])
+        self.assertIn("🔄 Tentar novamente apenas as pendentes", self.keys(page))
         control(self.forum, 42, key, job["token"], "retry")
         self.assertEqual(list(self.forum.group["job"]["queue"]), ["missing"])
         with patch("bot.topic_import.preview", side_effect=DesktopError("denied")):

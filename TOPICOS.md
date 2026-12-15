@@ -69,7 +69,7 @@ A descoberta depende da mensagem de serviço de criação. Tópicos antigos, eve
 
 1. Configure a conta padrão e abra **/topicos → Importar conversas existentes** no privado. No Windows, use **Tópicos → Importar conversas existentes**.
 2. Confira o grupo, a conta e a contagem. O privado também permite percorrer a prévia por páginas. A confirmação inclui todas as páginas. O limite de cinco continua valendo apenas para a seleção manual.
-3. Mantenha o bot ativo. A fila processa um item por ciclo livre, com intervalo mínimo de 12 segundos. O aviso privado acompanha o progresso. Em **Gerenciar importação** ou no painel atualizado do Windows, você pode pausar, retomar ou cancelar. Um item bloqueado pode ser ignorado ao retomar. Os tópicos concluídos são mantidos.
+3. Mantenha o bot ativo. A fila processa um item por ciclo livre, com intervalo mínimo de 12 segundos. No Telegram, a mensagem que confirma o início do lote é atualizada após cada item. A barra mede conversas verificadas, incluindo as ignoradas e pendentes. Para consultar os contadores sem executar o próximo item, use **/topicos → Gerenciar importação → Atualizar progresso**. Se o aviso tiver sido apagado, a próxima atualização poderá criar outro. Em **Gerenciar importação** ou no painel atualizado do Windows, você pode pausar, retomar ou cancelar. Um item bloqueado pode ser ignorado ao retomar. Os tópicos concluídos são mantidos.
 4. Em caso de resposta incerta, confira se o tópico existe e use **/vincular** nele. Ao retomar, a fila pula tentativas incertas para evitar duplicação. Para trocar a conta padrão, conclua ou cancele primeiro a importação.
 
 Entram as sessões visíveis para a conta na pasta autorizada. Arquivadas, efêmeras, filhas e subagentes ficam de fora. A fila compara os IDs originais por grupo, confere o título novamente e registra a tentativa antes de pedir um tópico. Sessões desvinculadas com tópico anterior conhecido e possíveis colisões com tópicos livres detectados pelo bot ficam para revisão. Tópicos criados fora da observação do bot podem não ser conhecidos. Vincule esses tópicos antes da importação. Títulos iguais em conversas diferentes podem gerar tópicos homônimos.
@@ -122,7 +122,7 @@ Em `/topicos`, remova um vínculo individual ou o grupo inteiro com confirmaçã
 
 ## Pendências de importação
 
-Em **/topicos → Gerenciar importação**, retome um lote pausado. A partir da versão 1.10.1, se o Codex informar que falta o arquivo de origem durante a leitura inicial, o item fica pendente e o lote continua. O relatório identifica a posição no lote. A lista fica vinculada à conta e ao projeto, sem copiar históricos.
+Em **/topicos → Gerenciar importação**, retome um lote pausado. A partir da versão 1.10.1, se o Codex informar que falta o arquivo de origem durante a leitura inicial, o item fica pendente e o lote continua. Use **Ver pendências** para consultar as posições no lote, 30 por página. A lista fica vinculada à conta e ao projeto, sem copiar históricos.
 
 Ao final, toque em **Tentar novamente apenas as pendentes** ou use **Tentar apenas pendentes** no Windows. Cada tentativa verifica o grupo, a conta, o título e o vínculo novamente. Encerrar o lote descarta a lista e preserva os tópicos criados.
 

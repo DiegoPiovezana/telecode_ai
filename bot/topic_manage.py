@@ -2,10 +2,10 @@
 from bot.desktop_panels import panel
 from bot.forum import STALE, TOPICS, title_forum
 from bot.selection import snapshot
-from bot.topic_import import control, enqueue, plan, progress
+from bot.topic_import import control, enqueue, notice, plan, progress, report, track
 from bot.topic_sync import MODES, configure, isolated
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import preferences
+from core.telegram_settings import copy_allowed, preferences
 
 
 async def manage(forum, update, context, action, key, *args):
@@ -60,17 +60,47 @@ async def manage(forum, update, context, action, key, *args):
         forum.save(owner, dict(group, reverse="manual"))
         return await show("Telegram → Codex · Manual")
     if action == "topics_import_control":
-        return await show(control(forum, owner, key, *args))
-    if action == "topics_import" and job:
-        if not job["queue"] and job.get("pending"):
-            return await show(progress(job), [
-                ("🔄 Tentar novamente apenas as pendentes", ("topics_import_control", key, job["token"], "retry")),
-                ("Encerrar lote", ("topics_import_control", key, job["token"], "cancel"))])
-        buttons = [("▶️ Retomar" if job["paused"] else "⏸ Pausar",
-                    ("topics_import_control", key, job["token"], "resume" if job["paused"] else "pause"))]
-        if job["paused"]:
-            buttons.append(("⏭ Ignorar este item", ("topics_import_control", key, job["token"], "skip")))
-        buttons.append(("Cancelar importação", ("topics_import_control", key, job["token"], "cancel")))
+        result = control(forum, owner, key, *args)
+        current = forum.binding(owner, key).get("job")
+        if current:
+            updated = await report(forum, owner, current)
+            if updated != current:
+                track(forum, owner, key, current, updated["mid"], updated["protected"])
+            job = current
+        else:
+            cancelled = args[1] == "cancel"
+            final = job if cancelled else dict(job, queue={}, paused=False, reason="", skipped=job["skipped"]+1)
+            await report(forum, owner, final, cancelled=cancelled)
+            return await show(result)
+    if action in ("topics_import_refresh", "topics_import_pending"):
+        if not job:
+            return await show("O lote já foi encerrado. Confira o resultado no aviso da importação.")
+        if args[0] != job["token"]:
+            raise DesktopError(STALE)
+    if action == "topics_import_pending":
+        offset = args[1]
+        positions = sorted(item[1] for item in job.get("pending", {}).values())
+        buttons = [(label, (action, key, job["token"], pos))
+                   for label, pos in (("⬅️ Anteriores", offset-30), ("Próximas ➡️", offset+30))
+                   if 0 <= pos < len(positions)]
+        buttons.append(("⬅️ Progresso", ("topics_import_refresh", key, job["token"])))
+        return await show(f"📋 Pendências · {len(positions)}\n\nPosições no lote sem arquivo de origem\n" +
+                          ", ".join(map(str, positions[offset:offset+30])), buttons)
+    if job and action in ("topics_import", "topics_import_control", "topics_import_refresh"):
+        buttons = []
+        if job["queue"]:
+            buttons.append(("🔄 Atualizar progresso", ("topics_import_refresh", key, job["token"])))
+        if job.get("pending"):
+            buttons.append(("🔎 Ver pendências", ("topics_import_pending", key, job["token"], 0)))
+        if not job["queue"]:
+            buttons.append(("🔄 Tentar novamente apenas as pendentes", ("topics_import_control", key, job["token"], "retry")))
+        else:
+            buttons.append(("▶️ Retomar" if job["paused"] else "⏸ Pausar",
+                            ("topics_import_control", key, job["token"], "resume" if job["paused"] else "pause")))
+            if job["paused"]:
+                buttons.append(("⏭ Ignorar este item", ("topics_import_control", key, job["token"], "skip")))
+        buttons.append(("Cancelar importação" if job["queue"] else "Encerrar lote",
+                        ("topics_import_control", key, job["token"], "cancel")))
         return await show(progress(job), buttons)
     if not proof:
         return await show("Escolha primeiro a conta padrão do grupo.",
@@ -92,7 +122,10 @@ async def manage(forum, update, context, action, key, *args):
         rows, summary, offset = args[1:]
     elif action == "topics_import_start" and args[0] == proof:
         job = enqueue(forum, owner, key, proof, args[1])
-        return await show(progress(job) + "\n\nPara pausar ou cancelar, abra /topicos.")
+        # Reservar a mensagem para o progresso. A navegação ocorre em outro painel.
+        message = await panel(update, context, notice(forum, job))
+        track(forum, owner, key, job, message.message_id, not copy_allowed(forum.gate, owner))
+        return message
     else:
         raise DesktopError(STALE)
     buttons = []

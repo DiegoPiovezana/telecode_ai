@@ -226,7 +226,9 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         with patch.object(admin.AccountDesktop, "topic_candidates", search):
             await self.call("import", current)
         running = await self.call("panel")
-        self.assertIn("0/1", running["importStatus"])
+        self.assertIn("Em andamento · 0%", running["importStatus"])
+        self.assertIn("0 de 1", running["importStatus"])
+        self.assertIn("Na fila · 1", running["importStatus"])
         await self.call("control", running, "pause")
         paused = await self.call("panel")
         self.assertTrue(paused["paused"])
