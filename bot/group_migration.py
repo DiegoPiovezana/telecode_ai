@@ -139,6 +139,8 @@ async def menu(forum, update, context, links, action, *args):
         number = args[1]
         saved, title = None, ""
         if number is not None:
+            if rows[number].get("recovery"):
+                raise DesktopError("Recupere o histórico antes de migrar esta conversa.")
             saved = rows[number]["saved"]
             service = forum.desktop.topic_session(None)
             service.topic_origin = rows[number].get("origin")
@@ -200,6 +202,8 @@ async def apply(forum, owner, context, number, expected, saved, title):
         if not await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Migrar grupo"):
             raise DesktopError("Migração cancelada no PC.")
     if saved:
+        if group["topics"][number].get("recovery"):
+            raise DesktopError(STALE)
         service.topic_origin = group["topics"][number].get("origin")
         view, current = await restore_snapshot(service, owner, forum.scope, saved, private=False)
         if title_forum(current) != title or saved != group["topics"][number]["saved"]:

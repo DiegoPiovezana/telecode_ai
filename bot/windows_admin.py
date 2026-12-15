@@ -122,7 +122,9 @@ async def manage(req):
                     retryPending=bool(job and not job["queue"] and job.get("pending")),
                     syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
-                    topics=[dict(id=k, name=("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
+                    topics=[dict(id=k, recovery=bool(row.get("recovery")),
+                                 name=("🔒 Histórico pendente · " if row.get("recovery") else "") +
+                                 ("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
@@ -139,7 +141,7 @@ async def manage(req):
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
-    if group and group.get("migration") and action in ("sync", "import", "control", "batch", "create", "attach", "change", "detach"):
+    if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
     if action in ("models", "model_save"):
         from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
@@ -246,7 +248,15 @@ async def manage(req):
                 name = await inspect_group(bot, owner, chat, plain=plain)
                 forum.request = (time.monotonic(), chat, None, name, secrets.token_hex(8), plain)
                 await forum.authorize_group(owner, forum.request)
+        elif action == "recover":
+            require(enabled and restoring and current and value in topics and topics[value].get("recovery"))
+            from bot.topic_recovery import recover
+            async with Bot(req["token"]) as bot:
+                forum.bot = bot
+                return dict(message=await recover(forum, owner, current["key"], int(value), topics[value]["version"]))
         elif action == "control":
+            if value == "reserve":
+                require(enabled and restoring and current and not current.get("plain"))
             require(current and current.get("job"))
             return dict(message=control(forum, owner, current["key"], current["job"]["token"], value))
         elif action == "import":
@@ -300,6 +310,7 @@ async def manage(req):
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
             old = topics.get(value) if action == "change" else None
+            require(not (old or {}).get("recovery"), "Recupere o histórico antes de trocar a conta.")
             service.topic_origin = (old or {}).get("origin")
             tid = old["saved"]["thread_id"] if old else data["thread"]
             await service.choose(owner, route)

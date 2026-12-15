@@ -235,6 +235,28 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         await self.call("control", paused, "cancel")
         self.assertFalse((await self.call("panel"))["importStatus"])
 
+    async def test_pending_import_control_and_recovery_require_current_panel(self):
+        proof = dict(account="a", session="s", thread_id=None, tree=None)
+        job = dict(account=proof, token="t", pending={"original":["hash",1]}, queue={}, done=0,
+                   total=1, skipped=0, paused=True, mid=None)
+        row = dict(version="version", pin=22, saved=dict(proof, thread_id="other"), recovery={"turn":"a"})
+        group = dict(chat=-100123, project=admin.project_key(self.project), key="safe", topics={"12":row},
+                     sync_account=proof, job=job)
+        save_forum(self.gate, 42, self.scope, group)
+        panel = await self.call("panel")
+        self.assertTrue(panel["retryPending"])
+        self.assertTrue(panel["topics"][0]["recovery"])
+        await self.call("control", panel, "reserve")
+        with self.assertRaises(admin.PanelError):
+            await self.call("recover", panel, "12")
+        current = await self.call("panel")
+        self.assertIn("Recuperação necessária", current["importStatus"])
+        with patch("bot.topic_recovery.recover", return_value="confirmado") as recover:
+            self.assertEqual(await self.call("recover", current, "12"), {"message":"confirmado"})
+            self.assertEqual(recover.await_args.args[1:], (42, "safe", 12, "version"))
+        with self.assertRaises(admin.PanelError):
+            await self.call("change", current, "12")
+
     async def test_archive_restore_keeps_login_and_revokes_all_projects(self):
         key = admin.project_key(self.project)
         self.records["c"*64]["projects"] = [key, "b"*64]

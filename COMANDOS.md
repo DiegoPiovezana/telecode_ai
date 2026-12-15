@@ -39,6 +39,10 @@ O catálogo é consultado na conta escolhida. A oferta não garante acesso nem s
 
 Em **/menu → Permissões** ative ou desative o acompanhamento ao vivo para os próximos envios. Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
+## Tópicos com envio bloqueado
+
+Em **/topicos → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **Recuperar histórico** no fixado para validar cada conversa. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).
+
 ## Menu e mensagem fixada
 
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O círculo representa o saldo da conta. O cadeado ao lado indica que a conversa está ocupada ou há um envio pendente. Por exemplo, **🟢🔒 45% / 25% · Planejamento** indica saldo disponível com a conversa bloqueada. O botão único indica se é possível abrir a conversa, conferir o estado, escolher conta, acompanhar um envio ou iniciar a liberação. O indicador reflete a última verificação. Use /refresh para consultar novamente. Uma conversa livre não fica reservada.

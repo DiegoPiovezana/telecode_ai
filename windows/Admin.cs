@@ -9,6 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool recovery { get; set; }
         public bool archived { get; set; }
         public bool linked { get; set; }
         public string id { get; set; }
@@ -154,13 +155,14 @@ namespace Telecode {
                 Label("ImportStatus").Text = panel.importStatus ?? "";
                 Btn("ImportAll").Content = panel.retryPending ? "Tentar apenas pendentes" : importing ? (panel.paused ? "Retomar" : "Pausar") : "Importar conversas existentes";
                 Btn("ImportAll").IsEnabled = importing || (profile.Input && panel.restoring && syncAccount != null);
+                Btn("ReserveImport").Visibility = panel.retryPending && profile.Input && panel.restoring ? Visibility.Visible : Visibility.Collapsed;
                 Btn("SkipImport").Visibility = panel.paused ? Visibility.Visible : Visibility.Collapsed;
                 Btn("CancelImport").Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
                 Btn("SaveSync").IsEnabled = profile.Input && panel.restoring;
                 Fill("TopicList",panel.topics);
                 ClearChats();
                 Btn("Detach").IsEnabled = panel.topics.Length > 0;
-                Btn("Change").IsEnabled = panel.topics.Length > 0 && Selected("TopicAccount") != null && profile.Input && panel.restoring;
+                TopicActions();
                 Btn("Chats").IsEnabled = Selected("TopicAccount") != null && profile.Input && panel.restoring;
                 if (quotaRevision != panel.revision) Find<StackPanel>("QuotaRows").Children.Clear();
                 Find<TabControl>("ManageTabs").IsEnabled = true;
@@ -421,7 +423,15 @@ namespace Telecode {
                 }
             };
         }
+        void TopicActions() {
+            var topic = Selected("TopicList");
+            bool pending = topic != null && topic.recovery;
+            Btn("RecoverTopic").Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+            Btn("RecoverTopic").IsEnabled = pending && profile.Input && panel.restoring;
+            Btn("Change").IsEnabled = topic != null && !pending && Selected("TopicAccount") != null && profile.Input && panel.restoring;
+        }
         void BindAdmin() {
+            ListBoxFor("TopicList").SelectionChanged += (s,e) => { if (panel != null) TopicActions(); };
             BindCharts();
             ListBoxFor("DeadlineMode").SelectionChanged += (s,e)=>{
                 int mode = ListBoxFor("DeadlineMode").SelectedIndex;
@@ -478,6 +488,10 @@ namespace Telecode {
             Bind("SaveThreshold",()=>Change("threshold",(ListBoxFor("Threshold").SelectedIndex*10).ToString()));
             Bind("ImportAll",()=>String.IsNullOrEmpty(panel.importStatus) ? Change("import") :
                 Change("control", panel.retryPending ? "retry" : panel.paused ? "resume" : "pause"));
+            Bind("ReserveImport",()=>Change("control","reserve",null,null,
+                "Criar tópicos bloqueados para as pendências? Os títulos ficarão visíveis no grupo. O envio só será permitido após recuperar o histórico de cada conversa."));
+            Bind("RecoverTopic",()=>Change("recover",Selected("TopicList").id,null,null,
+                "Conferir o histórico original deste tópico e liberar o vínculo se a verificação for concluída? Nenhum pedido será enviado ao Codex."));
             Bind("SkipImport",()=>Change("control","skip"));
             Bind("CancelImport",()=>Change("control","cancel",null,null,"Cancelar a importação? Os tópicos criados serão mantidos."));
             Bind("SaveSync",()=>Change("sync",new []{"assist","auto","manual"}[ListBoxFor("SyncMode").SelectedIndex],Selected("TopicAccount")));

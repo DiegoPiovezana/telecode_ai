@@ -97,7 +97,10 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         raise DesktopError(STALE)
     key = group["key"]
     await forum.check(owner, key)
-    old = forum.binding(owner, key, topic, version)["saved"]
+    row = forum.binding(owner, key, topic, version)
+    if row.get("recovery"):
+        raise DesktopError("Recupere o histórico antes de trocar a conta.")
+    old = row["saved"]
     routes = labels(forum, owner)
     current = routes.get(old["account"])
     available = [r for r in routes.values() if r != current]

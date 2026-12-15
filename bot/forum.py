@@ -109,6 +109,7 @@ class Forum:
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
         self.sessions = {}
+        self.recovery_due = {}
         self.menu_key, self.menu_due = None, 0
         self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
@@ -253,6 +254,8 @@ class Forum:
 
     def session(self, owner, group, topic):
         row = group["topics"][str(topic)]
+        if row.get("recovery"):
+            raise DesktopError("Recupere o histórico pelo fixado do tópico.")
         if topic not in self.sessions or self.sessions[topic].version != row["version"]:
             if topic in self.sessions:
                 self.sessions[topic].clear()
@@ -268,19 +271,34 @@ class Forum:
             raise DesktopError("Escolha a conta em /accounts e abra a conversa em /chats antes de vincular.")
         return snapshot(service, owner, self.scope, view)
 
-    async def link(self, owner, context, key, topic, expected, title, version, *, service=None):
+    async def link(self, owner, context, key, topic, expected, title, version, *, service=None, recovery=None):
         service = service or self.desktop
         created_here = topic is None
         group = await self.check(owner, key)
         if self.selection(owner, context, service) != expected or service.outbox.busy() or service.running:
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
-        view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
+        if recovery:
+            from bot.topic_recovery import metadata
+            job = group.get("job") or {}
+            if (topic is not None or group.get("plain") or not job.get("reserve") or job.get("paused")
+                    or job["account"] != group.get("sync_account")
+                    or job["account"] != dict(expected, thread_id=None, tree=None)
+                    or job["queue"].get(expected["thread_id"]) != title_hash(title)):
+                raise DesktopError(STALE)
+            proof, name, updated, marker = await metadata(self, owner, service, expected["thread_id"])
+            view = updated.user_data["link"]
+            if proof != expected or marker != recovery:
+                raise DesktopError(STALE)
+        else:
+            view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
         if (title_forum(name) != title or snapshot(service, owner, self.scope, view) != expected):
             raise DesktopError(STALE)
         topics = group["topics"]
         old = topics.get(str(topic))
         if (old or {}).get("version") != version:
             raise DesktopError(STALE)
+        if old and old.get("recovery"):
+            raise DesktopError("Recupere o histórico antes de trocar a conta.")
         if old and any(old["saved"][k] != expected[k] for k in ("tree", "thread_id")):
             raise DesktopError("Este tópico pertence a outra conversa.")
         if any(v["saved"]["thread_id"] == view.thread_id and k != str(topic) for k, v in topics.items()):
@@ -314,6 +332,8 @@ class Forum:
         if (old or {}).get("version") != version:
             raise DesktopError(STALE)
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
+        if recovery:
+            row["recovery"] = recovery
         if not group.get("plain") and (created_here or (old or {}).get("title_hash")):
             row["title_hash"] = (old or {}).get("title_hash") or title_hash(title)
         if (old or {}).get("origin") or getattr(service, "topic_origin", None) == view.thread_id:
@@ -323,6 +343,13 @@ class Forum:
         self.save(owner, dict(group, topics={**topics, str(topic): row}, origins=reservations,
                               uncertain=[tid for tid in group.get("uncertain", []) if tid != view.thread_id]))
         self.offers.pop(topic, None)
+        if recovery:
+            from bot.topic_recovery import pin
+            try:
+                await pin(self, owner, key, topic, row["version"])
+            except Exception:
+                return "⚠️ Tópico bloqueado. Use /refresh nele para fixar a recuperação."
+            return "🔒 Tópico vinculado com envio bloqueado."
         session = self.session(owner, self.group, topic)
         session.use(service.route, service.session, view, name)
         self.request = None
@@ -529,7 +556,9 @@ class Forum:
                 name = context.user_data.get("active_name") or name
             label = title_forum(name) if name else "Tópico #" + number if not plain else "Conversa do grupo"
             short = label[:26] + ("…" if len(label) > 26 else "")
-            if tid == saved["thread_id"]:
+            if row.get("recovery"):
+                lines.append("\n🔒 Histórico pendente · envio bloqueado")
+            elif tid == saved["thread_id"]:
                 buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
@@ -625,6 +654,9 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
+        if group["topics"][str(topic)].get("recovery"):
+            from bot.topic_recovery import handle
+            return await handle(self, owner, group, topic, query, message, command)
         await self.session(owner, group, topic).handle(context, message, query, command)
 
     async def intercept(self, update, context):

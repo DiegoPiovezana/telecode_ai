@@ -59,6 +59,15 @@ async def manage(forum, update, context, action, key, *args):
         forum.offers.clear()
         forum.save(owner, dict(group, reverse="manual"))
         return await show("Telegram → Codex · Manual")
+    if action == "topics_import_reserve":
+        if not job or job["token"] != args[0] or job["queue"] or not job.get("pending"):
+            raise DesktopError(STALE)
+        return await show(f"🔒 Criar até {len(job['pending'])} tópicos bloqueados?\n\n"
+                          "Os títulos ficarão visíveis no grupo. Nenhuma mensagem será copiada. "
+                          "Cada tópico terá o botão Recuperar histórico. O envio continuará bloqueado "
+                          "até a conferência do histórico original pelo Codex.", [
+                              ("✅ Criar tópicos bloqueados", ("topics_import_control", key, job["token"], "reserve")),
+                              ("Voltar", ("topics_import_refresh", key, job["token"]))])
     if action == "topics_import_control":
         result = control(forum, owner, key, *args)
         current = forum.binding(owner, key).get("job")
@@ -93,6 +102,7 @@ async def manage(forum, update, context, action, key, *args):
         if job.get("pending"):
             buttons.append(("🔎 Ver pendências", ("topics_import_pending", key, job["token"], 0)))
         if not job["queue"]:
+            buttons.append(("🔒 Criar tópicos das pendentes", ("topics_import_reserve", key, job["token"])))
             buttons.append(("🔄 Tentar novamente apenas as pendentes", ("topics_import_control", key, job["token"], "retry")))
         else:
             buttons.append(("▶️ Retomar" if job["paused"] else "⏸ Pausar",

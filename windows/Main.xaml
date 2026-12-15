@@ -222,6 +222,7 @@
                         <TextBlock Name="ImportStatus" Style="{StaticResource Note}"/>
                         <WrapPanel Margin="0,0,0,12">
                           <Button Name="ImportAll" Content="Importar conversas existentes"/>
+                          <Button Name="ReserveImport" Visibility="Collapsed" Content="Criar tópicos bloqueados" Margin="6,0,0,0"/>
                           <Button Name="SkipImport" Content="Ignorar item" Margin="6,0,0,0"/>
                           <Button Name="CancelImport" Content="Cancelar importação" Margin="6,0,0,0"/>
                         </WrapPanel>
@@ -246,7 +247,7 @@
                     <Border Style="{StaticResource Card}"><StackPanel>
                       <TextBlock Name="LinkedTopics" Text="Tópicos vinculados" FontWeight="SemiBold"/>
                       <ComboBox Name="TopicList" DisplayMemberPath="name" Padding="7" Margin="0,6,0,10"/>
-                      <WrapPanel><Button Name="Change" Content="Usar conta escolhida"/><Button Name="Detach" Content="Desvincular tópico"/></WrapPanel>
+                      <WrapPanel><Button Name="RecoverTopic" Visibility="Collapsed" Content="Recuperar histórico"/><Button Name="Change" Content="Usar conta escolhida"/><Button Name="Detach" Content="Desvincular tópico"/></WrapPanel>
                     </StackPanel></Border>
                   </StackPanel>
                 </StackPanel>

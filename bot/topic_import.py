@@ -80,6 +80,8 @@ def progress(job, *, cancelled=False):
     lines = [f"{state} · {percent}%", "▰" * filled + "▱" * (10 - filled) + f"  {checked} de {total}",
              "", f"✅ Tópicos criados · {job['done']}", f"⏭ Ignorados · {job['skipped']}",
              f"🕓 Pendências · {pending}"]
+    if job.get("reserve"):
+        lines.append("🔒 Recuperação necessária em cada tópico criado.")
     if left:
         lines.append(("📦 Não processados" if cancelled else "📥 Na fila") + f" · {left}")
     if pending:
@@ -115,16 +117,16 @@ def track(forum, owner, key, job, mid, protect):
 def control(forum, owner, key, token, op):
     group = forum.binding(owner, key)
     job = group.get("job")
-    if not job or job["token"] != token or group.get("migration") or op not in ("pause", "resume", "cancel", "skip", "retry"):
+    if not job or job["token"] != token or group.get("migration") or op not in ("pause", "resume", "cancel", "skip", "retry", "reserve"):
         raise DesktopError(STALE)
     if op == "cancel":
         forum.save(owner, dict(group, job=None))
         return "Lote encerrado. Os tópicos criados foram mantidos."
-    if op == "retry":
+    if op in ("retry", "reserve"):
         if job["queue"] or not job.get("pending") or job["account"] != group.get("sync_account"):
             raise DesktopError(STALE)
         queue = {tid: item[0] for tid, item in job["pending"].items()}
-        job = dict(job, queue=queue, pending={}, done=0, skipped=0, total=len(queue))
+        job = dict(job, queue=queue, pending={}, reserve=op == "reserve", done=0, skipped=0, total=len(queue))
     if not job["queue"]:
         raise DesktopError(STALE)
     if op == "skip":
@@ -184,7 +186,12 @@ async def step(forum, owner):
             service = await isolated(forum, owner, job["account"])
             stage = "verificação da conversa e do projeto"
             try:
-                saved, title, context = (await preview(forum, owner, service, [tid]))[0]
+                marker = None
+                if job.get("reserve"):
+                    from bot.topic_recovery import metadata
+                    saved, title, context, marker = await metadata(forum, owner, service, tid)
+                else:
+                    saved, title, context = (await preview(forum, owner, service, [tid]))[0]
             except MissingHistory:
                 pending = dict(job.get("pending", {}))
                 pending[tid] = [digest, job["total"] - len(job["queue"]) + 1]
@@ -195,7 +202,7 @@ async def step(forum, owner):
                     detail = "Título alterado. Revise a conversa em /topicos."
                 else:
                     stage = "criação e vínculo do tópico"
-                    result = await forum.link(owner, context, key, None, saved, title, None, service=service)
+                    result = await forum.link(owner, context, key, None, saved, title, None, service=service, recovery=marker)
                     job = dict(job, done=job["done"] + 1)
                     if "⚠" in result:
                         detail = "Confira o fixado com /refresh no tópico."

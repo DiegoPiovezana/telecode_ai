@@ -126,4 +126,12 @@ Em **/topicos → Gerenciar importação**, retome um lote pausado. A partir da 
 
 Ao final, toque em **Tentar novamente apenas as pendentes** ou use **Tentar apenas pendentes** no Windows. Cada tentativa verifica o grupo, a conta, o título e o vínculo novamente. Encerrar o lote descarta a lista e preserva os tópicos criados.
 
+### Criar tópicos com histórico pendente
+
+No privado, abra **/topicos → Gerenciar importação → Criar tópicos das pendentes** quando o lote terminar. Confira o grupo, o projeto e a quantidade antes de confirmar. No Windows, use **Contas e tópicos → Criar tópicos bloqueados**. A opção vale para o lote pendente inteiro, inclusive lotes salvos antes da versão 1.11.1. O bot confere cada título e a conta padrão, ignora vínculos existentes e não importa conversas arquivadas.
+
+O título ficará visível no grupo. Cada tópico ganha um fixado **🔒 Histórico pendente**. O bloqueio sobrevive à reinicialização. Não há rascunhos, fila de mensagens para reprodução posterior ou troca de conta do tópico durante o bloqueio. Se faltar o fixado, use **/refresh** nele.
+
+Quando o original voltar a abrir no Codex, toque em **Recuperar histórico** no fixado ou selecione o tópico no Windows e use **Recuperar histórico**. No Telegram aguarde um minuto entre tentativas. A verificação consulta o conector oficial em modo de leitura. Confere grupo, projeto, sessão, conta, conversa, origem, presença do turno registrado, estabilidade do arquivo e sequência completa dos turnos com seus itens. Uma falha, tempo excedido ou conversa ocupada mantém o bloqueio. A recuperação não repara arquivos ausentes nem reconstrói mensagens. Com sucesso, o mesmo tópico recebe o fixado normal e cada novo envio continua exigindo confirmação.
+
 Se o Codex continuar sem localizar a origem, confira se a conversa abre no Desktop. A presença do arquivo atual não comprova que a cadeia do histórico está íntegra. O bot não recria conversas nem edita o índice para recuperar a origem. Falhas de permissão, sessão, integridade ou confirmação de criação pausam a fila. Se o tópico já existe, confira o grupo e use **/vincular** nele.

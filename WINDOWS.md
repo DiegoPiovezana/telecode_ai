@@ -83,3 +83,7 @@ Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<vers
 Abra **Contas e tópicos → Modelo**, selecione uma conta autorizada, pesquise o título e marque a conversa. Clique em **Consultar modelos**, escolha modelo, esforço e duração e confirme em **Salvar preferência**. Esse fluxo funciona mesmo sem grupo. A gravação usa a parada segura da administração do Windows. Aplique **/refresh** no Telegram para atualizar o fixado de um tópico aberto.
 
 Em **Consumo**, o cartão superior acompanha o turno iniciado pelo Telegram. O aplicativo recebe o resumo numérico localmente, sem o texto da mensagem. Consulte as [métricas e limites de atribuição](CONSUMO.md#consumo-por-prompt).
+
+## Recuperação de tópicos
+
+Em **Contas e tópicos**, use **Criar tópicos bloqueados** para as pendências do lote concluído. Selecione um vínculo marcado com 🔒 e clique em **Recuperar histórico** para confirmar a conversa original pelo conector do Codex. [Condições para liberar o envio](TOPICOS.md#criar-tópicos-com-histórico-pendente).

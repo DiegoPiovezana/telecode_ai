@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.11.1 · Tópicos com histórico pendente
+
+- Crie tópicos bloqueados para conversas pendentes em Gerenciar importação ou no Windows.
+- Use Recuperar histórico no fixado ou no Windows para conferir a conversa original. O envio e a troca de conta ficam bloqueados até a verificação terminar com sucesso.
+- A recuperação não envia prompts, não recria conversas e não reproduz mensagens antigas no grupo.
+
 ## 1.11.0 · Modelo e consumo por prompt
 
 - Escolha modelo e esforço em /model ou na guia Modelo do Windows. Fixe na conversa ou use uma vez.

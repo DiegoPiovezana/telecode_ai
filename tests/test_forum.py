@@ -1129,6 +1129,102 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.forum.group["job"]["paused"])
         self.bot.create_forum_topic.assert_awaited_once()
 
+    async def reserve_pending(self):
+        from bot.topic_sync import configure
+        from bot.topic_import import step, enqueue, plan
+        from core.conversation_rpc import MissingHistory
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "manual", self.service)
+        rows, _ = await plan(self.forum, 42, self.service, key)
+        enqueue(self.forum, 42, key, self.forum.group["sync_account"], rows)
+        self.broken = True
+        original = self.b.call
+
+        async def read(method, params):
+            if method == "thread/turns/list":
+                if params["itemsView"] == "notLoaded":
+                    return dict(data=[dict(self.b.turn, itemsView="notLoaded", items=[])], nextCursor=None)
+                if self.broken:
+                    raise MissingHistory("missing")
+                return dict(data=[self.b.turn], nextCursor=None)
+            return await original(method, params)
+        self.b.call = read
+        self.enterContext(patch("bot.topic_recovery.history_stamp", return_value=("file", 1)))
+        await step(self.forum, 42)
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(page)["🔒 Criar tópicos das pendentes"])
+        self.bot.create_forum_topic.assert_not_called()
+        self.assertIn("envio continuará bloqueado", page.args[0])
+        await self.click(self.keys(page)["✅ Criar tópicos bloqueados"])
+        await step(self.forum, 42)
+        self.bot.create_forum_topic.assert_awaited_once()
+        row = self.forum.load(42)["topics"]["12"]
+        self.assertIn("recovery", row)
+        mid = row["pin"]
+        msg = self.sent[mid]
+        self.assertTrue(msg["protect_content"])
+        self.assertIn("envio bloqueado", msg["text"])
+        self.assertNotIn("Mensagem original", str(msg))
+        return mid, msg["reply_markup"].inline_keyboard[0][0].callback_data
+
+    async def test_pending_blocks_until_recovery_across_restart(self):
+        mid, button = await self.reserve_pending()
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        for text in ("pedido", "/model", "/account", "/refresh"):
+            await self.group(text)
+        self.assertFalse(self.forum.sessions)
+        await self.callback(mid, button)
+        self.assertIn("continua bloqueado", list(self.sent.values())[-1]["text"])
+        self.broken = False
+        self.forum.recovery_due.clear()
+        await self.callback(mid+1, button)
+        await self.callback(mid, button, uid=43)
+        self.assertIn("recovery", self.forum.load(42)["topics"]["12"])
+        await self.callback(mid, button)
+        row = self.forum.load(42)["topics"]["12"]
+        self.assertNotIn("recovery", row)
+        self.assertEqual(row["pin"], mid)
+        self.assertEqual(row["saved"]["thread_id"], "original")
+        self.assertIn("confirmado", list(self.sent.values())[-1]["text"])
+        self.assertNotIn("Mensagem original", str(self.sent))
+        await self.callback(mid, button)
+        await self.group("pedido novo")
+        self.assertTrue(self.forum.sessions[12].pending)
+        self.forum.sessions[12].clear()
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_pending_refuses_different_tree_turn_file_and_lock(self):
+        mid, button = await self.reserve_pending()
+        self.broken = False
+        for obj, change in [(self.b.thread, dict(sessionId="another")), (self.b.thread, dict(forkedFromId="other")),
+                            (self.b.turn, dict(id="other")), (self.b.turn, dict(itemsView="summary"))]:
+            with patch.dict(obj, change):
+                self.forum.recovery_due.clear()
+                await self.callback(mid, button)
+                self.assertIn("recovery", self.forum.load(42)["topics"]["12"])
+        with patch("bot.topic_recovery.history_stamp", side_effect=[1, 2]):
+            self.forum.recovery_due.clear()
+            await self.callback(mid, button)
+        self.writer.return_value = True
+        self.forum.recovery_due.clear()
+        await self.callback(mid, button)
+        self.assertIn("recovery", self.forum.load(42)["topics"]["12"])
+        self.assertFalse(self.forum.sessions)
+        self.b.start_turn.assert_not_called()
+
+    async def test_pending_rejects_truncated_or_looping_pages(self):
+        from bot.topic_recovery import chain
+        rpc = AsyncMock()
+        item = dict(id="first", status="completed", itemsView="full", items=[])
+        for result in (dict(data=[item]), dict(data=[item], nextCursor="repeat"),
+                       dict(data=[item, item], nextCursor=None), dict(data=[], nextCursor=None)):
+            rpc.call.return_value = result
+            with self.assertRaises(DesktopError):
+                await chain(rpc, "original", "full")
+
     async def test_import_succeeds_without_reimport_or_echo(self):
         from bot.topic_sync import configure, scan, detached
         from bot.topic_import import step, enqueue, plan

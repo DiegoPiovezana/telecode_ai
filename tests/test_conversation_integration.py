@@ -40,7 +40,21 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.15)
 
     async def test_desktop_to_selected_profile_and_back(self):
-        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        directory = tempfile.TemporaryDirectory()
+        base = Path(directory.name)
+
+        async def cleanup():
+            # Os processos temporários podem reter o diretório por instantes no Windows.
+            for attempt in range(11):
+                try:
+                    directory.cleanup()
+                    return
+                except OSError as exc:
+                    if attempt == 10 or getattr(exc, "winerror", None) not in (32, 145):
+                        raise
+                    await asyncio.sleep(.3)
+
+        self.addAsyncCleanup(cleanup)
         desktop = base / ".codex"
         desktop.mkdir()
         worker = base / "worker"
@@ -209,6 +223,10 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(unrelated, body)
         turns = await first.call("thread/turns/list", {"threadId": tid, "itemsView": "full", "limit": 5})
         self.assertEqual(len(turns["data"]), 4)
+        from bot.topic_recovery import chain
+        index = await chain(first, tid, "notLoaded")
+        self.assertEqual(len(index), 4)
+        self.assertEqual(index, await chain(first, tid, "full"))
         self.assertEqual(json.dumps(turns).count(client_id), 1)
         # Os quatro processos tentam adquirir uma conversa recém-liberada.
         await self.release(first, tid)
@@ -250,3 +268,13 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(name, "Novo tópico")
         self.assertIn("primeiro-turno", body)
         self.assertNotEqual(view.turn_id, "")
+        # Uma recuperação só lê o histórico já existente e nunca consulta o modelo.
+        from bot.selection import snapshot
+        from bot.topic_recovery import head, verify
+        scope = scope_for(gate, 42)
+        async with service._connection(42) as (rpc, identity):
+            _, metadata, marker = await head(service, rpc, identity, new_id)
+        self.assertIsNone(metadata.method)
+        recovered, label = await verify(service, 42, scope, snapshot(service, 42, scope, metadata), marker)
+        self.assertEqual((recovered.thread_id, recovered.turn_id, label), (new_id, view.turn_id, name))
+        self.assertEqual(len(calls), 7)
