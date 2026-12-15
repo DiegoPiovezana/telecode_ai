@@ -191,18 +191,31 @@
                   </StackPanel></Border>
                   <StackPanel Name="TopicTools">
                     <Border Style="{StaticResource Card}"><StackPanel>
-                      <TextBlock Text="Conta autorizada para envio" FontWeight="SemiBold"/>
+                      <TextBlock Text="Conta de envio · aplique para usar como padrão" FontWeight="SemiBold"/>
                       <ComboBox Name="TopicAccount" DisplayMemberPath="Title" Padding="7" Margin="0,6,0,10"/>
                       <StackPanel Name="SyncTools">
                         <TextBlock Name="SyncLabel" Style="{StaticResource Note}" Margin="0,0,0,6"/>
+                        <TextBlock Text="Codex → Telegram" Margin="0,0,0,4"/>
+                        <ComboBox Name="SyncMode" Padding="7" Margin="0,0,0,8">
+                          <ComboBoxItem Content="Assistida · perguntar no privado"/>
+                          <ComboBoxItem Content="Automática · criar tópicos"/>
+                          <ComboBoxItem Content="Manual"/>
+                        </ComboBox>
+                        <TextBlock Text="Telegram → Codex" Margin="0,0,0,4"/>
                         <DockPanel Margin="0,0,0,12">
                           <Button DockPanel.Dock="Right" Name="SaveSync" Content="Aplicar ao grupo" Margin="8,0,0,0"/>
-                          <ComboBox Name="SyncMode" Padding="7">
+                          <ComboBox Name="ReverseMode" Padding="7">
                             <ComboBoxItem Content="Assistida · perguntar no privado"/>
-                            <ComboBoxItem Content="Automática · criar tópicos"/>
+                            <ComboBoxItem Content="Automática · criar conversas"/>
                             <ComboBoxItem Content="Manual"/>
                           </ComboBox>
                         </DockPanel>
+                        <TextBlock Name="ImportStatus" Style="{StaticResource Note}"/>
+                        <WrapPanel Margin="0,0,0,12">
+                          <Button Name="ImportAll" Content="Importar conversas existentes"/>
+                          <Button Name="SkipImport" Content="Ignorar item" Margin="6,0,0,0"/>
+                          <Button Name="CancelImport" Content="Cancelar importação" Margin="6,0,0,0"/>
+                        </WrapPanel>
                       </StackPanel>
                       <TextBlock Text="Pesquisar conversas pelo título" FontWeight="SemiBold"/>
                       <DockPanel Margin="0,6,0,6">

@@ -223,3 +223,29 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("already has an active writer", str(result))
         self.assertFalse(service.outbox.busy())
         self.assertEqual(len(calls), 6)
+
+        # Um tópico cria só a sessão nativa. O primeiro envio passa pelo perfil
+        # isolado, com as mesmas garantias de exclusão, identidade e recibo.
+        fresh = service.topic_session(None)
+        await fresh.choose(42, service.route)
+        reserved = []
+        new_id = await fresh.create_topic(42, "Novo tópico", reserved.append, AsyncMock())
+        self.assertEqual(reserved, [new_id])
+        self.assertEqual(len(calls), 6)
+        async with asyncio.timeout(15):
+            while new_id in (await cli.call("thread/loaded/list", {}))["data"]:
+                await asyncio.sleep(.1)
+        empty, name, body, _ = await fresh.history(42, new_id)
+        self.assertEqual(name, "Novo tópico")
+        self.assertEqual(empty.turn_id, "")
+        self.assertEqual(empty.method, "turn/start")
+        self.assertIn("primeira mensagem", body)
+        cid = await fresh.send(42, empty, "primeiro-turno")
+        if fresh.running:
+            await asyncio.wait_for(fresh.running[1], timeout=35)
+        self.assertEqual(await fresh.status(42, new_id, cid), ("completed", "sintetico-7"))
+        self.assertEqual(len(calls), 7)
+        view, name, body, _ = await service.history(42, new_id)
+        self.assertEqual(name, "Novo tópico")
+        self.assertIn("primeiro-turno", body)
+        self.assertNotEqual(view.turn_id, "")

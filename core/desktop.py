@@ -35,6 +35,10 @@ class Revision:
     writer_locked: bool = field(default=False, compare=False)
 
 
+class EmptyTopic(dict):
+    """Marcador interno exclusivo para a primeira mensagem de um tópico verificado."""
+
+
 def revision(thread, turn, account):
     state = thread.get("status") or {}
     kind = state.get("type")
@@ -43,7 +47,7 @@ def revision(thread, turn, account):
     queue = ((kind == "notLoaded" and direct is None) or
              (kind in ("idle", "active") and direct is True
               and turn.get("status") == ("inProgress" if kind == "active" else "completed")))
-    ready = (queue and not state.get("activeFlags") and thread.get("updatedAt") and turn.get("id")
+    ready = (queue and not state.get("activeFlags") and thread.get("updatedAt") and (turn.get("id") or isinstance(turn, EmptyTopic))
              and not thread.get("ephemeral") and not thread.get("parentThreadId")
              and turn.get("status") in ("completed", "inProgress", "interrupted"))
     return Revision(thread["id"], turn.get("id", ""), thread.get("updatedAt", 0),
@@ -78,7 +82,8 @@ def conversation_text(turn, *, structured=False):
         elif item.get("type") == "agentMessage" and item.get("text"):
             messages.append(("Codex", item["text"]))
     if not messages:
-        messages.append(("", "Sem mensagens de texto visíveis neste turno."))
+        messages.append(("", "Conversa nova. Envie a primeira mensagem neste tópico." if isinstance(turn, EmptyTopic)
+                         else "Sem mensagens de texto visíveis neste turno."))
     text = check_visible("\n\n".join(f"{role}\n{body}" if role else body for role, body in messages))
     # Preservar a procedência de cada fala. Nunca inferir o autor de uma
     # linha que alguém escreveu no corpo da conversa.
@@ -167,7 +172,8 @@ class Desktop:
             while True:
                 page = await self._list(rpc, cursor, limit=50)
                 for item in page["data"]:
-                    if not self._in_scope(item) or item.get("archived"):
+                    if (not self._in_scope(item) or item.get("archived") or item.get("attachedToThreadId")
+                            or item.get("forkedFromId")):
                         continue
                     created = item.get("createdAt")
                     if since is not None and (type(created) is not int or created <= since
@@ -198,6 +204,9 @@ class Desktop:
                 raise DesktopError("Essa conversa não aparece na conta e no projeto atuais. Volte à conta original.")
             seen.add(cursor)
 
+    def _empty_topic(self, thread):
+        return False
+
     async def _read(self, rpc, thread_id, cursor=None, *, full=True):
         thread = (await rpc.call("thread/read", {"threadId": thread_id, "includeTurns": False}))["thread"]
         if thread.get("id") != thread_id or not self._in_scope(thread):
@@ -208,7 +217,12 @@ class Desktop:
             params["cursor"] = cursor
         page = await rpc.call("thread/turns/list", params)
         if not page["data"]:
+            if (page["data"] == [] and not cursor and not page.get("nextCursor")
+                    and self._empty_topic(thread)):
+                return thread, EmptyTopic(status="completed", itemsView="full", items=[]), None
             raise DesktopError("Não há turnos disponíveis nesta página.")
+        if getattr(rpc, "empty_origin", None) == thread_id:
+            raise DesktopError("A conversa recebeu uma mensagem. Use /refresh.")
         return thread, page["data"][0], page.get("nextCursor")
 
     async def _latest_view(self, rpc, thread, view):

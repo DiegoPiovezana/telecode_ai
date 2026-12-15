@@ -1,6 +1,8 @@
 """Sessão de conversa efêmera no perfil escolhido. Nenhum login ou mudança de conta."""
 
 import asyncio
+import hashlib
+import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -69,6 +71,7 @@ class ConversationRPC(UsageRPC):
 
     bound = None
     started = False
+    empty_digest = None
 
     async def start(self, home):
         await super().start(home)
@@ -98,6 +101,11 @@ class ConversationRPC(UsageRPC):
         target = self.snapshot[0]
         self.original_updated = thread["updatedAt"]
         tid = thread["id"]
+        self.empty_digest = None
+        if getattr(self, "empty_origin", None) == tid:
+            with target.open("rb") as stream:
+                self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
+            self.empty_project = project
         check_writer(self.home, tid, prepare=True)
         self.bound = tid
         result = await self._request("thread/resume", {
@@ -114,9 +122,39 @@ class ConversationRPC(UsageRPC):
         self.verify_writer(tid)
         self.ready = True
 
+    def _initial_settings(self, current):
+        # O primeiro resume da sessão vazia acrescenta exatamente um evento
+        # de configuração. Conferir o prefixo completo e o único registro novo.
+        old = self.snapshot
+        if (not self.empty_digest or old[:3] != current[:3] or old[-1] != current[-1]
+                or not 0 < current[3] - old[3] <= 65536 or old[3] > 4 * 1024 * 1024):
+            return False
+        try:
+            with current[0].open("rb") as stream:
+                if hashlib.sha256(stream.read(old[3])).digest() != self.empty_digest:
+                    return False
+                extra = stream.read(65537)
+            if len(extra) != current[3] - old[3] or len(extra.splitlines()) != 1:
+                return False
+            event = json.loads(extra)
+            data = event["payload"]
+            settings = data["thread_settings"]
+            return (event["type"] == "event_msg" and data["type"] == "thread_settings_applied"
+                    and data["thread_id"] == self.bound and settings["approval_policy"] == "on-request"
+                    and settings["permission_profile"]["type"] == "managed"
+                    and settings["permission_profile"]["network"] == "restricted"
+                    and settings["permission_profile"]["file_system"]["type"] == "restricted"
+                    and all(e["access"] == "read" for e in settings["permission_profile"]["file_system"]["entries"])
+                    and settings["model_provider_id"] == PROVIDER
+                    and self.empty_project.samefile(settings["cwd"]))
+        except (KeyError, TypeError, ValueError, OSError):
+            return False
+
     def verified_update(self, thread):
-        if (self.bound != thread["id"] or abs(thread["updatedAt"] - self.original_updated) > 1
-                or history_stamp(thread) != self.snapshot):
+        current = history_stamp(thread)
+        if (self.bound != thread["id"] or
+                ((abs(thread["updatedAt"] - self.original_updated) > 1 or current != self.snapshot)
+                 and not self._initial_settings(current))):
             raise DesktopError("O histórico mudou durante a retomada. Use /refresh.")
         return self.original_updated
 

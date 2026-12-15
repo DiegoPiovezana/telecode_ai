@@ -27,7 +27,7 @@ def check_links(service, owner, route, groups):
         if any(row["saved"]["account"] == proof for row in group["topics"].values()):
             raise DesktopError("Troque a conta dos tópicos vinculados ou desvincule-os primeiro.")
         if (group.get("sync_account") or {}).get("account") == proof:
-            raise DesktopError("Troque a conta de sincronização ou selecione o modo manual em /topicos.")
+            raise DesktopError("Troque ou remova a conta padrão de sincronização em /topicos.")
 
 
 async def change(service, owner, route, archived, op, *, retire=retire_profile, forum=None):

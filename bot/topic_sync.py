@@ -20,21 +20,32 @@ logger = logging.getLogger(__name__)
 
 def detached(group, number):
     topics = dict(group["topics"])
-    tid = topics.pop(number)["saved"]["thread_id"]
-    return dict(group, topics=topics, seen=sorted(set(group.get("seen", [])) | {tid}))
+    row = topics.pop(number)
+    tid = row["saved"]["thread_id"]
+    origins = dict(group.get("origins", {}))
+    if not group.get("plain"):
+        origins[number] = dict(tid=tid, digest=row.get("title_hash"))
+    return dict(group, topics=topics, origins=origins, seen=sorted(set(group.get("seen", [])) | {tid}))
 
 
-def configure(forum, owner, key, mode, service):
+def configure(forum, owner, key, mode, service, *, reverse=None):
     group = forum.binding(owner, key)
     if group.get("migration") or group.get("plain") or mode not in MODES:
         raise DesktopError(STALE)
-    proof = None
-    if mode != "manual":
+    if reverse is not None:
+        if reverse not in MODES or not service:
+            raise DesktopError(STALE)
+        group = dict(group, reverse=reverse)
+    proof = group.get("sync_account")
+    if mode != "manual" or service is not None:
         if not preferences(forum.gate, owner, forum.scope).get("auto_restore", True):
             raise DesktopError("Ative a retomada em Permissões.")
         proof = snapshot(service, owner, forum.scope, None)
         if not service.route or not proof:
             raise DesktopError("Escolha uma conta autorizada em /accounts.")
+    if group.get("job") and proof != group.get("sync_account"):
+        raise DesktopError("Conclua ou cancele a importação antes de trocar a conta padrão.")
+    forum.offers.clear()
     forum.save(owner, dict(group, sync=mode, sync_account=proof, since=int(time.time()),
                            seen=[], suggestions={}))
 
@@ -86,6 +97,8 @@ async def scan(forum, owner):
     mode = group.get("sync", "assist")
     if group.get("migration") or group.get("plain") or mode not in ("assist", "auto"):
         return
+    if group.get("job"):
+        return
     if "since" not in group:
         forum.save(owner, dict(group, since=int(time.time())))
         return
@@ -102,6 +115,8 @@ async def scan(forum, owner):
     service = await isolated(forum, owner, proof)
     rows, _ = await service.topic_candidates(owner, since=group["since"])
     skip = set(group.get("seen", [])) | {r["saved"]["thread_id"] for r in group["topics"].values()}
+    from bot.topic_import import excluded, conflict
+    skip.update(excluded(group))
     candidates = [(date, tid) for tid, _, date in rows if tid not in skip]
     if not candidates:
         return
@@ -122,8 +137,13 @@ async def scan(forum, owner):
     forum.scan_offset = 0
     saved, title, _ = batch[0]
     group = forum.binding(owner, key)
+    if conflict(group, title_hash(title)):
+        forum.save(owner, dict(group, seen=[*group.get("seen", []), tid]))
+        await forum.private(owner, f"🗂 {forum.group_name}\n💬 {title}\n\nJá existe um tópico livre com esse título. "
+                            "Confira o grupo e use /vincular dentro dele.")
+        return
     updated = dict(group, seen=[*group.get("seen", []), tid])
-    info = f"{service.project.name} · Grupo {group['chat']}\n{title}\n👤 {service.route.title}"
+    info = f"{service.project.name} · 🗂 {forum.group_name}\n{title}\n👤 {service.route.title}"
     if mode == "auto":
         # Marcar antes da chamada externa. Não repetir em caso de timeout após criação.
         forum.save(owner, updated)
@@ -171,6 +191,8 @@ class Tick:
 
 def schedule(app, root):
     # A mesma fila serializa o Telegram, a criação e a parada pela bandeja.
+    from bot.topic_import import schedule_import
+    schedule_import(app, root)
     index = 0
 
     async def handle(item, context):

@@ -19,6 +19,7 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         self.gate = AccessGate(self.project / "access.json")
         self.gate.pair(42, desktop_identity="local")
         self.scope = scope_for(self.gate, 42)
+        self.enterContext(patch.object(admin, "Bot", return_value=AsyncMock()))
         self.box = Outbox(self.project / "pending.sqlite")
         self.enterContext(patch("core.desktop.AccessGate", return_value=self.gate))
         self.enterContext(patch("core.desktop.Outbox", return_value=self.box))
@@ -71,7 +72,8 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
                 patch("bot.forum.confirm_at_pc", return_value=True) as confirm:
             await self.call("group", await self.call("panel"), "-100123")
             confirm.assert_called_once()
-        self.assertTrue((await self.call("panel"))["linked"])
+        with patch.object(admin, "Bot", return_value=bot):
+            self.assertTrue((await self.call("panel"))["linked"])
 
     async def test_alias_and_stale_requests(self):
         panel = await self.call("panel")
@@ -175,11 +177,14 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             rows = await self.call("chats", panel, query="acoes")
             search.assert_awaited_once_with(42, "acoes", None)
             self.assertEqual(rows["chats"][0]["id"], "one")
-        await self.call("sync", panel, "auto")
+        bot.get_chat.return_value = admin.SimpleNamespace(id=-100123, title="Meu grupo")
+        await self.call("sync", panel, "auto", reverse="manual")
         with self.assertRaises(admin.PanelError):
             await self.call("sync", panel, "manual")
         current = await self.call("panel")
         self.assertEqual(current["sync"], "auto")
+        self.assertEqual(current["reverse"], "manual")
+        self.assertEqual(current["groups"][0]["name"], "Meu grupo")
         self.assertEqual(current["syncId"], panel["rows"][0]["id"])
         batch = [(dict(thread_id=t), t, None) for t in ("one","two")]
         with patch.object(admin, "preview", AsyncMock(return_value=batch)), patch.object(
@@ -191,6 +196,15 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             confirm.return_value = True
             await self.call("batch", current, threads=["one","two"])
             apply.assert_awaited_once()
+        with patch.object(admin.AccountDesktop, "topic_candidates", search):
+            await self.call("import", current)
+        running = await self.call("panel")
+        self.assertIn("0/1", running["importStatus"])
+        await self.call("control", running, "pause")
+        paused = await self.call("panel")
+        self.assertTrue(paused["paused"])
+        await self.call("control", paused, "cancel")
+        self.assertFalse((await self.call("panel"))["importStatus"])
 
     async def test_archive_restore_keeps_login_and_revokes_all_projects(self):
         key = admin.project_key(self.project)

@@ -8,7 +8,7 @@
 | --- | --- |
 | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
 | `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
-| `/topicos` | Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), pesquisa conversas, vincula em lote e configura a sincronização dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
+| `/topicos` | Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
 | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |

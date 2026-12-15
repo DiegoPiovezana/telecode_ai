@@ -33,23 +33,48 @@ Se a migração ficar pausada por falta de permissões, confira o aviso no priva
 
 ## Pesquisar e vincular em lote
 
-No Telegram, selecione a conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **➕ Novo tópico · buscar conversa** no grupo com tópicos ou **🔎 Pesquisar e vincular** no grupo comum. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Revisar seleção** e confira a conta antes de tocar em **Criar tópico** ou **Criar N tópicos**. Cada conversa marcada gera um tópico com o mesmo nome. O ID do tópico é o número atribuído pelo Telegram dentro daquele grupo. Uma nova pesquisa limpa a seleção.
+No Telegram, confira a conta padrão do grupo ou selecione uma conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **➕ Novo tópico · buscar conversa** no grupo com tópicos ou **🔎 Pesquisar e vincular** no grupo comum. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Revisar seleção** e confira a conta antes de tocar em **Criar tópico** ou **Criar N tópicos**. Cada conversa marcada gera um tópico com o mesmo nome. O ID do tópico é o número atribuído pelo Telegram dentro daquele grupo. Uma nova pesquisa limpa a seleção.
 
 No Windows, abra **Contas e tópicos → Tópicos**, escolha grupo e conta, digite o título e clique em **Pesquisar**. Deixe a busca vazia para listar recentes. Clique para marcar ou desmarcar e use **Criar tópicos**. A alteração aguarda o bot ficar livre. Um tópico já existente recebe uma conversa por vez.
 
 Cada item passa por nova verificação da sessão, da árvore original, do grupo e da conta. Se uma criação falhar, o lote para e mantém os vínculos concluídos. Antes de repetir, confira se o Telegram criou um tópico sem vínculo. Nesse caso, use `/vincular` dentro dele. Um aviso de falha apenas no fixado permite usar `/refresh` no próprio tópico.
 
+## Conta padrão por grupo
+
+No privado, abra **/topicos**, confira o nome do grupo e a pasta, toque em **Conta padrão do grupo**, escolha uma conta autorizada no projeto e confirme. No Windows, em **Contas e tópicos → Tópicos**, selecione o grupo e a conta, ajuste as duas direções e clique em **Aplicar ao grupo**. Uma conta de sincronização da versão anterior passa a ser a conta padrão daquele grupo. Se a sessão mudar, configure novamente. Para remover o padrão, use **Conta padrão do grupo → Remover padrão e voltar ao manual**.
+
+A conta padrão é usada na sincronização e na importação. Ela também aparece pré-selecionada no Windows e na pesquisa de conversas do grupo pelo Telegram. O vínculo explícito da conversa já aberta no privado usa a conta indicada na confirmação. Alterar o padrão preserva as contas dos tópicos existentes. Para trocar só uma delas, envie **/account** no tópico e confirme no privado. A seleção do Desktop permanece independente.
+
+Os painéis usam o nome atual do grupo. A autorização continua ligada ao ID do Telegram e à pasta do projeto. O número completo ainda aparece no cadastro e em verificações de migração. Nomes repetidos na lista podem receber os últimos dígitos para identificação.
+
 ## Sincronização por grupo
 
-No privado, selecione a conta em `/accounts`, abra `/topicos` e escolha **Sincronização** no grupo desejado. No Windows use **Tópicos → Conta autorizada para envio → Aplicar ao grupo**. Configure cada grupo com tópicos separadamente. A retomada precisa estar habilitada.
+Mantenha a retomada automática habilitada. No privado, abra **/topicos → Sincronização**. Os modos são independentes. **Assistida** pede confirmação no privado, **Automática** dispensa a confirmação de criação e **Manual** mantém somente os vínculos iniciados por você. O primeiro envio de texto sempre exige confirmação. No Windows, escolha os modos nos dois seletores antes de aplicar ao grupo.
 
-- **Assistida** é o padrão. O bot pergunta no privado se deseja criar o tópico ou ignorar a conversa. Cada sugestão vale sete dias e pode ser usada uma vez. Sem conta configurada, a sugestão usa a conta do primeiro tópico, a seleção do projeto ou a primeira conta autorizada disponível. Confira a conta indicada antes de aceitar.
-- **Automática** exige confirmação da conta de sincronização. Publica o título e os limites no grupo sem nova pergunta. A sessão precisa continuar válida. Se trocar de login, configure novamente. A criação de tópicos nunca inicia turnos. O envio de mensagens continua exigindo confirmação.
-- **Manual** desliga a descoberta. A busca e o vínculo individual continuam disponíveis.
+### Codex → Telegram
 
-A configuração vale para sessões novas com título, data de criação e turno legível no projeto autorizado. O monitor percorre os grupos em rodízio, um a cada 90 segundos enquanto o bot está livre, com até uma sugestão ou criação por ciclo. Grupos antigos começam na primeira verificação. Alterar o modo ou a conta reinicia a data de corte e cancela sugestões anteriores. Desativar a retomada apaga a configuração de sincronização. Use a pesquisa para sessões antigas, ignoradas, desvinculadas ou sem data de criação. Sessões efêmeras, arquivadas, filhas e subagentes ficam de fora.
+Escolha o modo diretamente em **Sincronização**. A partir desse momento, novas conversas com título, data de criação e turno legível no projeto podem gerar tópicos. O padrão é assistido. A sugestão vale sete dias e só pode ser confirmada uma vez. Sem padrão configurado, a sugestão pode usar a conta do primeiro tópico, a seleção local ou uma conta autorizada. Confira a conta antes de aceitar. Ativar o automático confirma a conta e permite publicar o título e os limites no grupo.
 
-A sincronização automática registra a tentativa antes de pedir a criação ao Telegram. Em caso de resposta incerta, confira o grupo e retome manualmente. O bot guarda identificadores, datas e verificadores nas preferências assinadas. Os títulos e as mensagens ficam fora desse arquivo.
+O monitor percorre um grupo a cada 90 segundos, com até uma sugestão ou criação por ciclo livre. Durante uma importação, a descoberta de novas sessões naquele grupo aguarda o término ou o cancelamento do lote. Alterar o modo de saída ou a conta reinicia a data de corte e encerra sugestões anteriores. Para conversas antigas, use a importação ou a pesquisa.
+
+### Telegram → Codex
+
+Em **Sincronização → Novos tópicos → Codex**, escolha o modo. Crie um tópico pelo próprio Telegram enquanto o bot estiver conectado, usando sua conta pareada, sem administrador anônimo. O Geral fica de fora. Em modo assistido, confira o grupo, o projeto, o título e a conta no privado. Toque em **Criar conversa** em até dez minutos. Reiniciar o bot descarta essa confirmação. Para usar uma conversa existente, escolha **Ignorar** e envie **/vincular** dentro do tópico livre.
+
+No automático, o bot usa a conta padrão autorizada. Se encontrar um título semelhante, pede confirmação no privado. O nome nunca identifica uma sessão existente. O Codex local cria a conversa vazia na pasta do grupo e recebe o título como nome, sem iniciar um turno. A conversa pode demorar a aparecer na lista do Desktop até a primeira mensagem. Aguarde a liberação do Codex, confira **/refresh** e envie seu texto no tópico. O modelo só recebe a mensagem após confirmação. O vínculo usa o histórico original, sem cópias ou resumos.
+
+A descoberta depende da mensagem de serviço de criação. Tópicos antigos, eventos perdidos durante uma parada e criações de outros usuários não iniciam conversas. Renomear ou fechar um tópico não apaga o histórico do Codex. Se houver uma falha, confira o grupo e o Desktop antes de vincular uma sessão manualmente.
+
+## Importar conversas existentes
+
+1. Configure a conta padrão e abra **/topicos → Importar conversas existentes** no privado. No Windows, use **Tópicos → Importar conversas existentes**.
+2. Confira o grupo, a conta e a contagem. O privado também permite percorrer a prévia por páginas. A confirmação inclui todas as páginas. O limite de cinco continua valendo apenas para a seleção manual.
+3. Mantenha o bot ativo. A fila processa um item por ciclo livre, com intervalo mínimo de 12 segundos. O aviso privado acompanha o progresso. Em **Gerenciar importação** ou no painel atualizado do Windows, você pode pausar, retomar ou cancelar. Um item bloqueado pode ser ignorado ao retomar. Os tópicos concluídos são mantidos.
+4. Em caso de resposta incerta, confira se o tópico existe e use **/vincular** nele. Ao retomar, a fila pula tentativas incertas para evitar duplicação. Para trocar a conta padrão, conclua ou cancele primeiro a importação.
+
+Entram as sessões visíveis para a conta na pasta autorizada. Arquivadas, efêmeras, filhas e subagentes ficam de fora. A fila compara os IDs originais por grupo, confere o título novamente e registra a tentativa antes de pedir um tópico. Sessões desvinculadas com tópico anterior conhecido e possíveis colisões com tópicos livres detectados pelo bot ficam para revisão. Tópicos criados fora da observação do bot podem não ser conhecidos. Vincule esses tópicos antes da importação. Títulos iguais em conversas diferentes podem gerar tópicos homônimos.
+
+O arquivo assinado guarda identificadores, contadores e verificadores para retomar a fila após reiniciar. Não guarda os títulos, mensagens ou autorizações de envio. Desativar a retomada remove a fila e a configuração de sincronização salvas. O bot não envia mensagens antigas ao grupo durante a importação.
 
 ## Criar ou vincular um tópico
 

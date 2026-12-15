@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 from telegram import Bot
 from bot.account_lifecycle import archived_routes, change
-from bot.forum import Forum, inspect_group, title_forum
+from bot.forum import Forum, inspect_group, title_forum, group_names
+from bot.topic_import import control, enqueue, plan as import_plan, progress
+from bot.topic_sync import isolated
 from bot.topic_sync import configure as sync_mode, apply_batch, preview, detached, MODES as SYNC_MODES
 from bot.selection import account_proof, snapshot, forget_route
 from core.account_desktop import AccountDesktop
@@ -98,12 +100,22 @@ async def manage(req):
                              granted=bool(route and route.granted)))
         inactive = [dict(id=ref, name=r.name, label=r.label, kind=workspace_label(r.kind), archived=True)
                     for ref, r in archived.items()]
+        names = {}
+        if local:
+            try:
+                async with asyncio.timeout(6), Bot(req["token"]) as bot:
+                    names = await group_names(bot, local.values())
+            except Exception:
+                pass
+        job = (group or {}).get("job")
         return dict(revision=revision, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
-                    groups=[dict(id=k, name="Grupo " + k) for k in local] +
+                    groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
                     group=str(group["chat"]) if group else "",
                     sync=(group or {}).get("sync", "assist"),
+                    reverse=(group or {}).get("reverse", "assist"),
+                    importStatus=progress(job) if job else "", paused=bool(job and job["paused"]),
                     syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, name=("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
@@ -121,7 +133,7 @@ async def manage(req):
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
-    if group and group.get("migration") and action in ("sync", "batch", "create", "attach", "change", "detach"):
+    if group and group.get("migration") and action in ("sync", "import", "control", "batch", "create", "attach", "change", "detach"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
     if action == "deadline":
         account = deadline_ids.get(data.get("refId"))
@@ -205,9 +217,27 @@ async def manage(req):
                 name = await inspect_group(bot, owner, chat, plain=plain)
                 forum.request = (time.monotonic(), chat, None, name, secrets.token_hex(8), plain)
                 await forum.authorize_group(owner, forum.request)
+        elif action == "control":
+            require(current and current.get("job"))
+            return dict(message=control(forum, owner, current["key"], current["job"]["token"], value))
+        elif action == "import":
+            require(enabled and current and current.get("sync_account") and restoring,
+                    "Defina a conta padrão com Aplicar ao grupo e habilite a retomada.")
+            async with Bot(req["token"]) as bot:
+                forum.bot = bot
+                session = await isolated(forum, owner, current["sync_account"])
+                rows, summary = await import_plan(forum, owner, session, current["key"])
+                if not rows:
+                    return dict(message=summary)
+                notice = (f"{forum.group_name} · {project.name}\nConta padrão · {session.route.title}\n\n{summary}"
+                          "\n\nCriar os tópicos com títulos e limites? O bot fará a importação quando estiver ativo.")
+                require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Importar"), "Cancelado.")
+                await forum.check(owner, current["key"])
+                enqueue(forum, owner, current["key"], current["sync_account"], rows)
+                return dict(message="Importação agendada. Acompanhe em /topicos ou atualize este painel.")
         elif action in ("sync", "batch"):
             require(enabled and current and not current.get("plain") and restoring)
-            if action == "sync" and value == "manual":
+            if action == "sync" and value == "manual" and not data.get("reverse"):
                 sync_mode(forum, owner, current["key"], value, None)
                 return dict(message="Sincronização manual.")
             require(route and route.granted)
@@ -215,12 +245,14 @@ async def manage(req):
             async with Bot(req["token"]) as bot:
                 forum.bot = bot
                 name = await inspect_group(bot, owner, current["chat"])
-                notice = f"{name} ({current['chat']}) · {project.name}\nConta · {route.title}\n\n"
+                notice = f"{name} · {project.name}\nConta · {route.title}\n\n"
                 if action == "sync":
-                    require(value in SYNC_MODES)
-                    notice += SYNC_MODES[value] + " a partir de agora. Encerrar sugestões anteriores? "
-                    notice += ("Novos títulos e limites serão publicados automaticamente no grupo."
-                               if value == "auto" else "Confirme cada criação no privado.")
+                    reverse = data.get("reverse", current.get("reverse", "assist"))
+                    require(value in SYNC_MODES and reverse in SYNC_MODES)
+                    notice += (f"Codex → Telegram · {SYNC_MODES[value]}\nTelegram → Codex · {SYNC_MODES[reverse]}\n\n"
+                               "Aplicar esta conta padrão aos novos vínculos e encerrar sugestões anteriores? "
+                               "No automático, títulos e limites podem ser publicados ou uma conversa vazia "
+                               "pode ser criada sem nova confirmação.")
                 else:
                     tids = data.get("threads")
                     require(isinstance(tids, list) and all(isinstance(t, str) for t in tids))
@@ -232,13 +264,14 @@ async def manage(req):
                 if action == "batch":
                     return dict(message=await apply_batch(forum, owner, service, current["key"], batch))
                 await forum.check(owner, current["key"])
-                sync_mode(forum, owner, current["key"], value, service)
-                return dict(message="Sincronização · " + SYNC_MODES[value])
+                sync_mode(forum, owner, current["key"], value, service, reverse=reverse)
+                return dict(message="Conta padrão e sincronização salvas.")
         elif action in ("create", "change", "attach"):
             require(enabled and current and route and route.granted and restoring,
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
             old = topics.get(value) if action == "change" else None
+            service.topic_origin = (old or {}).get("origin")
             tid = old["saved"]["thread_id"] if old else data["thread"]
             await service.choose(owner, route)
             view, name, _, _ = await service.history(owner, tid, structured=True)
@@ -258,7 +291,7 @@ async def manage(req):
                 forum.bot = bot
                 group_name = await inspect_group(bot, owner, current["chat"], plain=current.get("plain", False))
                 destination = "Conversa do grupo" if current.get("plain") else f"Tópico · {topic or 'Novo'}"
-                notice = (f"Grupo · {group_name} ({current['chat']})\n{destination}\n"
+                notice = (f"Grupo · {group_name}\n{destination}\n"
                           f"Conversa · {title}\nConta · {route.title} · {route.label}\n\n"
                           "O título e os limites ficarão visíveis no grupo. Cada envio confirmado poderá "
                           "compartilhar o contexto original com essa conta. Continuar?")

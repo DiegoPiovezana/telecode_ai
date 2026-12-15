@@ -13,15 +13,20 @@ async def picker(forum, update, context, action, key, *args):
     group = forum.binding(owner, key)
     service = forum.desktop
     plain = group.get("plain")
-    target = f"📁 {service.project.name}\nGrupo · {group['chat']}"
+    target = f"📁 {service.project.name}\n🗂 {forum.group_name}"
     if action == "topics_pick_mode":
         return await panel(update, context, f"⚙️ Sincronização\n{target}\n\n"
-                           "Assistida · pergunta no privado.\nAutomática · publica o título e os limites no grupo.\n"
-                           "Manual · só cria tópicos a pedido.\n\nEscolha a conta em /accounts antes de ativar.",
-                           [(v, ("topics_pick_config", key, k)) for k, v in MODES.items()] + [TOPICS])
+                           "Codex → Telegram · escolha um modo abaixo.\n"
+                           "Telegram → Codex · use o botão de novos tópicos.\n\n"
+                           "Assistida · pergunta no privado.\nAutomática · cria sem perguntar.\nManual · só a pedido.",
+                           [(v, ("topics_pick_config", key, k)) for k, v in MODES.items()] +
+                           [("📲 Novos tópicos → Codex", ("topics_setup_reverse", key)), TOPICS])
     if action == "topics_pick_config" and args[0] == "manual":
         configure(forum, owner, key, "manual", None)
         return await panel(update, context, "✅ Sincronização manual\n" + target, [TOPICS])
+    if group.get("sync_account"):
+        from bot.topic_sync import isolated
+        service = await isolated(forum, owner, group["sync_account"])
     if not service.route:
         raise DesktopError("Escolha uma conta autorizada em /accounts.")
     proof = snapshot(service, owner, forum.scope, None)

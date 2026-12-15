@@ -16,6 +16,8 @@ from core.usage_rpc import clean_environment
 # O layout é interno ao Codex. Validar novamente a exclusão e a retomada antes
 # de admitir um binário diferente. Nunca executar caminhos obtidos do inventário.
 _BUILDS = {
+    # Desktop Store 26.1209.5187.0, assinado pela OpenAI. Seções PE iguais às do daemon 0.177.4.
+    "1b282960b16ec4295ca060ea1dd3f7db6825f6d4c5f030c8e63fb78ab717c418": "0.177.4",
     "c30054e1e11e6362f1f4f30ae50b0100cfc37fc5c5ff47a81ba541532fbbd8ef": "0.177.1",
     "93964f27dbf1e66e88abb933a8dc31e8e8985228ed3a12d001edff8753d082c2": "0.177.3",
     "a7e945068d6eee4c2f6ffbaf0e7532fb1f2fbee787f87c967c0303d81a19b03b": "0.177.4",

@@ -155,7 +155,7 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         if not enabled:
             for group in forums(values).values():
                 group["topics"] = {}
-                for k in ("sync", "sync_account", "seen", "suggestions", "since"):
+                for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):
                     group.pop(k, None)
     elif not values.get("auto_restore", True) or values.get("selection") == selection:
         return
@@ -234,7 +234,7 @@ def save_forum(gate, owner, scope, forum, *, chat=None, expected=None, source=No
         stored = dict(forum)
         if not values.get("auto_restore", True):
             stored["topics"] = {}
-            for k in ("sync", "sync_account", "seen", "suggestions", "since"):
+            for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):
                 stored.pop(k, None)
         groups[chat] = stored
     records = list(groups.values())

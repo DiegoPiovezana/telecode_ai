@@ -393,3 +393,35 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         thread["path"] = str(path)
         with self.assertRaises(DesktopError):
             original_file(thread, self.root)
+
+
+class FirstTopicTurn(unittest.TestCase):
+    def test_accepts_only_the_initial_read_only_settings_with_an_intact_prefix(self):
+        import hashlib
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            path = project / "session.jsonl"
+            prefix = b'{"type":"session_meta"}\n'
+            rpc = ConversationRPC(None)
+            rpc.empty_digest = hashlib.sha256(prefix).digest()
+            rpc.empty_project = project
+            rpc.bound = "local"
+            rpc.snapshot = path, 1, 2, len(prefix), 100, "Teste"
+            profile = dict(type="managed", network="restricted",
+                           file_system=dict(type="restricted", entries=[dict(access="read")]))
+            settings = dict(cwd=tmp, model_provider_id="openai", approval_policy="on-request",
+                            permission_profile=profile)
+            data = dict(type="thread_settings_applied", thread_id="local", thread_settings=settings)
+
+            def verify(payload, before=prefix, extra=b""):
+                path.write_bytes(before + json.dumps(dict(type="event_msg", payload=payload)).encode() + b"\n" + extra)
+                return rpc._initial_settings((path, 1, 2, path.stat().st_size, 101, "Teste"))
+
+            self.assertTrue(verify(data))
+            self.assertFalse(verify(data, before=prefix.replace(b"meta", b"test")))
+            self.assertFalse(verify(data, extra=b"{}\n"))
+            self.assertFalse(verify(dict(data, thread_id="other")))
+            self.assertFalse(verify(dict(data, type="user_message")))
+            profile["file_system"]["entries"][0]["access"] = "write"
+            self.assertFalse(verify(data))

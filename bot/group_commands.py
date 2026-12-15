@@ -77,7 +77,7 @@ async def account(topic):
     button = InlineKeyboardButton("👤 Escolher conta", callback_data=code)
     where = "" if group.get("plain") else f"Tópico {topic.topic} · "
     await forum.bot.send_message(chat_id=owner, text=f"👤 {name}\n📁 {forum.desktop.project.name}\n"
-                                 f"{where}Grupo {topic.chat}\n\nA troca vale só para esta conversa.",
+                                 f"{where}🗂 {forum.group_name}\n\nA troca vale só para esta conversa.",
                                  protect_content=not copy_allowed(forum.gate, owner),
                                  reply_markup=InlineKeyboardMarkup([[button]]))
     await forum.check(owner, topic.key)
@@ -100,7 +100,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     routes = labels(forum, owner)
     current = routes.get(old["account"])
     available = [r for r in routes.values() if r != current]
-    heading = (f"📁 {forum.desktop.project.name} · Grupo {chat}" +
+    heading = (f"📁 {forum.desktop.project.name} · 🗂 {forum.group_name}" +
                ("" if group.get("plain") else f" · Tópico {topic}") +
                "\n👤 Atual · " + (current.title if current else "Indisponível"))
 
@@ -118,6 +118,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     if route not in available or available[available.index(route)].title != route.title:
         raise DesktopError(STALE)
     service = forum.desktop.topic_session(None)
+    service.topic_origin = group["topics"][str(topic)].get("origin")
     await service.choose(owner, route)
     view, title, _, _ = await service.history(owner, old["thread_id"], structured=True)
     saved = snapshot(service, owner, forum.scope, view)

@@ -84,6 +84,29 @@ class LocalRPC:
                 raise DesktopError("A fila aceita somente uma mensagem de texto confirmada.")
         return await self._request(method, params)
 
+    async def create_topic_thread(self, project, name, reserve):
+        """Cria só uma sessão local vazia. Nunca envia o título como instrução."""
+        if (not self.allow_input or getattr(self, "_created", False) or not project.is_dir()
+                or not isinstance(name, str) or not name.strip() or len(name.encode("utf-16-le")) > 256):
+            raise DesktopError("Criação não autorizada.")
+        self._created = True
+        result = await self._request("thread/start", {
+            "cwd": str(project), "ephemeral": False, "approvalPolicy": "on-request", "sandbox": "read-only",
+        })
+        thread = result["thread"]
+        tid = thread["id"]
+        if (not canonical_id(tid) or thread.get("sessionId") != tid or thread.get("ephemeral")
+                or thread.get("parentThreadId") or thread.get("attachedToThreadId")
+                or thread.get("historyMode") != "paginated" or thread.get("turns")
+                or thread.get("status", {}).get("type") != "idle"
+                or not project.samefile(thread["cwd"]) or not project.samefile(result["cwd"])
+                or result["sandbox"]["type"] != "readOnly" or result["approvalPolicy"] != "on-request"):
+            raise DesktopError("O Codex não confirmou o projeto ou a sessão vazia.")
+        reserve(tid)
+        await self._request("thread/name/set", {"threadId": tid, "name": name})
+        await self._request("thread/unsubscribe", {"threadId": tid})
+        return tid
+
     async def restore_archived(self, tid):
         """Apenas no perfil nativo. Não há operação de arquivamento no bot."""
         if not self.allow_input or self._restored or not canonical_id(tid):

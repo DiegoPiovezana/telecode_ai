@@ -39,9 +39,10 @@ def reserve(forum, owner, dest):
 async def notify(forum, owner):
     group = forum.load(owner)
     move = group["migration"]
-    target = str(group["chat"])
+    from bot.forum import group_names
+    target = (await group_names(forum.bot, [group]))[group["chat"]]
     if move["chat"] != group["chat"]:
-        target += f" → {move['chat']}"
+        target += f" · {group['chat']} → {move['chat']}"
     text = (f"🔄 Alteração de grupo detectada\n📁 {forum.desktop.project.name}\nGrupo · {target}\n\n"
             "Vínculos suspensos. Revise a migração no privado ou abra /topicos no projeto de origem.")
     label = "🗂 Revisar migração"
@@ -140,6 +141,7 @@ async def menu(forum, update, context, links, action, *args):
         if number is not None:
             saved = rows[number]["saved"]
             service = forum.desktop.topic_session(None)
+            service.topic_origin = rows[number].get("origin")
             view, title = await restore_snapshot(service, owner, forum.scope, saved, private=False)
             title = title_forum(title)
             header += f"\n\n💬 {title} · {view.thread_id[-8:]}\n👤 {service.route.title}"
@@ -198,6 +200,7 @@ async def apply(forum, owner, context, number, expected, saved, title):
         if not await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Migrar grupo"):
             raise DesktopError("Migração cancelada no PC.")
     if saved:
+        service.topic_origin = group["topics"][number].get("origin")
         view, current = await restore_snapshot(service, owner, forum.scope, saved, private=False)
         if title_forum(current) != title or saved != group["topics"][number]["saved"]:
             raise DesktopError(STALE)
@@ -211,6 +214,8 @@ async def apply(forum, owner, context, number, expected, saved, title):
         if snapshot(service, owner, forum.scope, view) != saved:
             raise DesktopError(STALE)
         row = dict(saved=saved, version=secrets.token_hex(12), pin=None)
+        if service.topic_origin:
+            row["origin"] = service.topic_origin
         num = 1
         if not plain:
             if move.get("attempt") or not group.get("plain"):

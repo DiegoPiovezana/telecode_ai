@@ -66,6 +66,22 @@ async def inspect_group(bot, owner, chat, *, plain=False):
     return (title_forum(info.title), actual) if plain is None else title_forum(info.title)
 
 
+async def group_names(bot, groups):
+    """Rótulos de exibição. Nunca identificar ou autorizar um grupo pelo título."""
+    async def label(chat):
+        try:
+            info = await bot.get_chat(chat)
+            if info.id == chat:
+                return title_forum(info.title)[:55]
+        except Exception:
+            pass
+        return "Grupo indisponível"
+    ids = [g["chat"] for g in groups]
+    names = await asyncio.gather(*(label(cid) for cid in ids))
+    return {cid: name if names.count(name) == 1 else f"{name} · …{str(cid)[-4:]}"
+            for cid, name in zip(ids, names)}
+
+
 class MissingPermissions(DesktopError):
     def __init__(self, missing):
         self.missing = tuple(missing)
@@ -87,6 +103,7 @@ class Forum:
     def __init__(self, bot, desktop, chat=None):
         self.chat = chat
         self.children = {}
+        self.offers = {}
         self.focus = None
         self.bot, self.desktop = bot, desktop
         self.gate = desktop.gate
@@ -100,6 +117,7 @@ class Forum:
         for child in self.children.values():
             child.reset()
         self.children.clear()
+        self.offers.clear()
         self.focus = None
         self.group = self.scope = self.request = None
         for session in self.sessions.values():
@@ -146,6 +164,7 @@ class Forum:
             session.clear()
         self.sessions.clear()
         self.request = None
+        self.offers.clear()
         self.save(owner, None)
 
     def binding(self, owner, key, topic=None, version=None):
@@ -281,6 +300,10 @@ class Forum:
                 raise DesktopError("Desvincule a conversa atual antes de trocar.")
             topic = 1
         elif not topic:
+            # Registrar antes do efeito externo. Uma resposta perdida não autoriza repetir.
+            if view.thread_id in group.get("uncertain", []):
+                raise DesktopError("Criação anterior incerta. Confira o grupo e use /vincular no tópico existente.")
+            self.save(owner, dict(group, uncertain=[*group.get("uncertain", []), view.thread_id]))
             created = await self.bot.create_forum_topic(chat_id=group["chat"], name=title)
             topic = created.message_thread_id
             if type(topic) is not int or topic <= 1 or str(topic) in topics:
@@ -293,7 +316,13 @@ class Forum:
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
         if not group.get("plain") and (created_here or (old or {}).get("title_hash")):
             row["title_hash"] = (old or {}).get("title_hash") or title_hash(title)
-        self.save(owner, dict(group, topics={**topics, str(topic): row}))
+        if (old or {}).get("origin") or getattr(service, "topic_origin", None) == view.thread_id:
+            row["origin"] = view.thread_id
+        reservations = dict(group.get("origins", {}))
+        reservations.pop(str(topic), None)
+        self.save(owner, dict(group, topics={**topics, str(topic): row}, origins=reservations,
+                              uncertain=[tid for tid in group.get("uncertain", []) if tid != view.thread_id]))
+        self.offers.pop(topic, None)
         session = self.session(owner, self.group, topic)
         session.use(service.route, service.session, view, name)
         self.request = None
@@ -311,7 +340,7 @@ class Forum:
         for child in self.children.values():
             child.pause_sync()
         if self.group:
-            for field in ("sync", "sync_account", "since", "suggestions", "seen"):
+            for field in ("sync", "sync_account", "since", "suggestions", "seen", "reverse", "job", "origins", "uncertain"):
                 self.group.pop(field, None)
 
     def persist(self, owner, scope):
@@ -367,7 +396,8 @@ class Forum:
         if chat in groups and groups[chat]["project"] != project:
             raise DesktopError("Gerencie o grupo no projeto de origem.")
         target = self.target(owner, chat) if chat else self
-        links = [(f"🗂 Grupo {g['chat']}", ("topics_open", g["chat"], g["key"]))
+        names = await group_names(self.bot, [g for g in local if g["chat"] != chat])
+        links = [("🗂 " + names[g["chat"]], ("topics_open", g["chat"], g["key"]))
                  for g in local if g["chat"] != chat]
         return await target._menu(update, context, links, action, *args)
 
@@ -397,6 +427,9 @@ class Forum:
         if group.get("migration") and not (action in ("topics_remove", "topics_drop") and args == (key,)):
             from bot.group_migration import menu
             return await menu(self, update, context, links, action, *args)
+        if action.startswith("topics_setup") or action.startswith("topics_import"):
+            from bot.topic_manage import manage
+            return await manage(self, update, context, action, *args)
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
@@ -439,7 +472,7 @@ class Forum:
                     "Criar tópico" if not topic else f"Vincular ao tópico {topic}")
             await self.check(owner, key)
             return await panel(update, context,
-                f"🗂 {verb}?\n\n💬 {title}\n👤 {self.desktop.route.title}\nGrupo · {group['chat']}\n\n"
+                f"🗂 {verb}?\n\n💬 {title}\n👤 {self.desktop.route.title}\n🗂 {self.group_name}\n\n"
                 "O título e os saldos ficarão visíveis no grupo. O histórico será aberto sob demanda. "
                 "Cada envio pede confirmação e pode compartilhar o contexto original com esta conta.",
                 [(verb, ("topics_link", key, topic, expected, title, (old or {}).get("version"))), TOPICS])
@@ -461,7 +494,10 @@ class Forum:
             buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
                             ("topics_pick_search", key)))
         if not plain:
-            buttons.append(("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)))
+            buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
+                            ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
+                            ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
+                             ("topics_import", key))])
         items = list(group["topics"].items())
         found = any(row["saved"]["thread_id"] == tid for _, row in items)
         page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
@@ -473,9 +509,15 @@ class Forum:
                   for r in self.desktop.routes(owner) if r.granted}
         if group.get("sync_account"):
             sync_name = labels.get(group["sync_account"]["account"], "Revogada")
-            lines.extend(["", "⚙️ Conta de sincronização", sync_name])
+            lines.extend(["", "👤 Conta padrão · " + sync_name])
+        elif not plain:
+            lines += ["", "👤 Conta padrão · Escolher"]
         if not plain:
-            lines += ["", "➕ Novo tópico", "Busque uma conversa ou escolha uma recente. O bot cria o tópico com o mesmo título."]
+            lines += ["", "🔄 Sincronização", "Codex → Telegram · " + MODES[mode],
+                      "Telegram → Codex · " + MODES[group.get("reverse", "assist")]]
+            if group.get("job"):
+                from bot.topic_import import progress
+                lines += ["", progress(group["job"])]
         if len(items) > 8:
             lines += ["", f"Página {page+1} de {(len(items)+7)//8}"]
         for number, row in items[page*8:page*8+8]:
@@ -500,8 +542,7 @@ class Forum:
                 buttons.insert(0, (f"🔗 Vincular ao tópico {request[2]}", ("topics_preview", key, request[2], request[4])))
             buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
         if not plain:
-            lines.extend(["", "Já criou um tópico? Envie /vincular dentro dele."])
-        lines.extend(["", f"ID do grupo · {group['chat']}"])
+            lines.extend(["", "Para usar uma conversa existente, envie /vincular no tópico livre."])
         buttons += links + [CHATS, ("🔓 Desvincular grupo", ("topics_remove", key)), HOME]
         await panel(update, context, "\n".join(lines), buttons)
 
@@ -544,15 +585,27 @@ class Forum:
             return
         if query and (not message.from_user or message.from_user.id != self.bot.id):
             return
-        if not query and (not message.text or message.date.timestamp() <= context.bot_data.get("ready_at", 0)):
+        if not query and message.date.timestamp() <= context.bot_data.get("ready_at", 0):
             return
         topic = message.message_thread_id if message.is_topic_message else None
+        if not query and group and not group.get("plain"):
+            created = getattr(message, "forum_topic_created", None)
+            edited = getattr(message, "forum_topic_edited", None)
+            if created and message.from_user and message.from_user.id == owner:
+                from bot.topic_origin import incoming
+                return await incoming(self, owner, topic or message.message_id, created.name)
+            if edited or getattr(message, "forum_topic_closed", None):
+                self.offers.pop(topic, None)
+                return
+        if not query and not message.text:
+            return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
             command, _, username = command.partition("@")
             if username and username != self.bot.username.lower():
                 return
             if command == "/vincular":
+                self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
             if command[1:] not in {c.command for c in COMMANDS}:
                 return

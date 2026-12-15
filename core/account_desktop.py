@@ -50,6 +50,7 @@ class AccountDesktop(Desktop):
         self.route = self.session = None
         self._executor = _Executor()
         self.before_turn = None
+        self.topic_origin = None
 
     @property
     def running(self):
@@ -60,6 +61,7 @@ class AccountDesktop(Desktop):
         session = copy(self)
         session.route = session.session = session.selected = None
         session.before_turn = before_turn
+        session.topic_origin = None
         return session
 
     def routes(self, owner):
@@ -188,6 +190,38 @@ class AccountDesktop(Desktop):
             account = await self._bound(rpc, user_id, route)
             yield rpc, account
             await self._bound(rpc, user_id, route)
+
+    def _empty_topic(self, thread):
+        if (not self.route or not self.topic_origin or thread["id"] != self.topic_origin
+                or thread.get("sessionId") != self.topic_origin or not self._in_scope(thread)
+                or thread.get("archived")):
+            return False
+        original_file(thread, Path.home() / ".codex")
+        return True
+
+    async def _visible(self, rpc, tid, *, archived=False):
+        # O Codex omite sessões sem turnos de thread/list. A exceção exige a origem
+        # assinada deste tópico e só vale enquanto não há uma única mensagem.
+        if self.topic_origin == tid and not archived:
+            thread, turn, _ = await self._read(rpc, tid, full=False)
+            from core.desktop import EmptyTopic
+            if isinstance(turn, EmptyTopic):
+                rpc.empty_origin = tid
+                return
+        await super()._visible(rpc, tid, archived=archived)
+
+    async def create_topic(self, owner, name, reserve, guard):
+        check_visible(name)
+        if self._lock.locked() or self.running or self.outbox.busy() or not self.route:
+            raise DesktopError("Aguarde a conclusão da operação em andamento.")
+        async with self._lock, self._connection(owner):
+            # O perfil nativo cria o arquivo original. O perfil isolado só executa
+            # depois da confirmação individual, com a trava e o recibo normais.
+            await guard()
+            self._check(owner, self.route)
+            async with self.connector(allow_input=True) as client:
+                self.topic_origin = await client.create_topic_thread(self.project, name, reserve)
+        return self.topic_origin
 
     async def _latest_view(self, rpc, thread, view):
         # Executar na mesma conexão, dentro das verificações de identidade do histórico.

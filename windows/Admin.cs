@@ -24,6 +24,9 @@ namespace Telecode {
     }
     public sealed class PanelData {
         public string sync { get; set; }
+        public string reverse { get; set; }
+        public string importStatus { get; set; }
+        public bool paused { get; set; }
         public string syncId { get; set; }
         public string image { get; set; }
         public string revision { get; set; }
@@ -68,10 +71,11 @@ namespace Telecode {
                 archived=new []{new Choice{name="Estudos",kind="Pessoal",id="c",archived=true}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
-                groups=new []{new Choice{id="-1001234567890", name="Grupo -1001234567890"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
+                groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
-            var options = new { group=groupId, query=op=="chats" ? Input("ChatQuery") : "",
+            var options = new { group=groupId,
+                reverse=op=="sync" ? new []{"assist","auto","manual"}[ListBoxFor("ReverseMode").SelectedIndex] : null, query=op=="chats" ? Input("ChatQuery") : "",
                 threads=op=="batch" ? PickedChats().Select(c=>c.id).ToArray() : null, refId=account == null ? null : account.refId,
                 mode=new []{"off","fixed","lead"}[Math.Max(0,ListBoxFor("DeadlineMode").SelectedIndex)], op=op, value=value, revision=panel == null ? null : panel.revision,
                 account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
@@ -120,7 +124,8 @@ namespace Telecode {
                 Find<StackPanel>("ExistingTopic").Visibility = panel.plain ? Visibility.Collapsed : Visibility.Visible;
                 Label("LinkedTopics").Text = panel.plain ? "Conversa do grupo" : "Tópicos vinculados";
                 Btn("Detach").Content = panel.plain ? "Desvincular conversa" : "Desvincular tópico";
-                Find<TextBox>("GroupId").Text = panel.group;
+                Find<TextBox>("GroupId").Text = "";
+                Find<TextBox>("GroupId").Visibility = panel.linked ? Visibility.Collapsed : Visibility.Visible;
                 Find<TextBox>("GroupId").IsReadOnly = panel.linked;
                 Btn("GroupAction").Content = panel.linked ? "Desvincular grupo" : "Vincular grupo";
                 Btn("GroupAction").IsEnabled = panel.linked || profile.Input;
@@ -130,9 +135,15 @@ namespace Telecode {
                 var syncAccount = panel.rows.FirstOrDefault(r=>r.granted && r.id==panel.syncId);
                 if (syncAccount != null) ListBoxFor("TopicAccount").SelectedItem = syncAccount;
                 ListBoxFor("SyncMode").SelectedIndex = panel.sync=="auto" ? 1 : panel.sync=="manual" ? 2 : 0;
-                Label("SyncLabel").Text = "Sincronização de novas conversas · " +
-                    (panel.sync=="manual" ? "Manual" : (panel.sync=="auto" ? "Automática" : "Assistida") +
-                    (syncAccount!=null ? " · " + syncAccount.Title : panel.syncId!=null ? " · confira a conta" : " · padrão"));
+                ListBoxFor("ReverseMode").SelectedIndex = panel.reverse=="auto" ? 1 : panel.reverse=="manual" ? 2 : 0;
+                Label("SyncLabel").Text = "Conta padrão · " + (syncAccount!=null ? syncAccount.Title :
+                    panel.syncId!=null ? "Confira a autorização" : "Não definida");
+                bool importing = !String.IsNullOrEmpty(panel.importStatus);
+                Label("ImportStatus").Text = panel.importStatus ?? "";
+                Btn("ImportAll").Content = importing ? (panel.paused ? "Retomar" : "Pausar") : "Importar conversas existentes";
+                Btn("ImportAll").IsEnabled = importing || (profile.Input && panel.restoring && syncAccount != null);
+                Btn("SkipImport").Visibility = panel.paused ? Visibility.Visible : Visibility.Collapsed;
+                Btn("CancelImport").Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
                 Btn("SaveSync").IsEnabled = profile.Input && panel.restoring;
                 Fill("TopicList",panel.topics);
                 ClearChats();
@@ -371,6 +382,10 @@ namespace Telecode {
                 panel.automatic ? "Desativar a troca automática de conta?" : "Ativar a troca automática entre contas autorizadas quando o limite acabar?"));
             Bind("GroupAction",()=>Change(panel.linked ? "unlink" : "group",Input("GroupId"),null,null,
                 panel.linked ? "Desvincular o grupo e todos os tópicos? As mensagens e fixados permanecerão no Telegram." : null));
+            Bind("ImportAll",()=>String.IsNullOrEmpty(panel.importStatus) ? Change("import") :
+                Change("control", panel.paused ? "resume" : "pause"));
+            Bind("SkipImport",()=>Change("control","skip"));
+            Bind("CancelImport",()=>Change("control","cancel",null,null,"Cancelar a importação? Os tópicos criados serão mantidos."));
             Bind("SaveSync",()=>Change("sync",new []{"assist","auto","manual"}[ListBoxFor("SyncMode").SelectedIndex],Selected("TopicAccount")));
             Bind("CreateTopic",()=>PickedChats().Length>1 ? Change("batch","",Selected("TopicAccount")) :
                 Change("create","",Selected("TopicAccount"),PickedChats().Single()));

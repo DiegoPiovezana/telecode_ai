@@ -871,3 +871,158 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Gerenciar tópicos", page.args[0])
         self.assertIn("migration", self.forum.group)
         self.bot.create_forum_topic.assert_not_called()
+
+    async def test_default_and_reverse_settings_are_independent(self):
+        await self.create()
+        first = self.forum.group["topics"]["12"]
+        page = await self.command("/topicos")
+        self.assertIn("Trabalho", page.args[0])
+        self.assertNotIn("-100222", page.args[0])
+        page = await self.click(self.keys(page)["👤 Conta padrão do grupo"])
+        page = await self.click(self.keys(page)[self.service.routes(42)[1].title])
+        await self.click(self.keys(page)["✅ Usar como padrão"])
+        page = await self.click(self.keys(await self.command("/topicos"))["⚙️ Sincronização · Assistida"])
+        page = await self.click(self.keys(page)["📲 Novos tópicos → Codex"])
+        page = await self.click(self.keys(page)["Automática"])
+        await self.click(self.keys(page)["Confirmar"])
+        self.assertEqual(self.forum.group["reverse"], "auto")
+        self.assertEqual(self.forum.group["sync"], "assist")
+        self.assertEqual(self.forum.group["topics"]["12"], first)
+
+    async def test_reverse_assist_create_replay_and_reopen(self):
+        from bot.topic_origin import respond
+        from bot.topic_sync import configure
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "manual", self.service)
+        update = self.incoming(None)
+        update.message.forum_topic_created = NS(name="Uma ideia")
+        await self.dispatch_group(update)
+        prompt = list(self.sent.values())[-1]
+        self.assertEqual(prompt["chat_id"], 42)
+        yes = prompt["reply_markup"].inline_keyboard[0][0].callback_data
+        self.assertFalse(self.forum.group["topics"])
+        self.b.thread.update(id="new", sessionId="new", name="Uma ideia")
+        original = self.b.call
+
+        async def empty(method, params):
+            if method in ("thread/list", "thread/turns/list"):
+                return dict(data=[])
+            return await original(method, params)
+
+        async def create(project, name, reserve):
+            self.assertEqual(project, self.root)
+            self.assertEqual(name, "Uma ideia")
+            reserve("new")
+            return "new"
+
+        from contextlib import asynccontextmanager
+        native = NS(create_topic_thread=AsyncMock(side_effect=create))
+
+        @asynccontextmanager
+        async def connector(*, allow_input):
+            self.assertTrue(allow_input)
+            yield native
+
+        self.service.connector = connector
+        with patch.object(self.b, "call", empty):
+            result = await respond(self.forum, 42, yes)
+            self.assertIn("vinculado", result)
+            with self.assertRaises(DesktopError):
+                await respond(self.forum, 42, yes)
+            self.forum = self.data["forum"] = Forum(self.bot, self.service)
+            await self.dispatch_group(update)
+            await self.group("/refresh")
+            self.assertIn("primeira mensagem", list(self.sent.values())[-1]["text"])
+            self.assertNotIn("Uma ideia", str(preferences(self.gate, 42, self.scope)))
+            self.assertEqual(native.create_topic_thread.await_count, 1)
+            self.b.start_turn.assert_not_called()
+            self.bot.create_forum_topic.assert_not_called()
+
+    async def test_reverse_auto_owner_only_and_no_double_creation(self):
+        from bot.topic_sync import configure
+        await self.authorize()
+        configure(self.forum, 42, self.forum.group["key"], "manual", self.service, reverse="auto")
+        with patch("bot.topic_origin.create", AsyncMock(return_value="ok")) as create:
+            for uid, number, title in [(43, 13, "X"), (42, 14, "Outro"), (42, 14, "Outro"), (42, 15, "Original")]:
+                update = self.incoming(None, uid=uid, topic=number)
+                update.message.forum_topic_created = NS(name=title)
+                await self.dispatch_group(update)
+            create.assert_awaited_once()
+            self.assertEqual(create.await_args.args[3:5], (14, "Outro"))
+            self.assertIn("semelhante", list(self.sent.values())[-1]["text"])
+            self.bot.get_chat_member_count.return_value = 3
+            update = self.incoming(None, topic=16)
+            update.message.forum_topic_created = NS(name="Outro")
+            await self.dispatch_group(update)
+            self.assertIsNone(self.forum.group)
+            create.assert_awaited_once()
+
+    async def test_import_pages_collisions_and_changed_title(self):
+        from bot.topic_sync import configure
+        from bot.topic_import import plan, enqueue, step
+        await self.create()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "assist", self.service)
+        self.forum.save(42, dict(self.forum.group, uncertain=["lost"]))
+        many = [(str(i), f"Nome {i}", 1) for i in range(50)]
+        with patch.object(self.service, "topic_candidates", AsyncMock(side_effect=[
+                (many, "next"), ([*many, ("original", "Original", 1), ("lost", "Lost", 1)], None)])):
+            rows, summary = await plan(self.forum, 42, self.service, key)
+        self.assertEqual(len(rows), 50)
+        self.assertIn("Para conferir · 1", summary)
+        self.assertIn("Já vinculadas · 1", summary)
+        enqueue(self.forum, 42, key, self.forum.group["sync_account"], rows)
+        with patch("bot.topic_import.preview", AsyncMock(return_value=[({}, "Alterado", None)])):
+            await step(self.forum, 42)
+        self.assertEqual(self.forum.group["job"]["skipped"], 1)
+        self.assertEqual(len(self.forum.group["job"]["queue"]), 49)
+        self.assertEqual(self.bot.create_forum_topic.await_count, 1)
+
+    async def test_import_panel_pause_resume_timeout_and_restart(self):
+        from bot.topic_sync import configure
+        from bot.topic_import import step, plan, control
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "manual", self.service)
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Importar conversas existentes"])
+        self.bot.create_forum_topic.assert_not_called()
+        await self.click(self.keys(page)["📥 Importar todas (1)"])
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        await self.click(self.keys(page)["⏸ Pausar"])
+        await step(self.forum, 42)
+        self.bot.create_forum_topic.assert_not_called()
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        await self.click(self.keys(page)["▶️ Retomar"])
+        self.bot.create_forum_topic.side_effect = NetworkError("timeout")
+        await step(self.forum, 42)
+        job = self.forum.group["job"]
+        self.assertTrue(job["paused"])
+        control(self.forum, 42, key, job["token"], "resume")
+        await step(self.forum, 42)
+        self.assertIsNone(self.forum.group.get("job"))
+        self.assertFalse((await plan(self.forum, 42, self.service, key))[0])
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_import_succeeds_without_reimport_or_echo(self):
+        from bot.topic_sync import configure, scan, detached
+        from bot.topic_import import step, enqueue, plan
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "auto", self.service, reverse="auto")
+        self.b.thread["createdAt"] = int(time.time()) + 1
+        rows, _ = await plan(self.forum, 42, self.service, key)
+        enqueue(self.forum, 42, key, self.forum.group["sync_account"], rows)
+        await scan(self.forum, 42)
+        self.bot.create_forum_topic.assert_not_called()
+        await step(self.forum, 42)
+        self.assertEqual(self.forum.group["topics"]["12"]["saved"]["thread_id"], "original")
+        self.assertIsNone(self.forum.group.get("job"))
+        self.assertIn("Concluída", list(self.sent.values())[-1]["text"])
+        self.assertFalse((await plan(self.forum, 42, self.service, key))[0])
+        self.forum.save(42, detached(self.forum.group, "12"))
+        self.assertFalse((await plan(self.forum, 42, self.service, key))[0])
+        await scan(self.forum, 42)
+        self.bot.create_forum_topic.assert_awaited_once()
+        self.b.start_turn.assert_not_called()

@@ -27,6 +27,7 @@ class Topic:
         self.scope, self.version, self.saved = forum.scope, row["version"], row["saved"]
         self.tid = self.saved["thread_id"]
         self.service = forum.desktop.topic_session(self.guard)
+        self.service.topic_origin = row.get("origin")
         self.bot = forum.bot
         self.view = self.name = self.pending = None
         self.pin_lock = asyncio.Lock()
@@ -199,6 +200,9 @@ class Topic:
         if not text.strip():
             return
         await self.read()
+        if not self.view.turn_id and self.view.method != "turn/start":
+            return await self.post("⏳ O Codex ainda está preparando a conversa. Aguarde a liberação, "
+                                   "confira /refresh e envie novamente. Nada foi enviado.")
         if self.view.method != "turn/start" or self.service.outbox.busy():
             return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.")
         nonce = secrets.token_hex(12)
