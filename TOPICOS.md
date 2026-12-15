@@ -17,6 +17,18 @@ Em grupos sem tópicos, escolha uma única conversa pelo Windows ou pelo botão 
 3. No grupo ou no **Geral** do fórum, envie `/vincular` pela sua conta pareada, sem o modo de administrador anônimo. O bot envia a solicitação ao seu chat privado.
 4. Em até cinco minutos, abra `/topicos` no privado. Confira o grupo, toque em **Autorizar no PC** e confirme no Windows em até 90 segundos. Confira nome, identificador e projeto. Recusar ou deixar expirar mantém o acesso bloqueado.
 
+## Ativar ou desativar tópicos no Telegram
+
+Ao detectar a conversão, o bot suspende o vínculo e avisa no privado. Toque em **Revisar migração** ou abra **/topicos** no projeto de origem. A verificação ocorre ao consultar o grupo e no rodízio de 90 segundos com a retomada ativa. Mantenha apenas você e o bot, com permissão de fixar mensagens e de gerenciar tópicos em fóruns.
+
+- **Ao ativar tópicos**, escolha a conversa original e confira conta, título e projeto. O bot cria um tópico, publica o novo fixado e inicia a sincronização assistida se a retomada estiver ativa.
+- **Ao desativar tópicos**, selecione a conversa que continuará no grupo inteiro. Os demais vínculos deixam de funcionar. Os históricos originais ficam no Codex e podem ser vinculados novamente pela pesquisa. Não há mesclagem de conversas.
+- **Configurar manualmente** mantém o projeto e remove os vínculos de conversas após confirmação. Use essa opção se a conta estiver indisponível ou se quiser escolher outra sessão. Mensagens e fixados antigos ficam no Telegram.
+
+A migração só reconhece mudança de ID informada por uma mensagem de serviço do Telegram. Confira os dois IDs e confirme também no PC. Se o evento não chegar, não há identificação pelo nome. Confira o grupo antigo e vincule o novo manualmente. Uma falha na criação do tópico bloqueia nova criação automática. Confira se ele já existe e, após a configuração manual, use **/vincular** dentro dele.
+
+Durante a revisão, o bot mantém o cadastro anterior suspenso, descarta confirmações de envio e exige sessão e histórico originais válidos. A migração não inicia turnos. Conclua envios pendentes antes de confirmar. As regras de retenção de **Permissões** continuam valendo.
+
 ## Pesquisar e vincular em lote
 
 No Telegram, selecione a conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **🔎 Pesquisar e vincular**. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Vincular** e revise a lista e a conta antes de confirmar. Uma nova pesquisa limpa a seleção.

@@ -121,6 +121,8 @@ async def manage(req):
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
+    if group and group.get("migration") and action in ("sync", "batch", "create", "attach", "change", "detach"):
+        raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
     if action == "deadline":
         account = deadline_ids.get(data.get("refId"))
         require(account)

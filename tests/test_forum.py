@@ -577,3 +577,127 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await scan(self.forum, 42)
         self.assertEqual(len(self.sent), count)
         self.bot.create_forum_topic.assert_not_called()
+
+    async def plain_origin(self):
+        self.info.is_forum = False
+        await self.authorize()
+        await self.enter()
+        page = await self.command("/topicos")
+        review = await self.click(self.keys(page)["🔗 Vincular conversa ao grupo"])
+        await self.click(self.keys(review)["Vincular conversa ao grupo"])
+        self.info.is_forum = True
+        return self.forum.group["topics"]["1"]["saved"]
+
+    async def migration_confirmation(self, number):
+        page = await self.command("/topicos")
+        buttons = self.keys(page)
+        pick = next(value for label, value in buttons.items() if label.startswith(f"💬 {number} ·"))
+        review = await self.click(pick)
+        return self.keys(review)["✅ Confirmar migração"]
+
+    async def test_convert_plain_preserves_account_after_restart_and_rejects_replay(self):
+        saved = await self.plain_origin()
+        await self.group("/refresh", topic=45)
+        self.assertIn("migration", self.forum.group)
+        self.assertFalse(self.bot.create_forum_topic.called)
+        notice = list(self.sent.values())[-1]
+        self.assertEqual(notice["chat_id"], 42)
+        button = notice["reply_markup"].inline_keyboard[0][0].callback_data
+        self.assertIn("Migrar grupo", (await self.click(button)).args[0])
+        self.data["forum"] = self.forum = Forum(self.bot, self.service)
+        await self.prepare(0)
+        token = await self.migration_confirmation(1)
+        await self.click(token)
+        await self.click(token)
+        self.bot.create_forum_topic.assert_awaited_once()
+        self.assertEqual(self.forum.group["topics"]["12"]["saved"], saved)
+        self.assertEqual(self.forum.group["sync"], "assist")
+        with self.assertRaises(DesktopError):
+            await self.click(button)
+        self.assertEqual(self.service.route.number, 1)
+        self.assertEqual(self.forum.sessions[12].service.route.number, 2)
+        self.assertEqual(list(self.sent.values())[-1]["message_thread_id"], 12)
+        self.b.start_turn.assert_not_called()
+
+    async def test_convert_back_choose_one_and_discard_old_callbacks(self):
+        old = await self.create()
+        self.a.thread.update(id="other", sessionId="separate", name="Outra")
+        await self.prepare_other()
+        await self.group("/vincular", topic=33)
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico 33"])
+        await self.click(self.keys(preview)["Vincular ao tópico 33"])
+        saved = self.forum.group["topics"]["33"]["saved"]
+        self.info.is_forum = False
+        await self.click(await self.migration_confirmation(33))
+        self.assertEqual(list(self.forum.group["topics"]), ["1"])
+        self.assertEqual(self.forum.group["topics"]["1"]["saved"], saved)
+        self.assertIsNone(list(self.sent.values())[-1]["message_thread_id"])
+        with self.assertRaises(DesktopError):
+            old.validate()
+        self.bot.delete_forum_topic.assert_not_called()
+
+    async def test_changed_id_requires_pc_and_keeps_origin_on_denial(self):
+        saved = await self.plain_origin()
+        self.enterContext(patch("bot.group_migration.confirm_at_pc", self.pc))
+        new_id = -100555
+        update = self.incoming("", chat=new_id, topic=None)
+        update.message.migrate_from_chat_id = self.info.id
+        self.info.id = new_id
+        await self.dispatch_group(update)
+        self.pc.return_value = False
+        with self.assertRaises(DesktopError):
+            await self.click(await self.migration_confirmation(1))
+        self.assertEqual(self.forum.chat, -100222)
+        self.bot.create_forum_topic.assert_not_called()
+        self.pc.return_value = True
+        await self.click(await self.migration_confirmation(1))
+        fresh = Forum(self.bot, self.service).load(42)
+        self.assertEqual(fresh["chat"], new_id)
+        self.assertEqual(fresh["topics"]["12"]["saved"], saved)
+        self.assertEqual(self.forum.chat, new_id)
+
+    async def test_conversion_blocks_pending_and_rechecks_members_and_title(self):
+        saved = await self.plain_origin()
+        token = await self.migration_confirmation(1)
+        receipt = self.service.outbox.reserve("other", "tag")
+        with self.assertRaises(DesktopError):
+            await self.click(token)
+        self.service.outbox.finish(receipt)
+        token = await self.migration_confirmation(1)
+        self.b.thread["name"] = "Mudou"
+        with self.assertRaises(DesktopError):
+            await self.click(token)
+        token = await self.migration_confirmation(1)
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await self.click(token)
+        self.assertEqual(self.forum.group["topics"]["1"]["saved"], saved)
+        self.bot.create_forum_topic.assert_not_called()
+
+    async def test_uncertain_creation_does_not_repeat(self):
+        await self.plain_origin()
+        self.bot.create_forum_topic.side_effect = NetworkError("timeout")
+        with self.assertRaises(DesktopError):
+            await self.click(await self.migration_confirmation(1))
+        self.data["forum"] = self.forum = Forum(self.bot, self.service)
+        page = await self.command("/topicos")
+        self.assertIn("Criação incerta", page.args[0])
+        review = await self.click(self.keys(page)["⚙️ Configurar manualmente"])
+        await self.click(self.keys(review)["✅ Confirmar migração"])
+        self.bot.create_forum_topic.assert_awaited_once()
+        self.assertFalse(self.forum.group["topics"])
+
+    async def test_migration_rejects_destination_reserved_by_other_project(self):
+        from bot.group_migration import reserve
+        from core.telegram_settings import save_forum
+        await self.plain_origin()
+        other = dict(chat=-100778, project="b"*64, key="other", topics={})
+        save_forum(self.gate, 42, self.scope, other)
+        with self.assertRaises(DesktopError):
+            reserve(self.forum, 42, other["chat"])
+        self.assertNotIn("migration", self.forum.group)
+        reserve(self.forum, 42, -100777)
+        with self.assertRaises(DesktopError):
+            save_forum(self.gate, 42, self.scope, dict(other, chat=-100777))
+        self.bot.create_forum_topic.assert_not_called()

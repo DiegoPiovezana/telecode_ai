@@ -26,7 +26,7 @@ def detached(group, number):
 
 def configure(forum, owner, key, mode, service):
     group = forum.binding(owner, key)
-    if group.get("plain") or mode not in MODES:
+    if group.get("migration") or group.get("plain") or mode not in MODES:
         raise DesktopError(STALE)
     proof = None
     if mode != "manual":
@@ -84,7 +84,7 @@ async def isolated(forum, owner, proof):
 async def scan(forum, owner):
     group = forum.load(owner)
     mode = group.get("sync", "assist")
-    if group.get("plain") or mode not in ("assist", "auto"):
+    if group.get("migration") or group.get("plain") or mode not in ("assist", "auto"):
         return
     if "since" not in group:
         forum.save(owner, dict(group, since=int(time.time())))
@@ -181,11 +181,14 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
-            groups = [g for g in forums(prefs).values() if not g.get("plain") and g.get("sync") != "manual"]
+            groups = [g for g in forums(prefs).values() if not g.get("migration")]
             if groups and prefs.get("auto_restore", True):
                 group = groups[index % len(groups)]
                 index += 1
-                await scan(root.target(owner, group["chat"]), owner)
+                from bot.group_migration import discover
+                target = root.target(owner, group["chat"])
+                await discover(target, owner)
+                await scan(target, owner)
         except Exception as exc:
             logger.warning("Sincronização de tópicos suspensa neste ciclo (%s)", type(exc).__name__)
         finally:

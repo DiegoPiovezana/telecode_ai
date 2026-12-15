@@ -207,11 +207,20 @@ def forums(values):
     return groups
 
 
-def save_forum(gate, owner, scope, forum, *, chat=None, expected=None):
+def save_forum(gate, owner, scope, forum, *, chat=None, expected=None, source=None):
     values = preferences(gate, owner, scope)
     groups = forums(values)
     if chat is None:
         chat = forum["chat"] if forum else values["forum"]["chat"]
+    if source is not None:
+        original = groups.get(source)
+        if (not original or not forum or original["key"] != expected or original["project"] != forum["project"]
+                or original.get("migration", {}).get("chat") != chat or (source != chat and chat in groups)):
+            raise DesktopError(_INVALID)
+        if source != chat:
+            groups[chat] = groups.pop(source)
+    if any(cid != chat and g.get("migration", {}).get("chat") == chat for cid, g in groups.items()):
+        raise DesktopError(_INVALID)
     old = groups.get(chat)
     if old and (old["key"] != expected or (forum and old["project"] != forum["project"])):
         raise DesktopError("Grupo já vinculado. Confira o projeto de origem.")

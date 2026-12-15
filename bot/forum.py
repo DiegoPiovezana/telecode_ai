@@ -44,14 +44,23 @@ async def inspect_group(bot, owner, chat, *, plain=False):
     info, member, admin, count = await asyncio.gather(
         bot.get_chat(chat), bot.get_chat_member(chat, owner),
         bot.get_chat_member(chat, bot.id), bot.get_chat_member_count(chat))
+    actual = not bool(info.is_forum)
     if (info.id != chat or chat >= 0 or info.type not in ("group", "supergroup")
-            or bool(info.is_forum) == plain or (not plain and info.type != "supergroup")
+            or (not actual and info.type != "supergroup")
             or info.username or info.active_usernames or info.linked_chat_id or info.location
             or member.user.id != owner or member.status != "creator"
             or admin.user.id != bot.id or admin.status != "administrator"
-            or (not plain and not admin.can_manage_topics) or not admin.can_pin_messages or count != 2):
+            or not admin.can_pin_messages or count != 2):
         raise DesktopError(UNSAFE)
-    return title_forum(info.title)
+    if plain is not None and plain != actual:
+        raise FormatChanged(UNSAFE)
+    if not actual and not admin.can_manage_topics:
+        raise DesktopError(UNSAFE)
+    return (title_forum(info.title), actual) if plain is None else title_forum(info.title)
+
+
+class FormatChanged(DesktopError):
+    pass
 
 
 class Forum:
@@ -127,13 +136,23 @@ class Forum:
 
     async def check(self, owner, key):
         group = self.binding(owner, key)
+        from bot.group_migration import PAUSED, reserve, notify
+        if group.get("migration"):
+            raise DesktopError(PAUSED)
         try:
             await inspect_group(self.bot, owner, group["chat"], plain=group.get("plain", False))
+        except FormatChanged:
+            if reserve(self, owner, group["chat"]):
+                await notify(self, owner)
+            raise FormatChanged(PAUSED) from None
         except DesktopError:
             if self.group and self.group["key"] == key:
                 self.remove(owner)
             raise
-        return self.binding(owner, key)
+        current = self.binding(owner, key)
+        if current.get("migration"):
+            raise DesktopError(PAUSED)
+        return current
 
     async def private(self, owner, text):
         verify_scope(self.gate, owner, self.scope)
@@ -145,15 +164,13 @@ class Forum:
             return
         if group and group["chat"] != chat:
             return
-        try:
+        if group:
+            await self.check(owner, group["key"])
+            plain = group.get("plain", False)
+            name = title_forum((await self.bot.get_chat(chat)).title)
+        else:
             plain = not bool((await self.bot.get_chat(chat)).is_forum)
             name = await inspect_group(self.bot, owner, chat, plain=plain)
-            if group and plain != group.get("plain", False):
-                raise DesktopError(UNSAFE)
-        except DesktopError:
-            if group:
-                self.remove(owner)
-            raise
         if group and not topic:
             return await self.private(owner, "🗂 Grupo já autorizado\n\nUse /topicos para gerenciar conversas.")
         if not group:
@@ -341,6 +358,13 @@ class Forum:
                 notice = f"📨 {request[3]} · ID {request[1]}\n\n"
             return await panel(update, context, "🗂 Grupo privado\n\n" + notice + SETUP, buttons + links + [HOME])
         key = group["key"]
+        if action == "topics":
+            from bot.group_migration import discover
+            await discover(self, owner)
+            group = self.binding(owner, key)
+        if group.get("migration") and not (action in ("topics_remove", "topics_drop") and args == (key,)):
+            from bot.group_migration import menu
+            return await menu(self, update, context, links, action, *args)
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
@@ -482,6 +506,8 @@ class Forum:
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
             if command not in ("/refresh", "/history", "/status"):
                 return
+        if group and (bool(topic and topic > 1) == group.get("plain", False)):
+            await self.check(owner, group["key"])
         if group and group.get("plain") and not topic:
             topic = 1
         elif not topic or topic <= 1:
@@ -504,6 +530,17 @@ class Forum:
                     groups = forums(preferences(self.gate, owner, self.scope))
                     user = update.effective_user
                     message = update.effective_message
+                    if update.message and message and not message.forward_origin:
+                        before = getattr(message, "migrate_from_chat_id", None)
+                        after = getattr(message, "migrate_to_chat_id", None)
+                        if before or after:
+                            from bot.group_migration import reserve, notify as notify_move
+                            src, dest = (before, chat.id) if before else (chat.id, after)
+                            if src in groups and dest not in groups and src != dest:
+                                target = self.target(owner, src)
+                                if reserve(target, owner, dest):
+                                    await notify_move(target, owner)
+                            raise ApplicationHandlerStop
                     linking = (user and user.id == owner and update.message and message
                                and (message.text or "").strip().lower() in
                                ("/vincular", "/vincular@" + self.bot.username.lower()))
@@ -520,6 +557,8 @@ class Forum:
                     logger.warning("Operação de tópico recusada (%s)", type(exc).__name__)
                     user = update.effective_user
                     notify = (user and owner == user.id) or update.chat_member or update.my_chat_member
+                    if isinstance(exc, FormatChanged):
+                        raise ApplicationHandlerStop
                     if notify and time.monotonic() - self.last_notice > 10:
                         self.last_notice = time.monotonic()
                         detail = str(exc) if isinstance(exc, DesktopError) else "Verifique o grupo e suas permissões."
