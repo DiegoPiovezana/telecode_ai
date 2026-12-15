@@ -12,7 +12,7 @@ from core.account_desktop import AccountDesktop
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
-from core.telegram_settings import preferences, rename, set_switch, save_selection
+from core.telegram_settings import forums, preferences, rename, set_switch, save_selection
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope, write_catalog)
 from core.usage_rpc import login_destinations, retire_profile
@@ -40,16 +40,24 @@ async def manage(req):
     prefs = preferences(gate, owner, scope)
     routes = service.routes(owner)
     accounts = list_accounts(gate, owner, scope)
-    group = prefs.get("forum")
-    foreign = group and group["project"] != key
-    topics = group["topics"] if group and not foreign else {}
+    groups = forums(prefs)
+    local = {str(cid): g for cid, g in groups.items() if g["project"] == key}
+    target = data.get("group")
+    group = local.get(target) if target else next(iter(local.values()), None)
+    if target == "new":
+        group = None
+    elif target and not group and action == "panel":
+        group = next(iter(local.values()), None)
+    elif target and not group:
+        raise PanelError("Grupo indisponível neste projeto.")
+    topics = group["topics"] if group else {}
     selected = prefs.get("selection") or {}
     auto = key in prefs.get("auto_switch", [])
     restoring = prefs.get("auto_restore", True)
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, selected, prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group])
+         [a.tag for a in accounts], group, list(local)])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     if action == "panel":
         rows = []
@@ -61,11 +69,13 @@ async def manage(req):
                              active=bool(route and route.granted and selected.get("account") ==
                                          account_proof(service, owner, scope, route)),
                              granted=bool(route and route.granted)))
-        return dict(revision=revision, rows=rows, linked=bool(group and not foreign),
-                    other=bool(foreign), automatic=auto, restoring=restoring,
-                    group=str(group["chat"]) if group and not foreign else "",
+        return dict(revision=revision, rows=rows, linked=bool(group), plain=bool(group and group.get("plain")),
+                    groups=[dict(id=k, name="Grupo " + k) for k in local] +
+                           [dict(id="new", name="＋ Vincular outro grupo")],
+                    project=project.name, automatic=auto, restoring=restoring,
+                    group=str(group["chat"]) if group else "",
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
-                    topics=[dict(id=k, name="Tópico " + k + " · " +
+                    topics=[dict(id=k, name=("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
@@ -98,7 +108,7 @@ async def manage(req):
         set_switch(gate, owner, scope, key, not auto)
     elif action in ("rename", "permission", "remove"):
         require(route)
-        linked = any(t["saved"]["account"] == data["account"] for t in (group or {}).get("topics", {}).values())
+        linked = any(t["saved"]["account"] == data["account"] for g in groups.values() for t in g["topics"].values())
         if action == "rename":
             with registration_lock():
                 row = next(a for a in accounts if a.tag == route.tag)
@@ -126,8 +136,11 @@ async def manage(req):
         chats, cursor = await service.chats(owner, value or None)
         return dict(chats=[dict(id=tid, name=title_forum(name)) for tid, name in chats], cursor=cursor or "")
     else:
-        require(not foreign, "O grupo pertence a outro projeto.")
-        forum = Forum(None, service)
+        if action == "group":
+            require(enabled and not group and len(value) <= 17 and value.startswith("-") and value[1:].isascii()
+                    and value[1:].isdigit() and 0 < -int(value) < 2**52, "Informe o ID negativo do grupo.")
+            require(int(value) not in groups, "Esse grupo já pertence a um projeto. Desvincule na origem.")
+        forum = Forum(None, service, int(value) if action == "group" else (group or {}).get("chat"))
         current = forum.load(owner)
         if action == "unlink":
             require(current)
@@ -136,13 +149,12 @@ async def manage(req):
             require(current and value in topics)
             forum.save(owner, dict(current, topics={k: v for k, v in topics.items() if k != value}))
         elif action == "group":
-            require(enabled and not current and value.startswith("-100") and value[1:].isdigit(),
-                    "Informe o ID do supergrupo privado, começando por -100.")
             async with Bot(req["token"]) as bot:
                 forum.bot = bot
                 chat = int(value)
-                name = await inspect_group(bot, owner, chat)
-                forum.request = (time.monotonic(), chat, None, name, secrets.token_hex(8))
+                plain = not bool((await bot.get_chat(chat)).is_forum)
+                name = await inspect_group(bot, owner, chat, plain=plain)
+                forum.request = (time.monotonic(), chat, None, name, secrets.token_hex(8), plain)
                 await forum.authorize_group(owner, forum.request)
         elif action in ("create", "change", "attach"):
             require(enabled and current and route and route.granted and restoring,
@@ -156,15 +168,19 @@ async def manage(req):
             expected = forum.selection(owner, context)
             title = title_forum(name)
             topic = None
-            if action != "create":
+            if current.get("plain"):
+                require(action != "attach" and (old or not topics), "Desvincule primeiro a conversa do grupo.")
+                topic = 1 if old else None
+            elif action != "create":
                 require(value.isascii() and value.isdigit() and 1 < int(value) < 2**31,
                         "Informe o número do tópico, exceto o Geral.")
                 topic = int(value)
                 require(old or str(topic) not in topics)
             async with Bot(req["token"]) as bot:
                 forum.bot = bot
-                group_name = await inspect_group(bot, owner, current["chat"])
-                notice = (f"Grupo · {group_name} ({current['chat']})\nTópico · {topic or 'Novo'}\n"
+                group_name = await inspect_group(bot, owner, current["chat"], plain=current.get("plain", False))
+                destination = "Conversa do grupo" if current.get("plain") else f"Tópico · {topic or 'Novo'}"
+                notice = (f"Grupo · {group_name} ({current['chat']})\n{destination}\n"
                           f"Conversa · {title}\nConta · {route.title} · {route.label}\n\n"
                           "O título e os limites ficarão visíveis no grupo. Cada envio confirmado poderá "
                           "compartilhar o contexto original com essa conta. Continuar?")

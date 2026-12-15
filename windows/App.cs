@@ -236,6 +236,7 @@ namespace Telecode {
                 }
                 profile.Hooks = false;
             }
+            groupId = null;
             profile.Project = folder;
             profile.Input = Box("Input").IsChecked == true;
             profile.Auto = Box("Auto").IsChecked == true;

@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 class Topic:
     def __init__(self, forum, owner, group, topic, row):
         self.forum, self.owner, self.topic = forum, owner, topic
+        self.destination = None if group.get("plain") else topic
         self.key, self.chat = group["key"], group["chat"]
         self.scope, self.version, self.saved = forum.scope, row["version"], row["saved"]
         self.tid = self.saved["thread_id"]
@@ -67,11 +68,11 @@ class Topic:
     async def post(self, text, *, keyboard=None, body=None, reply=None, silent=False):
         await self.guard()
         msg = await self.bot.send_message(
-            chat_id=self.chat, message_thread_id=self.topic, text=check_visible(text),
+            chat_id=self.chat, message_thread_id=self.destination, text=check_visible(text),
             reply_markup=keyboard, protect_content=True, disable_notification=silent,
             reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None,
             **styled(text, body=body))
-        if msg.chat_id != self.chat or msg.message_thread_id != self.topic:
+        if msg.chat_id != self.chat or (self.destination is not None and msg.message_thread_id != self.destination):
             raise DesktopError("Destino do Telegram não confirmado.")
         return msg.message_id
 
@@ -233,7 +234,7 @@ class Topic:
             original = message.reply_to_message
             if (data == f"topic:{nonce}:send" and time.monotonic() - started <= PAGE_TTL
                     and original and original.message_id == source and original.chat_id == self.chat
-                    and original.message_thread_id == self.topic and original.from_user
+                    and (self.destination is None or original.message_thread_id == self.destination) and original.from_user
                     and original.from_user.id == self.owner and original.text == text):
                 await query.answer("Verificando a conversa…")
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")

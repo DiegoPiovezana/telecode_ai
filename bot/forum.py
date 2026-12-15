@@ -5,6 +5,7 @@ import logging
 import secrets
 import time
 import unicodedata
+from pathlib import Path
 
 from telegram.ext import ApplicationHandlerStop
 
@@ -15,14 +16,14 @@ from bot.topic import Topic
 from core.conversation_routes import project_key
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import preferences, save_forum
+from core.telegram_settings import preferences, save_forum, forums
 from core.usage_profiles import confirm_at_pc, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
 TOPICS = ("🗂 Tópicos", ("topics",))
-SETUP = ("Crie um supergrupo privado com tópicos, sem canal vinculado e só com você e o bot. "
+SETUP = ("Use um grupo privado com ou sem tópicos, sem canal vinculado e só com você e o bot. "
          "Você deve ser o dono. Dê ao bot as permissões de gerenciar tópicos e fixar mensagens. "
-         "Envie /vincular no Geral e confirme no privado e no PC.\n\n"
+         "Envie /vincular no grupo ou no Geral e confirme no privado e no PC.\n\n"
          "Não compartilhe convites. Quem entrar poderá ver mensagens anteriores.")
 STALE = "Vínculo alterado. Abra /topicos no privado."
 UNSAFE = "Grupo não autorizado ou permissões insuficientes. Confira /topicos no privado."
@@ -34,15 +35,16 @@ def title_forum(name):
     return text.encode("utf-16-le")[:256].decode("utf-16-le", "ignore").rstrip() or "Conversa"
 
 
-async def inspect_group(bot, owner, chat):
+async def inspect_group(bot, owner, chat, *, plain=False):
     info, member, admin, count = await asyncio.gather(
         bot.get_chat(chat), bot.get_chat_member(chat, owner),
         bot.get_chat_member(chat, bot.id), bot.get_chat_member_count(chat))
-    if (info.id != chat or chat >= 0 or info.type != "supergroup" or not info.is_forum
+    if (info.id != chat or chat >= 0 or info.type not in ("group", "supergroup")
+            or bool(info.is_forum) == plain or (not plain and info.type != "supergroup")
             or info.username or info.active_usernames or info.linked_chat_id or info.location
             or member.user.id != owner or member.status != "creator"
             or admin.user.id != bot.id or admin.status != "administrator"
-            or not admin.can_manage_topics or not admin.can_pin_messages or count != 2):
+            or (not plain and not admin.can_manage_topics) or not admin.can_pin_messages or count != 2):
         raise DesktopError(UNSAFE)
     return title_forum(info.title)
 
@@ -50,7 +52,10 @@ async def inspect_group(bot, owner, chat):
 class Forum:
     """Cada instância pertence a um único projeto e a um único pareamento por vez."""
 
-    def __init__(self, bot, desktop):
+    def __init__(self, bot, desktop, chat=None):
+        self.chat = chat
+        self.children = {}
+        self.focus = None
         self.bot, self.desktop = bot, desktop
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
@@ -58,6 +63,10 @@ class Forum:
         self.prompt_at = self.last_notice = -100
 
     def reset(self):
+        for child in self.children.values():
+            child.reset()
+        self.children.clear()
+        self.focus = None
         self.group = self.scope = self.request = None
         for session in self.sessions.values():
             session.clear()
@@ -66,9 +75,13 @@ class Forum:
     def load(self, owner):
         scope = scope_for(self.gate, owner)
         settings = preferences(self.gate, owner, scope)
-        saved = settings.get("forum")
-        if saved and saved["project"] != project_key(self.desktop.project):
-            raise DesktopError("O grupo pertence a outro projeto. Desvincule no projeto de origem.")
+        groups = forums(settings)
+        key = project_key(self.desktop.project)
+        if self.chat is None:
+            self.chat = next((g["chat"] for g in groups.values() if g["project"] == key), None)
+        saved = groups.get(self.chat)
+        if saved and saved["project"] != key:
+            raise DesktopError("Grupo associado a outro projeto.")
         if self.scope != scope:
             self.reset()
             self.scope, self.group = scope, saved
@@ -80,7 +93,13 @@ class Forum:
 
     def save(self, owner, group):
         verify_scope(self.gate, owner, self.scope)
-        save_forum(self.gate, owner, self.scope, group)
+        if group:
+            if group["project"] != project_key(self.desktop.project) or self.chat not in (None, group["chat"]):
+                raise DesktopError(STALE)
+            self.chat = group["chat"]
+            group = dict(group, path=str(self.desktop.project))
+        save_forum(self.gate, owner, self.scope, group, chat=self.chat,
+                   expected=(self.group or {}).get("key"))
         self.group = group
 
     def remove(self, owner):
@@ -88,7 +107,6 @@ class Forum:
             session.clear()
         self.sessions.clear()
         self.request = None
-        self.group = None
         self.save(owner, None)
 
     def binding(self, owner, key, topic=None, version=None):
@@ -105,7 +123,7 @@ class Forum:
     async def check(self, owner, key):
         group = self.binding(owner, key)
         try:
-            await inspect_group(self.bot, owner, group["chat"])
+            await inspect_group(self.bot, owner, group["chat"], plain=group.get("plain", False))
         except DesktopError:
             if self.group and self.group["key"] == key:
                 self.remove(owner)
@@ -123,7 +141,10 @@ class Forum:
         if group and group["chat"] != chat:
             return
         try:
-            name = await inspect_group(self.bot, owner, chat)
+            plain = not bool((await self.bot.get_chat(chat)).is_forum)
+            name = await inspect_group(self.bot, owner, chat, plain=plain)
+            if group and plain != group.get("plain", False):
+                raise DesktopError(UNSAFE)
         except DesktopError:
             if group:
                 self.remove(owner)
@@ -132,27 +153,30 @@ class Forum:
             return await self.private(owner, "🗂 Grupo já autorizado\n\nUse /topicos para gerenciar conversas.")
         if not group:
             topic = None
-        self.request = (time.monotonic(), chat, topic, name, secrets.token_hex(8))
+        self.request = (time.monotonic(), chat, topic, name, secrets.token_hex(8), plain)
         await self.private(owner, f"🗂 Pedido de vínculo · {name}\n\nAbra /topicos em até 5 minutos para conferir.")
 
     async def authorize_group(self, owner, request):
         if self.load(owner) or not request or request != self.request or time.monotonic() - request[0] > 300:
             raise DesktopError(STALE)
         self.request = None
-        _, chat, _, name, _ = request
+        _, chat, _, name, _ = request[:5]
+        plain = request[5] if len(request) > 5 else False
+        if chat in forums(preferences(self.gate, owner, self.scope)):
+            raise DesktopError("Grupo já associado a um projeto.")
         if time.monotonic() - self.prompt_at < 30:
             raise DesktopError("Aguarde 30 segundos antes de pedir outra confirmação.")
         self.prompt_at = time.monotonic()
-        if await inspect_group(self.bot, owner, chat) != name:
+        if await inspect_group(self.bot, owner, chat, plain=plain) != name:
             raise DesktopError(STALE)
-        notice = (f"Autorizar o fórum privado do Telecode AI?\n\nGrupo · {name}\nID · {chat}\n"
+        notice = (f"Autorizar o grupo privado do Telecode AI?\n\nGrupo · {name}\nID · {chat}\n"
                   f"Projeto · {self.desktop.project}\n\nOs tópicos escolhidos poderão receber títulos, "
                   "saldos e conversas. Não adicione outras pessoas nem compartilhe convites.")
         if not await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Autorizar grupo privado"):
             raise DesktopError("Grupo não autorizado no PC.")
-        if await inspect_group(self.bot, owner, chat) != name:
+        if await inspect_group(self.bot, owner, chat, plain=plain) != name:
             raise DesktopError(STALE)
-        self.save(owner, dict(chat=chat, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}))
+        self.save(owner, dict(chat=chat, plain=plain, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}))
 
     def session(self, owner, group, topic):
         row = group["topics"][str(topic)]
@@ -188,7 +212,11 @@ class Forum:
         if not old and len(topics) >= 32:
             raise DesktopError("Limite de 32 tópicos por grupo. Desvincule um tópico antes de continuar.")
         await self.check(owner, key)
-        if not topic:
+        if group.get("plain"):
+            if topic not in (None, 1) or (topic is None and topics):
+                raise DesktopError("Desvincule a conversa atual antes de trocar.")
+            topic = 1
+        elif not topic:
             created = await self.bot.create_forum_topic(chat_id=group["chat"], name=title)
             topic = created.message_thread_id
             if type(topic) is not int or topic <= 1 or str(topic) in topics:
@@ -209,9 +237,68 @@ class Forum:
             logger.warning("Fixação de tópico pendente (%s)", type(exc).__name__)
             self.binding(owner, key, topic, row["version"])
             return "⚠️ Tópico vinculado. Use /refresh nele para tentar fixar novamente."
+        if group.get("plain"):
+            return f"✅ Conversa vinculada ao grupo · {title}"
         return f"✅ Tópico {topic} vinculado · {title}\nAbra o fixado no grupo para continuar."
 
+    def persist(self, owner, scope):
+        if self.scope == scope:
+            if self.group:
+                self.save(owner, self.load(owner))
+            for child in self.children.values():
+                child.persist(owner, scope)
+
+    def target(self, owner, chat):
+        self.load(owner)
+        if chat == self.chat:
+            return self
+        saved = forums(preferences(self.gate, owner, self.scope)).get(chat)
+        if not saved:
+            if self.chat is None and not self.request:
+                self.chat = chat
+                return self
+            if chat not in self.children:
+                # Conservar só um pedido sem autorização.
+                for cid, child in list(self.children.items()):
+                    if not child.group:
+                        child.reset()
+                        del self.children[cid]
+                self.children[chat] = Forum(self.bot, self.desktop, chat)
+            return self.children[chat]
+        project = self.desktop.project
+        if saved["project"] != project_key(project):
+            project = Path(saved.get("path", ""))
+            if not project.is_absolute() or project_key(project) != saved["project"]:
+                raise DesktopError("Projeto de origem indisponível.")
+        if chat not in self.children:
+            service = self.desktop
+            if project != service.project:
+                service = self.desktop.topic_session(None)
+                service.project = project
+            self.children[chat] = Forum(self.bot, service, chat)
+        return self.children[chat]
+
     async def menu(self, update, context, action="topics", *args):
+        owner = update.effective_user.id
+        self.load(owner)
+        groups = forums(preferences(self.gate, owner, self.scope))
+        project = project_key(self.desktop.project)
+        local = [g for g in groups.values() if g["project"] == project]
+        if action == "topics_open":
+            chat, token = args
+            if not any(g["chat"] == chat and g["key"] == token for g in local):
+                raise DesktopError(STALE)
+            self.focus = chat
+            action, args = "topics", ()
+        chat = self.focus or self.chat
+        if chat in groups and groups[chat]["project"] != project:
+            raise DesktopError("Gerencie o grupo no projeto de origem.")
+        target = self.target(owner, chat) if chat else self
+        links = [(f"🗂 Grupo {g['chat']}", ("topics_open", g["chat"], g["key"]))
+                 for g in local if g["chat"] != chat]
+        return await target._menu(update, context, links, action, *args)
+
+    async def _menu(self, update, context, links, action, *args):
         owner = update.effective_user.id
         group = self.load(owner)
         context.user_data.pop("target", None)
@@ -228,7 +315,7 @@ class Forum:
             if request:
                 buttons.append(("🔐 Autorizar no PC", ("topics_approve", request)))
                 notice = f"📨 {request[3]} · ID {request[1]}\n\n"
-            return await panel(update, context, "🗂 Grupo privado\n\n" + notice + SETUP, buttons + [HOME])
+            return await panel(update, context, "🗂 Grupo privado\n\n" + notice + SETUP, buttons + links + [HOME])
         key = group["key"]
         if action == "topics_remove":
             self.binding(owner, *args)
@@ -259,7 +346,8 @@ class Forum:
             if old and (old["version"] != args[2] or old["saved"]["thread_id"] != expected["thread_id"]):
                 raise DesktopError(STALE)
             title = title_forum(context.user_data["active_name"])
-            verb = "Criar tópico" if not topic else f"Vincular ao tópico {topic}"
+            verb = ("Vincular conversa ao grupo" if group.get("plain") else
+                    "Criar tópico" if not topic else f"Vincular ao tópico {topic}")
             await self.check(owner, key)
             return await panel(update, context,
                 f"🗂 {verb}?\n\n💬 {title}\n👤 {self.desktop.route.title}\nGrupo · {group['chat']}\n\n"
@@ -269,9 +357,11 @@ class Forum:
         if action == "topics_link":
             notice = await self.link(owner, context, *args)
             group, request = self.group, None
-        lines = ["🗂 Tópicos do projeto", f"Grupo · {group['chat']} · {len(group['topics'])} tópicos", "",
+        lines = ["🗂 " + self.desktop.project.name, f"Grupo · {group['chat']} · {len(group['topics'])} tópicos", "",
                  "Para criar ou trocar a conta, escolha /accounts e abra a conversa em /chats. "
                  "Para usar um tópico existente, envie /vincular dentro dele. A conta de cada tópico fica fixa."]
+        if group.get("plain"):
+            lines = [lines[0], f"Grupo · {group['chat']}", "Uma conversa por grupo sem tópicos."]
         if notice:
             lines += ["", notice]
         buttons = []
@@ -288,20 +378,22 @@ class Forum:
             if tid == saved["thread_id"]:
                 found = True
                 label = context.user_data.get("active_name") or label
-                buttons.append(("👤 Atualizar conta do tópico " + number, ("topics_preview", key, topic, row["version"])))
+                buttons.append(("👤 Atualizar conta" if group.get("plain") else "👤 Atualizar conta do tópico " + number, ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
             lines.append(f"• {number} · {label[:20]} · {account[:24]}")
             buttons.append((f"❌ Desvincular {number} · {label[:24]}", ("topics_remove", key, topic, row["version"])))
-        if tid and not found:
+        if tid and not found and not (group.get("plain") and group["topics"]):
             if request and request[2] and str(request[2]) not in group["topics"]:
                 buttons.insert(0, (f"🔗 Vincular ao tópico {request[2]}", ("topics_preview", key, request[2], request[4])))
-            buttons.insert(0, ("➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
-        buttons += [CHATS, ("🔓 Desvincular grupo", ("topics_remove", key)), HOME]
+            buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
+        buttons += links + [CHATS, ("🔓 Desvincular grupo", ("topics_remove", key)), HOME]
         await panel(update, context, "\n".join(lines), buttons)
 
     async def refresh_usage(self, owner, scope, balances, started):
         if self.scope != scope:
             return
+        for child in list(self.children.values()):
+            await child.refresh_usage(owner, scope, balances, started)
         for session in list(self.sessions.values()):
             route = session.service.route
             if route and route.tag in balances and session.view:
@@ -348,7 +440,11 @@ class Forum:
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
             if command not in ("/refresh", "/history", "/status"):
                 return
-        if not group or not topic or topic <= 1 or str(topic) not in group["topics"]:
+        if group and group.get("plain") and not topic:
+            topic = 1
+        elif not topic or topic <= 1:
+            return
+        if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
         await self.session(owner, group, topic).handle(context, message, query, command)
@@ -360,9 +456,24 @@ class Forum:
             return
         try:
             owner = self.gate.paired_user_id()
-            if owner and chat.type == "supergroup":
+            if owner and chat.type in ("group", "supergroup"):
                 try:
-                    await self.handle(update, context, owner, chat.id)
+                    self.load(owner)
+                    groups = forums(preferences(self.gate, owner, self.scope))
+                    user = update.effective_user
+                    message = update.effective_message
+                    linking = (user and user.id == owner and update.message and message
+                               and (message.text or "").strip().lower() in
+                               ("/vincular", "/vincular@" + self.bot.username.lower()))
+                    if chat.id not in groups and not linking and not (
+                            chat.id == self.chat or chat.id in self.children):
+                        raise ApplicationHandlerStop
+                    target = self.target(owner, chat.id)
+                    await target.handle(update, context, owner, chat.id)
+                    if linking and target.desktop is self.desktop and (target.group or target.request):
+                        self.focus = chat.id
+                except ApplicationHandlerStop:
+                    raise
                 except Exception as exc:
                     logger.warning("Operação de tópico recusada (%s)", type(exc).__name__)
                     user = update.effective_user

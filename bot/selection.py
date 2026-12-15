@@ -54,8 +54,7 @@ def remember(context, owner, *, scope=None, enabled=None):
     save_selection(service.gate, owner, scope, saved, enabled=enabled)
     if enabled and "forum" in data:
         forum = data["forum"]
-        if forum.scope == scope and forum.group:
-            forum.save(owner, forum.load(owner))
+        forum.persist(owner, scope)
 
 
 def forget_route(service, owner, route):

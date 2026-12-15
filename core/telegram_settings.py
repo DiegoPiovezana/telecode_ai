@@ -151,8 +151,9 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         if type(enabled) is not bool or values.get("auto_restore", True) == enabled:
             raise DesktopError("Permissão alterada. Abra o menu novamente.")
         values["auto_restore"] = enabled
-        if not enabled and values.get("forum"):
-            values["forum"]["topics"] = {}
+        if not enabled:
+            for group in forums(values).values():
+                group["topics"] = {}
     elif not values.get("auto_restore", True) or values.get("selection") == selection:
         return
     if selection and values.get("auto_restore", True):
@@ -191,10 +192,39 @@ def set_alerts(gate, owner, scope, enabled):
     _save(gate, owner, scope, values)
 
 
-def save_forum(gate, owner, scope, forum):
+def forums(values):
+    """Conserve o primeiro vínculo de versões anteriores e rejeite IDs ambíguos."""
+    groups = {}
+    records = ([values["forum"]] if values.get("forum") else []) + values.get("more_forums", [])
+    for item in records:
+        chat = item["chat"]
+        if type(chat) is not int or chat >= 0 or chat in groups:
+            raise DesktopError(_INVALID)
+        groups[chat] = item
+    return groups
+
+
+def save_forum(gate, owner, scope, forum, *, chat=None, expected=None):
     values = preferences(gate, owner, scope)
+    groups = forums(values)
+    if chat is None:
+        chat = forum["chat"] if forum else values["forum"]["chat"]
+    old = groups.get(chat)
+    if old and (old["key"] != expected or (forum and old["project"] != forum["project"])):
+        raise DesktopError("Grupo já vinculado. Confira o projeto de origem.")
+    if expected and not old:
+        raise DesktopError(_INVALID)
     if forum is None:
-        values.pop("forum", None)
+        groups.pop(chat, None)
     else:
-        values["forum"] = forum if values.get("auto_restore", True) else dict(forum, topics={})
+        if forum["chat"] != chat:
+            raise DesktopError(_INVALID)
+        groups[chat] = forum if values.get("auto_restore", True) else dict(forum, topics={})
+    records = list(groups.values())
+    values.pop("forum", None)
+    values.pop("more_forums", None)
+    if records:
+        values["forum"] = records[0]
+        if len(records) > 1:
+            values["more_forums"] = records[1:]
     _save(gate, owner, scope, values)

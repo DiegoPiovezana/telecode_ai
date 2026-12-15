@@ -117,3 +117,15 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         for op in ("group", "chats", "create", "select"):
             with self.assertRaises(admin.PanelError):
                 await self.call(op, panel, "123")
+
+    async def test_group_cannot_be_claimed_by_another_project(self):
+        other = self.project / "another"
+        other.mkdir()
+        save_forum(self.gate, 42, self.scope,
+                   dict(chat=-98, key="other", project=admin.project_key(other), topics={}))
+        panel = await self.call("panel")
+        self.assertFalse(panel["linked"])
+        self.assertNotIn("-98", str(panel))
+        with self.assertRaises(admin.PanelError):
+            await self.call("group", panel, "-98")
+        self.assertEqual(preferences(self.gate, 42, self.scope)["forum"]["chat"], -98)

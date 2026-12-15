@@ -372,3 +372,65 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replies[0]["message_thread_id"], 12)
         self.assertTrue(replies[0]["protect_content"])
         self.assertFalse(self.service.outbox.busy())
+
+    async def test_plain_group_one_conversation_no_topic_creation(self):
+        self.info.is_forum = False
+        self.info.type = "group"
+        update = self.incoming("/vincular", topic=None)
+        update.effective_chat.type = "group"
+        await self.dispatch_group(update)
+        await self.click(self.keys(await self.command("/topicos"))["🔐 Autorizar no PC"])
+        await self.enter()
+        preview = await self.click(self.keys(await self.command("/topicos"))["🔗 Vincular conversa ao grupo"])
+        await self.click(self.keys(preview)["Vincular conversa ao grupo"])
+        self.bot.create_forum_topic.assert_not_called()
+        self.assertEqual(list(self.forum.group["topics"]), ["1"])
+        self.assertIsNone(list(self.sent.values())[-1]["message_thread_id"])
+        await self.group("/refresh", topic=None)
+        self.assertIn("Mensagem original", list(self.sent.values())[-1]["text"])
+        self.bot.get_chat_member_count.return_value = 3
+        await self.group("/refresh", topic=None)
+        self.assertIsNone(self.forum.group)
+
+    async def test_two_groups_same_topic_id_independent_and_revoke_one(self):
+        first = await self.create()
+        self.info.id = -100333
+        await self.group("/vincular", chat=-100333, topic=None)
+        await self.click(self.keys(await self.command("/topicos"))["🔐 Autorizar no PC"])
+        preview = await self.click(self.keys(await self.command("/topicos"))["➕ Criar tópico da conversa"])
+        await self.click(self.keys(preview)["Criar tópico"])
+        second = self.forum.children[-100333].sessions[12]
+        self.assertIsNot(first, second)
+        self.assertNotEqual(first.key, second.key)
+        self.assertEqual(first.service._executor, second.service._executor)
+        self.assertEqual(list(self.sent.values())[-1]["chat_id"], -100333)
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        await self.group("/refresh", chat=-100333)
+        self.assertEqual(list(self.sent.values())[-1]["chat_id"], -100333)
+        self.bot.get_chat_member_count.return_value = 3
+        await self.group("/refresh", chat=-100333)
+        self.assertIsNone(self.forum.children[-100333].group)
+        self.info.id = -100222
+        self.bot.get_chat_member_count.return_value = 2
+        await self.group("/refresh")
+        self.assertEqual(list(self.sent.values())[-1]["chat_id"], -100222)
+        self.assertIn("Mensagem original", list(self.sent.values())[-1]["text"])
+
+    async def test_router_uses_signed_project_after_private_project_switch(self):
+        await self.create()
+        other = self.service.topic_session(None)
+        other.project = self.service.project / "outro"
+        other.project.mkdir()
+        root = Forum(self.bot, other)
+        self.assertIsNone(root.load(42))
+        routed = root.target(42, -100222)
+        self.assertEqual(routed.desktop.project, self.service.project)
+        self.assertIs(routed.desktop._executor, other._executor)
+        self.assertIs(routed.desktop.outbox, other.outbox)
+        self.assertIsNone(other.route)
+        self.assertEqual(routed.load(42)["chat"], -100222)
+        with self.assertRaises(DesktopError):
+            Forum(self.bot, other, -100222).load(42)
+        with self.assertRaises(DesktopError):
+            root.save(42, self.forum.group)
+        self.assertEqual(self.forum.load(42)["chat"], -100222)

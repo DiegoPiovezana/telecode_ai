@@ -22,7 +22,9 @@ namespace Telecode {
         public string group { get; set; }
         public string cursor { get; set; }
         public bool linked { get; set; }
-        public bool other { get; set; }
+        public Choice[] groups { get; set; }
+        public bool plain { get; set; }
+        public string project { get; set; }
         public bool restoring { get; set; }
         public bool automatic { get; set; }
         public Choice[] rows { get; set; }
@@ -33,7 +35,7 @@ namespace Telecode {
     }
     sealed partial class Shell {
         PanelData panel;
-        string cursor, quotaRevision;
+        string cursor, quotaRevision, groupId;
         DateTime lastQuery;
         bool loading;
         ComboBox ListBoxFor(string name) { return Find<ComboBox>(name); }
@@ -46,10 +48,11 @@ namespace Telecode {
             var demo = new Choice { name="Trabalho", kind="Business", id="a", granted=true, label="t***@example.org" };
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
-                linked=true, restoring=true, group="-1001234567890", revision="demo",
+                linked=true, restoring=true, group="-1001234567890", project="Exemplo",
+                groups=new []{new Choice{id="-1001234567890", name="Grupo -1001234567890"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0","Limites indisponíveis"} };
 #else
-            var options = new { op=op, value=value, revision=panel == null ? null : panel.revision,
+            var options = new { group=groupId, op=op, value=value, revision=panel == null ? null : panel.revision,
                 account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
             using (var child = new Worker(profile, "admin", null, options)) {
                 string result = await child.Read(null);
@@ -82,16 +85,23 @@ namespace Telecode {
                 Btn("Add").IsEnabled = panel.browsers.Length > 0;
                 Btn("Switch").Content = panel.automatic ? "Desativar troca automática" : "Ativar troca automática";
                 Btn("Switch").IsEnabled = profile.Input;
-                Label("Topics").Text = panel.linked ? "Grupo privado · " + panel.topics.Length + (panel.topics.Length == 1 ? " tópico" : " tópicos") : "Vincular grupo privado";
-                Label("TopicHelp").Text = panel.other ? "O grupo está vinculado a outro projeto." :
-                    !profile.Input ? "Habilite os envios em Meu bot → Configurar." :
-                    !panel.linked ? "Crie um supergrupo privado com tópicos, só você e o bot. Dê ao bot acesso para gerir tópicos e fixar mensagens. Informe o ID iniciado por -100." :
+                groupId = panel.linked ? panel.group : "new";
+                Fill("GroupList",panel.groups);
+                ListBoxFor("GroupList").SelectedItem = panel.groups.First(g=>g.id==groupId);
+                Label("Topics").Text = "Projeto · " + panel.project;
+                Label("TopicHelp").Text = !profile.Input ? "Habilite os envios em Meu bot → Configurar." :
+                    !panel.linked ? "Informe o ID negativo de um grupo privado só com você e o bot. Você deve ser o dono. Autorize o bot a fixar mensagens e, se houver tópicos, a gerenciá-los." :
                     !panel.restoring ? "Ative a retomada automática para vincular conversas." :
-                    "Selecione a conta de envio e a conversa original. O título e os saldos aparecerão no grupo.";
+                    panel.plain ? "Grupo sem tópicos. Vincule uma conversa deste projeto ao grupo inteiro." :
+                    "Selecione a conta e a conversa deste projeto. O título e os saldos aparecerão no grupo.";
+                Btn("CreateTopic").Content = panel.plain ? "Vincular conversa ao grupo" : "Criar tópico com o nome da conversa";
+                Find<StackPanel>("ExistingTopic").Visibility = panel.plain ? Visibility.Collapsed : Visibility.Visible;
+                Label("LinkedTopics").Text = panel.plain ? "Conversa do grupo" : "Tópicos vinculados";
+                Btn("Detach").Content = panel.plain ? "Desvincular conversa" : "Desvincular tópico";
                 Find<TextBox>("GroupId").Text = panel.group;
                 Find<TextBox>("GroupId").IsReadOnly = panel.linked;
                 Btn("GroupAction").Content = panel.linked ? "Desvincular grupo" : "Vincular grupo";
-                Btn("GroupAction").IsEnabled = !panel.other && (panel.linked || profile.Input);
+                Btn("GroupAction").IsEnabled = panel.linked || profile.Input;
                 Find<StackPanel>("TopicTools").Visibility = panel.linked ? Visibility.Visible : Visibility.Collapsed;
                 Fill("TopicAccount",panel.rows.Where(r=>r.granted).ToArray());
                 Fill("TopicList",panel.topics);
@@ -166,7 +176,11 @@ namespace Telecode {
                 Say(op=="add" ? "Conclua o login no PC e confirme o espaço. O bot aguardará o fim do cadastro." :
                     "Aguarde a conclusão e confira se há uma confirmação no PC.");
                 var result = await Admin(op,value,account,chat);
-                if (result != null) feedback = result.message;
+                if (result != null) {
+                    feedback = result.message;
+                    if (op == "group") groupId = value;
+                    if (op == "unlink") groupId = null;
+                }
                 await LoadAccounts();
             } finally { if (resume && !closing) Start(); }
             if (feedback != null) {
@@ -175,10 +189,17 @@ namespace Telecode {
             }
         }
         void BindAdmin() {
+            ListBoxFor("GroupList").SelectionChanged += async (s,e)=>{
+                var selected = Selected("GroupList");
+                if (loading || locked || selected == null || selected.id == groupId) return;
+                groupId = selected.id;
+                await Run(LoadAccounts);
+            };
             ListBoxFor("AccountList").SelectionChanged += (s,e)=>Details();
             ListBoxFor("TopicAccount").SelectionChanged += (s,e)=>ClearChats();
             ListBoxFor("ChatList").SelectionChanged += (s,e)=>{
-                Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = Selected("ChatList") != null;
+                Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = Selected("ChatList") != null &&
+                    panel != null && (!panel.plain || panel.topics.Length == 0);
             };
             Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = false;
             var tabs = Find<TabControl>("ManageTabs");
