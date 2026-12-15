@@ -181,15 +181,19 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
-            groups = [g for g in forums(prefs).values() if not g.get("migration")]
+            groups = list(forums(prefs).values())
             if groups:
                 group = groups[index % len(groups)]
                 index += 1
                 from bot.group_migration import discover
                 target = root.target(owner, group["chat"])
-                await discover(target, owner)
-                if prefs.get("auto_restore", True):
-                    await scan(target, owner)
+                if group.get("migration"):
+                    from bot.group_migration import notify
+                    await notify(target, owner)
+                else:
+                    await discover(target, owner)
+                    if prefs.get("auto_restore", True):
+                        await scan(target, owner)
         except Exception as exc:
             logger.warning("Sincronização de tópicos suspensa neste ciclo (%s)", type(exc).__name__)
         finally:

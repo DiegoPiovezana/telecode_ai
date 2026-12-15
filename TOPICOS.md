@@ -29,9 +29,11 @@ A migração só reconhece mudança de ID informada por uma mensagem de serviço
 
 Durante a revisão, o bot mantém o cadastro anterior suspenso, descarta confirmações de envio e exige sessão e histórico originais válidos. A migração não inicia turnos. Conclua envios pendentes antes de confirmar. As regras de retenção de **Permissões** continuam valendo.
 
+Se a migração ficar pausada por falta de permissões, confira o aviso no privado. No grupo, toque no nome → Editar → Administradores → bot. Habilite as permissões indicadas, salve e toque em **Verificar permissões** no privado. A verificação periódica avisa quando o grupo estiver pronto. A migração continua exigindo confirmação.
+
 ## Pesquisar e vincular em lote
 
-No Telegram, selecione a conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **🔎 Pesquisar e vincular**. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Vincular** e revise a lista e a conta antes de confirmar. Uma nova pesquisa limpa a seleção.
+No Telegram, selecione a conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **➕ Novo tópico · buscar conversa** no grupo com tópicos ou **🔎 Pesquisar e vincular** no grupo comum. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Revisar seleção** e confira a conta antes de tocar em **Criar tópico** ou **Criar N tópicos**. Cada conversa marcada gera um tópico com o mesmo nome. O ID do tópico é o número atribuído pelo Telegram dentro daquele grupo. Uma nova pesquisa limpa a seleção.
 
 No Windows, abra **Contas e tópicos → Tópicos**, escolha grupo e conta, digite o título e clique em **Pesquisar**. Deixe a busca vazia para listar recentes. Clique para marcar ou desmarcar e use **Criar tópicos**. A alteração aguarda o bot ficar livre. Um tópico já existente recebe uma conversa por vez.
 
@@ -56,7 +58,7 @@ A sincronização automática registra a tentativa antes de pedir a criação ao
 3. Escolha **Criar tópico da conversa** e confira o título e a conta. Ao confirmar, o bot cria o tópico com o nome da sessão e fixa os saldos de 5h e semanal com um botão. O título é ajustado ao limite do Telegram. Na próxima leitura com atualização do fixado, o bot acompanha mudanças do título nos tópicos criados por ele nesta versão. Tópicos preexistentes mantêm o próprio nome.
 4. Para aproveitar um tópico que você criou, envie `/vincular` dentro dele antes de abrir `/topicos` no privado. Selecione **Vincular ao tópico** e confirme. O Geral fica fora dos vínculos. Se a criação der erro ou demorar, confira o grupo e o painel antes de repetir. Se o tópico já existir sem vínculo, use esse mesmo procedimento.
 
-O vínculo usa o identificador e a árvore da conversa, inclusive quando duas sessões têm nomes iguais. O bot não cria cópia da conversa nem resume o contexto. Cada conversa pode ter um único tópico naquele grupo. O bot lista oito vínculos por página, sem o antigo teto de 32. Continuam valendo as restrições do Telegram. Use os botões de grupo em `/topicos` para trocar o grupo administrado no projeto. Para trocar a conta de apenas um tópico, selecione o novo perfil em `/accounts`, reabra a mesma conversa e use **Atualizar conta do tópico** em `/topicos`. A troca automática do chat privado não muda os perfis dos tópicos.
+O vínculo usa o identificador e a árvore da conversa, inclusive quando duas sessões têm nomes iguais. O bot não cria cópia da conversa nem resume o contexto. Cada conversa pode ter um único tópico naquele grupo. O bot lista oito vínculos por página, sem o antigo teto de 32. Continuam valendo as restrições do Telegram. Use os botões de grupo em `/topicos` para trocar o grupo administrado no projeto. Para trocar a conta de apenas um tópico, selecione o novo perfil em `/accounts`, reabra a mesma conversa e use **Atualizar conta** em `/topicos`. A troca automática do chat privado não muda os perfis dos tópicos.
 
 ## Sugestões de comandos
 

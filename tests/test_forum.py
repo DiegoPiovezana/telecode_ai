@@ -303,7 +303,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.prepare(0)
         await self.command("/refresh")
         page = await self.command("/topicos")
-        preview = await self.click(self.keys(page)["👤 Atualizar conta do tópico 12"])
+        preview = await self.click(self.keys(page)["👤 Atualizar conta · Original"])
         await self.click(self.keys(preview)["Vincular ao tópico 12"])
         second = self.forum.sessions[12]
         self.assertIsNot(first, second)
@@ -316,7 +316,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.a.start_turn.assert_not_called()
         self.b.start_turn.assert_not_called()
         page = await self.command("/topicos")
-        preview = await self.click(self.keys(page)["❌ Desvincular 12 · Original"])
+        preview = await self.click(self.keys(page)["❌ Desvincular · Original"])
         await self.click(self.keys(preview)["Desvincular"])
         with self.assertRaises(DesktopError):
             await second.guard()
@@ -441,12 +441,12 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.authorize()
         self.b.thread["name"] = "Ações simples"
         page = await self.command("/topicos")
-        await self.click(self.keys(page)["🔎 Pesquisar e vincular"])
+        await self.click(self.keys(page)["➕ Novo tópico · buscar conversa"])
         page = await self.command("ACOES")
         page = await self.click(self.keys(page)["▫️ Ações simples · original"])
-        page = await self.click(self.keys(page)["Vincular (1)"])
+        page = await self.click(self.keys(page)["Revisar seleção (1)"])
         self.bot.create_forum_topic.assert_not_called()
-        confirm = self.keys(page)["Confirmar vínculo"]
+        confirm = self.keys(page)["Criar tópico"]
         await self.click(confirm)
         await self.click(confirm)
         self.bot.create_forum_topic.assert_awaited_once()
@@ -819,3 +819,55 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             await self.click(self.keys(page)[self.service.routes(42)[0].title])
         self.assertIs(self.forum.sessions[12], first)
         self.a.start_turn.assert_not_called()
+
+    async def test_migration_permission_notice_retry_and_recovery(self):
+        from bot.group_migration import notify
+        saved = await self.plain_origin()
+        original = self.bot.get_chat_member.side_effect
+        def missing(chat, uid):
+            row = original(chat, uid)
+            if uid == self.bot.id:
+                row.can_pin_messages = row.can_manage_topics = False
+            return row
+        self.bot.get_chat_member.side_effect = missing
+        await self.group("/refresh", topic=17)
+        notice = list(self.sent.values())[-1]
+        self.assertEqual(notice["chat_id"], 42)
+        self.assertTrue(notice["protect_content"])
+        for label in ("Fixar mensagens", "Gerenciar tópicos", "Administradores", "/topicos"):
+            self.assertIn(label, notice["text"])
+        count = len(self.sent)
+        await notify(self.forum, 42)
+        self.assertEqual(len(self.sent), count)
+        page = await self.click(notice["reply_markup"].inline_keyboard[0][0].callback_data)
+        retry = self.keys(page)["🔄 Verificar permissões"]
+        self.assertEqual(self.forum.group["topics"]["1"]["saved"], saved)
+        self.bot.create_forum_topic.assert_not_called()
+        self.bot.get_chat_member.side_effect = original
+        page = await self.click(retry)
+        self.assertIn("Migrar grupo", page.args[0])
+        await notify(self.forum, 42)
+        await notify(self.forum, 42)
+        self.assertEqual(len(self.sent), count+1)
+        self.bot.create_forum_topic.assert_not_called()
+
+    async def test_topic_card_identifies_topic_and_creation(self):
+        await self.create()
+        page = await self.command("/topicos")
+        self.assertIn("1 tópico vinculado", page.args[0])
+        self.assertIn("\n\n💬 Original\n👤 Conta 2", page.args[0])
+        self.assertIn("ID do tópico · 12", page.args[0])
+        picker = await self.click(self.keys(page)["➕ Novo tópico · buscar conversa"])
+        self.assertIn("Cada uma terá seu próprio tópico", picker.args[0])
+        self.assertIn("🕓 Listar recentes", self.keys(picker))
+
+    async def test_missing_admin_without_permission_attributes(self):
+        await self.plain_origin()
+        original = self.bot.get_chat_member.side_effect
+        self.bot.get_chat_member.side_effect = lambda chat, uid: (
+            NS(user=NS(id=uid), status="member") if uid == self.bot.id else original(chat, uid))
+        page = await self.command("/topicos")
+        self.assertIn("Adicionar como administrador", page.args[0])
+        self.assertIn("Gerenciar tópicos", page.args[0])
+        self.assertIn("migration", self.forum.group)
+        self.bot.create_forum_topic.assert_not_called()

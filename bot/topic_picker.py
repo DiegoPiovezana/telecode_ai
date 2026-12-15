@@ -12,7 +12,8 @@ async def picker(forum, update, context, action, key, *args):
     owner = update.effective_user.id
     group = forum.binding(owner, key)
     service = forum.desktop
-    target = f"{service.project.name} · Grupo {group['chat']}"
+    plain = group.get("plain")
+    target = f"📁 {service.project.name}\nGrupo · {group['chat']}"
     if action == "topics_pick_mode":
         return await panel(update, context, f"⚙️ Sincronização\n{target}\n\n"
                            "Assistida · pergunta no privado.\nAutomática · publica o título e os limites no grupo.\n"
@@ -33,8 +34,9 @@ async def picker(forum, update, context, action, key, *args):
                            [("Confirmar", ("topics_pick_set", key, proof, mode)), TOPICS])
     if action == "topics_pick_search":
         context.user_data["topic_search"] = key, proof, time.monotonic() + PAGE_TTL
-        return await panel(update, context, f"🔎 Pesquisar conversas\n{target}\n\nDigite parte do título. "
-                           "O texto da pesquisa fica fora da conversa do Codex.",
+        heading = "🔎 Buscar conversa" if plain else "➕ Criar tópicos"
+        hint = "Escolha uma conversa." if plain else "Marque até cinco conversas. Cada uma terá seu próprio tópico."
+        return await panel(update, context, f"{heading}\n\n{target}\n\nDigite parte do título ou toque em Listar recentes.\n\n{hint}",
                            [("🕓 Listar recentes", ("topics_pick_query", key, proof, "")), TOPICS])
     if args[0] != proof:
         raise DesktopError(STALE)
@@ -55,10 +57,11 @@ async def picker(forum, update, context, action, key, *args):
         if action == "topics_pick_review":
             batch = await preview(forum, owner, service, chosen)
             titles = "\n".join(f"• {name} · {saved['thread_id'][-8:]}" for saved, name, _ in batch)
-            return await panel(update, context, f"🔗 Confirmar vínculo\n{target}\n\n{titles}\n\n"
+            verb = "Confirmar vínculo" if plain else "Criar tópico" if len(batch) == 1 else f"Criar {len(batch)} tópicos"
+            return await panel(update, context, f"🔗 {verb}?\n\n{target}\n\n{titles}\n\n"
                                "O título e os limites ficarão visíveis no grupo. Cada envio confirmado "
                                "poderá compartilhar o histórico original com esta conta.",
-                               [("Confirmar vínculo", ("topics_pick_apply", key, proof, batch)), TOPICS])
+                               [(verb, ("topics_pick_apply", key, proof, batch)), TOPICS])
         if action == "topics_pick_toggle":
             tid = args[6]
             chosen = tuple(i for i in chosen if i != tid) if tid in chosen else (*chosen, tid)
@@ -86,7 +89,7 @@ async def picker(forum, update, context, action, key, *args):
     if offset+8 < len(rows) or cursor:
         buttons.append(("➡️ Próximas", button("page", offset+8)))
     if chosen:
-        buttons.append((f"Vincular ({len(chosen)})", button("review", offset)))
+        buttons.insert(0, (f"Revisar seleção ({len(chosen)})", button("review", offset)))
     buttons += [("🔎 Nova pesquisa", ("topics_pick_search", key)), TOPICS]
-    await panel(update, context, f"🔎 {target}\n\n" + (
-        f"Selecionadas · {len(chosen)}/{limit}\n🔗 Já vinculada" if rows else "Nenhuma conversa encontrada."), buttons)
+    await panel(update, context, f"🔎 Escolha as conversas\n\n{target}\n\n" + (
+        f"Selecionadas · {len(chosen)}/{limit}\n\n▫️ Toque para marcar\n🔗 Já vinculada" if rows else "Nenhuma conversa encontrada."), buttons)

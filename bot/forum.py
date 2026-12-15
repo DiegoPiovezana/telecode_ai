@@ -50,14 +50,31 @@ async def inspect_group(bot, owner, chat, *, plain=False):
             or (not actual and info.type != "supergroup")
             or info.username or info.active_usernames or info.linked_chat_id or info.location
             or member.user.id != owner or member.status != "creator"
-            or admin.user.id != bot.id or admin.status != "administrator"
-            or not admin.can_pin_messages or count != 2):
+            or admin.user.id != bot.id or admin.status in ("left", "kicked") or count != 2):
         raise DesktopError(UNSAFE)
     if plain is not None and plain != actual:
         raise FormatChanged(UNSAFE)
-    if not actual and not admin.can_manage_topics:
-        raise DesktopError(UNSAFE)
+    missing = []
+    if admin.status != "administrator":
+        missing.append("Adicionar como administrador")
+    if not getattr(admin, "can_pin_messages", False):
+        missing.append("Fixar mensagens")
+    if not actual and not getattr(admin, "can_manage_topics", False):
+        missing.append("Gerenciar tópicos")
+    if missing:
+        raise MissingPermissions(missing)
     return (title_forum(info.title), actual) if plain is None else title_forum(info.title)
+
+
+class MissingPermissions(DesktopError):
+    def __init__(self, missing):
+        self.missing = tuple(missing)
+        super().__init__("🔐 Permissões necessárias\n\n" + "\n".join("• " + item for item in missing) +
+                         "\n\nNo Telegram, abra o grupo e toque no nome dele.\n"
+                         "1. Abra Editar → Administradores.\n"
+                         "2. Selecione o bot ou adicione-o como administrador.\n"
+                         "3. Ative as permissões acima e salve.\n\n"
+                         "Volte ao privado e abra /topicos para conferir.")
 
 
 class FormatChanged(DesktopError):
@@ -76,6 +93,7 @@ class Forum:
         self.scope = self.group = self.request = None
         self.sessions = {}
         self.menu_key, self.menu_due = None, 0
+        self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
 
     def reset(self):
@@ -147,11 +165,16 @@ class Forum:
         if group.get("migration"):
             raise DesktopError(PAUSED)
         try:
-            await inspect_group(self.bot, owner, group["chat"], plain=group.get("plain", False))
+            self.group_name = await inspect_group(self.bot, owner, group["chat"], plain=group.get("plain", False))
         except FormatChanged:
             if reserve(self, owner, group["chat"]):
                 await notify(self, owner)
             raise FormatChanged(PAUSED) from None
+        except MissingPermissions as exc:
+            if self.group and self.group["key"] == key:
+                await self.unlink(owner)
+                await self.private(owner, f"{exc}\n\nGrupo desvinculado por segurança. Após corrigir, use /vincular no grupo.")
+            raise
         except DesktopError:
             if self.group and self.group["key"] == key:
                 await self.unlink(owner)
@@ -206,6 +229,7 @@ class Forum:
         if await inspect_group(self.bot, owner, chat, plain=plain) != name:
             raise DesktopError(STALE)
         self.save(owner, dict(chat=chat, plain=plain, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}, since=int(time.time())))
+        self.group_name = name
         await register(self, owner, self.group)
 
     def session(self, owner, group, topic):
@@ -380,7 +404,12 @@ class Forum:
             self.binding(owner, args[0])
         if action == "topics_remove":
             self.binding(owner, *args)
-            dest = "grupo e todos os vínculos" if len(args) == 1 else f"tópico {args[1]}"
+            dest = "grupo e todos os vínculos"
+            if len(args) > 1:
+                dest = "conversa do grupo" if group.get("plain") else f"tópico #{args[1]}"
+                session = self.sessions.get(args[1])
+                if session and session.name:
+                    dest += " · " + title_forum(session.name)
             return await panel(update, context,
                                f"🔓 Desvincular {dest}?\n\nAs mensagens e os fixados já publicados permanecem no Telegram.",
                                [("Desvincular", ("topics_drop", *args)), TOPICS])
@@ -417,21 +446,22 @@ class Forum:
         if action == "topics_link":
             notice = await self.link(owner, context, *args)
             group, request = self.group, None
-        lines = ["🗂 " + self.desktop.project.name, f"Grupo · {group['chat']} · {len(group['topics'])} tópicos", "",
-                 "Para criar ou trocar a conta, escolha /accounts e abra a conversa em /chats. "
-                 "Para usar um tópico existente, envie /vincular dentro dele. A conta de cada tópico fica fixa."]
-        if group.get("plain"):
-            lines = [lines[0], f"Grupo · {group['chat']}", "Uma conversa por grupo sem tópicos."]
+        plain = group.get("plain")
+        size = len(group["topics"])
+        count = "1 tópico vinculado" if size == 1 else f"{size} tópicos vinculados"
+        lines = ["🗂 " + (self.group_name or "Grupo privado")[:70], "📁 Projeto · " + self.desktop.project.name,
+                 "Grupo sem tópicos" if plain else count]
         if notice:
             lines += ["", notice]
         buttons = []
         tid = context.user_data.get("selected")
         from bot.topic_sync import MODES
         mode = group.get("sync", "assist")
-        if not group.get("plain"):
+        if not plain or not size:
+            buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
+                            ("topics_pick_search", key)))
+        if not plain:
             buttons.append(("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)))
-        if not group.get("plain") or not group["topics"]:
-            buttons.append(("🔎 Pesquisar e vincular", ("topics_pick_search", key)))
         items = list(group["topics"].items())
         found = any(row["saved"]["thread_id"] == tid for _, row in items)
         page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
@@ -443,23 +473,35 @@ class Forum:
                   for r in self.desktop.routes(owner) if r.granted}
         if group.get("sync_account"):
             sync_name = labels.get(group["sync_account"]["account"], "Revogada")
-            lines.append("👤 Sincronização · " + sync_name)
+            lines.extend(["", "⚙️ Conta de sincronização", sync_name])
+        if not plain:
+            lines += ["", "➕ Novo tópico", "Busque uma conversa ou escolha uma recente. O bot cria o tópico com o mesmo título."]
+        if len(items) > 8:
+            lines += ["", f"Página {page+1} de {(len(items)+7)//8}"]
         for number, row in items[page*8:page*8+8]:
             saved = row["saved"]
             topic = int(number)
             session = self.sessions.get(topic)
             name = session.name if session else None
-            label = name or "Conversa " + saved["thread_id"][:8]
             if tid == saved["thread_id"]:
-                label = context.user_data.get("active_name") or label
-                buttons.append(("👤 Atualizar conta" if group.get("plain") else "👤 Atualizar conta do tópico " + number, ("topics_preview", key, topic, row["version"])))
+                name = context.user_data.get("active_name") or name
+            label = title_forum(name) if name else "Tópico #" + number if not plain else "Conversa do grupo"
+            short = label[:26] + ("…" if len(label) > 26 else "")
+            if tid == saved["thread_id"]:
+                buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
+                                ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
-            lines.append(f"• {number} · {label[:20]} · {account[:24]}")
-            buttons.append((f"❌ Desvincular {number} · {label[:24]}", ("topics_remove", key, topic, row["version"])))
+            lines.extend(["", "💬 " + label[:64], "👤 " + account])
+            if not plain and name:
+                lines.append("ID do tópico · " + number)
+            buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))
         if tid and not found and not (group.get("plain") and group["topics"]):
             if request and request[2] and str(request[2]) not in group["topics"]:
                 buttons.insert(0, (f"🔗 Vincular ao tópico {request[2]}", ("topics_preview", key, request[2], request[4])))
             buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
+        if not plain:
+            lines.extend(["", "Já criou um tópico? Envie /vincular dentro dele."])
+        lines.extend(["", f"ID do grupo · {group['chat']}"])
         buttons += links + [CHATS, ("🔓 Desvincular grupo", ("topics_remove", key)), HOME]
         await panel(update, context, "\n".join(lines), buttons)
 

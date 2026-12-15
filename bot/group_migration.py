@@ -6,12 +6,12 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from bot.desktop_panels import panel
 from bot.desktop_ui import HOME
-from bot.forum import TOPICS, STALE, inspect_group, title_forum, title_hash
+from bot.forum import TOPICS, STALE, MissingPermissions, inspect_group, title_forum, title_hash
 from bot.selection import account_proof, restore_snapshot, snapshot
 from core.conversation_routes import project_key
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import copy_allowed, forums, preferences, save_forum
-from core.usage_profiles import confirm_at_pc
+from core.usage_profiles import confirm_at_pc, verify_scope
 
 PAUSED = "Grupo em migração. Abra /topicos no privado para revisar o novo formato."
 
@@ -44,9 +44,32 @@ async def notify(forum, owner):
         target += f" → {move['chat']}"
     text = (f"🔄 Alteração de grupo detectada\n📁 {forum.desktop.project.name}\nGrupo · {target}\n\n"
             "Vínculos suspensos. Revise a migração no privado ou abra /topicos no projeto de origem.")
-    button = InlineKeyboardButton("🗂 Revisar migração", callback_data="migrate:" + move["token"])
+    label = "🗂 Revisar migração"
+    state = "ready"
+    try:
+        await destination(forum, owner, move["token"])
+    except MissingPermissions as exc:
+        text = f"⏸ Migração pausada\n📁 {forum.desktop.project.name}\nGrupo · {target}\n\n{exc}"
+        state = exc.missing
+        label = "🔄 Verificar permissões"
+    except Exception:
+        text = (f"⏸ Migração pausada\n📁 {forum.desktop.project.name}\nGrupo · {target}\n\n"
+                "Não foi possível validar o grupo. Confira se ele é privado e contém apenas você e o bot. "
+                "Revise as permissões em Administradores e abra /topicos.")
+        state = "unknown"
+    verify_scope(forum.gate, owner, forum.scope)
+    if (forum.load(owner) or {}).get("migration") != move:
+        return
+    if state == "ready" and forum.migration_notice and forum.migration_notice[0] == move["token"]:
+        text = (f"✅ Grupo verificado\n📁 {forum.desktop.project.name}\nGrupo · {target}\n\n"
+                "Revise a conversa e confirme a migração.")
+    stamp = (move["token"], state)
+    if forum.migration_notice == stamp:
+        return
+    button = InlineKeyboardButton(label, callback_data="migrate:" + move["token"])
     await forum.bot.send_message(chat_id=owner, text=text, reply_markup=InlineKeyboardMarkup([[button]]),
                                  protect_content=not copy_allowed(forum.gate, owner))
+    forum.migration_notice = stamp
 
 
 async def open_notice(update, context, data):
@@ -94,7 +117,12 @@ async def menu(forum, update, context, links, action, *args):
     token = move["token"]
     if action != "topics" and (not args or args[0] != token):
         raise DesktopError(STALE)
-    group, chat, name, plain = await destination(forum, owner, token)
+    try:
+        group, chat, name, plain = await destination(forum, owner, token)
+    except MissingPermissions as exc:
+        return await panel(update, context, f"⏸ Migração pausada\n📁 {forum.desktop.project.name}\n\n{exc}",
+                           [("🔄 Verificar permissões", ("topics_open", forum.chat, forum.group["key"])),
+                            ("🔓 Desvincular grupo", ("topics_remove", forum.group["key"])), *links, HOME])
     rows = group["topics"]
     same = plain == group.get("plain", False)
     header = (f"🔄 Migrar grupo · {name}\n📁 {forum.desktop.project.name}\n"
