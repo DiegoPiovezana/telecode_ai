@@ -353,7 +353,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn(" fim", self.sent[max(self.sent)]["text"])
 
     async def test_completed_reply_only_in_original_topic(self):
+        from core.telegram_settings import set_copy
         session = await self.create()
+        set_copy(self.gate, 42, self.scope, True)
 
         async def complete(tid, client, text):
             self.b.turn["items"] = [

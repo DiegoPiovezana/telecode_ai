@@ -20,7 +20,7 @@ from core.conversation_routes import project_key
 from core.desktop_alerts import Activity, activity, live_status
 from core.desktop_profiles import login
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import alerts_enabled, set_alerts
+from core.telegram_settings import alerts_enabled, set_alerts, set_copy
 
 
 class AlertTests(unittest.IsolatedAsyncioTestCase):
@@ -77,6 +77,17 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await self.service.permission(42, self.service.routes(42)[1], False)
         with self.assertRaises(DesktopError):
             await self.click(key)
+
+    async def test_copy_for_alert_and_opened_history(self):
+        set_copy(self.gate, 42, self.scope, True)
+        await self.tick()
+        self.rows[self.tid] = replace(self.item, status="completed")
+        await self.tick()
+        sent = self.bot.send_message.await_args
+        self.assertFalse(sent.kwargs["protect_content"])
+        await self.click(self.keys(sent)["💬 Abrir conversa"])
+        self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
+        self.assertIn("Mensagem original", self.message.reply_text.await_args.args[0])
 
     async def test_waiting_changes_and_legacy_visibility(self):
         self.rows[self.tid] = replace(self.item, tag=None)

@@ -8,6 +8,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity
 from telegram.error import BadRequest
 
 from core.desktop import check_visible
+from core.telegram_settings import copy_allowed
 
 HOME = ("🏠 Menu principal", ("home",))
 CHATS = ("💬 Conversas", ("list", None))
@@ -162,7 +163,11 @@ def styled(text, *, body=None):
     return dict(entities=entities, parse_mode=None, disable_web_page_preview=True)
 
 
-async def edit(message, text, *, body=None, **kwargs):
+async def edit(message, text, *, gate, owner, body=None, **kwargs):
+    # A permissão pode mudar enquanto o Codex ou uma confirmação no PC está em andamento.
+    protect = not copy_allowed(gate, owner)
+    if bool(getattr(message, "has_protected_content", None)) != protect:
+        return await message.reply_text(text, protect_content=protect, **styled(text, body=body), **kwargs)
     try:
         return await message.edit_text(text, **styled(text, body=body), **kwargs)
     except BadRequest as exc:

@@ -6,6 +6,7 @@ from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationHandlerStop
 
 from core.access_key import AccessGate
+from core.telegram_settings import copy_allowed
 from bot.private_menu import register_private, remove_private, saved_pin
 
 
@@ -36,6 +37,7 @@ async def authorize(update, context):
     data = context.application.bot_data
     service = data.get("desktop")
     if command == "/lock":
+        protect = not copy_allowed(gate, owner)
         pin = saved_pin(gate, owner)
         gate.unpair()
         if "forum" in data:
@@ -51,7 +53,7 @@ async def authorize(update, context):
         if "private_commands" in data:
             await remove_private(context.bot, owner, pin)
         await update.message.reply_text("🔐 <b>Acesso revogado</b>\n\nPara voltar, pareie novamente no PC.",
-                                        parse_mode="HTML", protect_content=True)
+                                        parse_mode="HTML", protect_content=protect)
         raise ApplicationHandlerStop
     if command == "/unlock":
         try:
@@ -59,7 +61,7 @@ async def authorize(update, context):
         except Exception:
             pass
         await context.bot.send_message(chat_id=user.id, text="🔐 O pareamento é feito no PC.\nNão envie chaves aqui.",
-                                       protect_content=True)
+                                       protect_content=not copy_allowed(gate, owner))
         raise ApplicationHandlerStop
     if service is not None and "active_pin" in data:
         try:

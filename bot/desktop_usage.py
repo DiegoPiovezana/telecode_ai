@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 PROMPT_INTERVAL = 30
 
 
-async def respond(message, text, keyboard=None, *, protect=True):
-    await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
+async def respond(message, gate, owner, text, keyboard=None):
+    await message.reply_text(text, protect_content=not copy_allowed(gate, owner), reply_markup=keyboard, **styled(text))
 
 
 def pages(blocks, priority=True):
@@ -62,20 +62,20 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         if destination:
             prompt = ("Aguarde o aviso de cópia antes de colar o link no PC. A cópia substituirá a anterior."
                       if destination == "copy" else "Confira a conta e escolha o espaço na janela aberta no PC.")
-            await respond(message, "🔐 Confirme no PC em até 90 segundos\n\n"
+            await respond(message, gate, owner, "🔐 Confirme no PC em até 90 segundos\n\n"
                           f"{prompt}\n\nConfira o cadastro no computador. Não envie códigos, senhas ou links aqui.")
             verify_scope(gate, owner, scope)
 
             async def copied():
                 verify_scope(gate, owner, scope)
-                await respond(message, "📋 Link copiado no PC\n\n"
+                await respond(message, gate, owner, "📋 Link copiado no PC\n\n"
                               f"Cole na barra de endereço de uma janela deste PC em até {COPY_SECONDS} segundos. "
                               "Não compartilhe o link.")
 
             tag, kind = await enroll(gate, owner, scope, from_telegram=True, destination=destination, on_copied=copied)
             name = registered_name(gate, owner, scope, tag)
             verify_scope(gate, owner, scope)
-            await respond(message, f"✅ Conta conectada para limites\n\n👤 {name} · {workspace_label(kind)}\n\n"
+            await respond(message, gate, owner, f"✅ Conta conectada para limites\n\n👤 {name} · {workspace_label(kind)}\n\n"
                           "Em Contas, escolha um apelido e autorize o projeto para enviar mensagens.", back)
             return
         project = project_key(service.project) if hasattr(type(service), "routes") else None
@@ -88,12 +88,12 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         parts = list(pages(blocks, priority))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
-            await respond(message, part, protect=not copy_allowed(gate, owner))
+            await respond(message, gate, owner, part)
         verify_scope(gate, owner, scope)
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("📈 Gráficos de consumo", "charts")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
-        await respond(message, parts[-1], keyboard, protect=not copy_allowed(gate, owner))
+        await respond(message, gate, owner, parts[-1], keyboard)
         if target and target[2] in balances:
             verify_scope(gate, owner, scope)
             await refresh_pin(context, owner, target=target, started=started, balances=balances[target[2]])
@@ -106,7 +106,7 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         except DesktopError:
             return
         notice = str(exc) if isinstance(exc, DesktopError) else "Operação indisponível. Confira o PC."
-        await respond(message, "⚠️ Não foi possível concluir\n\n" + notice, back)
+        await respond(message, gate, owner, "⚠️ Não foi possível concluir\n\n" + notice, back)
 
 
 async def usage_command(update, context, *, enrollment_scope=None, destination=None):
@@ -133,7 +133,7 @@ async def usage_command(update, context, *, enrollment_scope=None, destination=N
     now = time.monotonic()
     current = data.get("usage_task")
     if current and not current.done():
-        await respond(update.effective_message, "⏳ Já há uma consulta ou cadastro em andamento.")
+        await respond(update.effective_message, data["desktop"].gate, user.id, "⏳ Já há uma consulta ou cadastro em andamento.")
         return
     if add:
         if now - data.get("usage_prompt", -PROMPT_INTERVAL) < PROMPT_INTERVAL:

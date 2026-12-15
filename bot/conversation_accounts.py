@@ -10,7 +10,7 @@ from bot.selection import forget_route, remember
 from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import project_key, verify_route
-from core.telegram_settings import set_switch, switch_enabled
+from core.telegram_settings import copy_allowed, set_switch, switch_enabled
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.limit_display import order_key
@@ -136,7 +136,7 @@ async def permission_prompt(service, owner, row, grant, message):
         text = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a permissão no PC."
     verify_scope(service.gate, owner, row.scope)
     await edit(message, "🔐 Permissões do projeto\n\n" + text,
-               reply_markup=quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]]))
+               gate=service.gate, owner=owner, reply_markup=quick_keys([[("👤 Contas", "accounts"), ("🏠 Menu", "home")]]))
 
 
 async def handle_route(update, context, action, args, panel):
@@ -215,16 +215,17 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         if isinstance(exc, ConversationBusy):
             return await on_busy(str(exc))
         error = str(exc) if isinstance(exc, DesktopError) else "Confira /status antes de repetir."
-        await edit(message, "⚠️ Envio não concluído\n\n" + error)
+        await edit(message, "⚠️ Envio não concluído\n\n" + error, gate=service.gate, owner=owner)
         return
     verify_scope(service.gate, owner, row.scope)
     running = service.running
     worker = running[1] if running and running[0].client_id == client_id else None
     try:
-        await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
-                   "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
+        updated = await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
+                   "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.",
+                             gate=service.gate, owner=owner)
         if automatic:
-            await receive(service, owner, revision.thread_id, client_id, message)
+            await receive(service, owner, revision.thread_id, client_id, updated or message)
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
@@ -236,5 +237,5 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                 except DesktopError:
                     notice = None
                 if notice and context.bot_data.get("interaction") is interaction:
-                    await context.bot.send_message(chat_id=owner, protect_content=True,
+                    await context.bot.send_message(chat_id=owner, protect_content=not copy_allowed(service.gate, owner),
                                                    text=notice + "\n\nUse /refresh para continuar.")

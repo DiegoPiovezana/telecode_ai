@@ -20,7 +20,7 @@ from core.desktop_alerts import activity, live_status
 from core.desktop_events import EventTail
 from core.desktop_profiles import profile, workspace_label
 from core.desktop_rpc import DesktopError, canonical_id
-from core.telegram_settings import alerts_enabled, names
+from core.telegram_settings import alerts_enabled, copy_allowed, names
 from core.usage_profiles import account_emails, list_accounts, scope_for
 
 logger = logging.getLogger(__name__)
@@ -107,7 +107,7 @@ async def open_alert(update, context, panel, token, cursor=None, index=0):
     context.user_data.pop("editing_alias", None)
     context.user_data.pop("restored_at", None)
     await panel(update, context, f"💬 {' '.join(title.split())[:72]}\n👁 Somente leitura · {index + 1}/{len(pages)}"
-                f"\n\n{pages[index].text}", buttons + [ACCOUNTS, HOME])
+                f"\n\n{pages[index].text}", buttons + [ACCOUNTS, HOME], body=pages[index])
 
 
 class Alerts:
@@ -328,7 +328,8 @@ class Alerts:
                     text += f"\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n{status.risk}"
                 keyboard = quick_keys([[("👤 Contas", "accounts")]])
             try:
-                await self.app.bot.send_message(chat_id=owner, text=text, protect_content=True,
+                await self.app.bot.send_message(chat_id=owner, text=text,
+                                                protect_content=not copy_allowed(service.gate, owner),
                                                 reply_markup=keyboard, **styled(text))
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)

@@ -16,7 +16,7 @@ from bot.topic import Topic
 from core.conversation_routes import project_key
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import preferences, save_forum, forums
+from core.telegram_settings import copy_allowed, preferences, save_forum, forums
 from core.usage_profiles import confirm_at_pc, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ class Forum:
 
     async def private(self, owner, text):
         verify_scope(self.gate, owner, self.scope)
-        await self.bot.send_message(chat_id=owner, text=text, protect_content=True, **styled(text))
+        await self.bot.send_message(chat_id=owner, text=text, protect_content=not copy_allowed(self.gate, owner), **styled(text))
 
     async def request_link(self, owner, chat, topic):
         group = self.load(owner)

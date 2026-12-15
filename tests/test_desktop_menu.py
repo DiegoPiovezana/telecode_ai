@@ -163,28 +163,61 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.click(allow))
         self.assertFalse(copy_allowed(self.gate, 42))
         enable = self.keys(await self.click("nav:privacy"))["📋 Permitir cópia e encaminhamento"]
-        controls = await self.click(enable)
+        self.bot.send_message.return_value = SimpleNamespace(message_id=701)
+        self.assertIsNone(await self.click(enable))
+        controls = self.message.reply_text.await_args
         self.assertTrue(copy_allowed(self.gate, 42))
         self.assertIn("Cópia permitida", controls.args[0])
+        self.assertFalse(controls.kwargs["protect_content"])
         self.assertIsNone(await self.click(enable))
         self.assertIsNone(await self.click("nav:current", protected=True))
         history = self.message.reply_text.await_args
         self.assertFalse(history.kwargs["protect_content"])
         self.assertIn("Mensagem original", history.args[0])
-        self.assertTrue(self.bot.send_message.await_args.kwargs["protect_content"])
+        self.assertFalse(self.bot.send_message.await_args.kwargs["protect_content"])
+        self.bot.unpin_chat_message.assert_awaited_once_with(chat_id=42, message_id=700)
+        self.assertEqual(preferences(self.gate, 42, self.scope)["pin"], 701)
         self.assertIn("Mensagem original", (await self.click("nav:current", protected=False)).args[0])
-        self.assertIsNone(await self.click("nav:accounts", protected=False))
-        accounts = self.message.reply_text.await_args
-        self.assertTrue(accounts.kwargs["protect_content"])
+        accounts = await self.click("nav:accounts", protected=False)
         self.assertIn(self.b.email, accounts.args[0])
-        self.assertFalse((await self.command("/refresh")).kwargs["protect_content"])
-        self.assertTrue((await self.command("confirmar")).kwargs["protect_content"])
-        controls = await self.click("nav:privacy")
-        await self.click(self.keys(controls)["🔒 Bloquear cópia"])
+        for command in ("/menu", "/help", "/chats", "/accounts", "/status", "/refresh", "confirmar"):
+            self.assertFalse((await self.command(command)).kwargs["protect_content"], command)
+        controls = await self.click("nav:privacy", protected=False)
+        self.bot.send_message.return_value = SimpleNamespace(message_id=702)
+        await self.click(self.keys(controls)["🔒 Bloquear cópia"], protected=False)
         self.assertFalse(copy_allowed(self.gate, 42))
-        self.assertIsNone(await self.click("nav:current", protected=False))
+        self.assertTrue(self.bot.send_message.await_args.kwargs["protect_content"])
+        self.bot.unpin_chat_message.assert_awaited_with(chat_id=42, message_id=701)
+        self.assertTrue(self.message.reply_text.await_args.kwargs["protect_content"])
+        self.assertIsNone(await self.click("nav:accounts", protected=False))
         self.assertTrue(self.message.reply_text.await_args.kwargs["protect_content"])
         self.b.start_turn.assert_not_called()
+
+    async def test_protection_reenabled_while_waiting_for_answer(self):
+        message = AsyncMock()
+        message.has_protected_content = False
+        with (patch.object(self.service, "status", return_value=("completed", "resposta")),
+              patch("bot.desktop.asyncio.sleep", new=AsyncMock())):
+            await receive_reply(self.service, 42, "original", "r1", message)
+        message.edit_text.assert_not_called()
+        self.assertTrue(message.reply_text.await_args.kwargs["protect_content"])
+
+    async def test_copy_for_account_edit_and_legacy_pin(self):
+        await self.enter()
+        set_copy(self.gate, 42, self.scope, True)
+        self.bot.send_message.return_value = SimpleNamespace(message_id=901)
+        pin = ActivePin(self.bot, self.service)
+        await pin.update(42, self.ctx.user_data["link"], "Original")
+        self.bot.unpin_chat_message.assert_awaited_once_with(chat_id=42, message_id=700)
+        self.assertFalse(self.bot.send_message.await_args.kwargs["protect_content"])
+        self.bot.send_message.reset_mock()
+        await ActivePin(self.bot, self.service).update(42, self.ctx.user_data["link"], "Original")
+        self.bot.send_message.assert_not_called()
+        options = await self.click("nav:aliases", protected=False)
+        account = next(v for k,v in self.keys(options).items() if "Business" in k)
+        self.assertIsNone(await self.click(account, protected=True))
+        self.assertIn(self.b.email, self.message.reply_text.await_args.args[0])
+        self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
 
     async def test_copy_permission_is_signed_and_resets_with_pairing(self):
         set_copy(self.gate, 42, self.scope, True)
@@ -215,7 +248,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await usage_command(self.update, self.ctx)
             await self.data["usage_task"]
         self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
-        self.assertTrue((await self.command("/accounts")).kwargs["protect_content"])
+        self.assertFalse((await self.command("/accounts")).kwargs["protect_content"])
 
     async def test_read_only_buttons_survive_new_panels_with_a_bounded_lifetime(self):
         with patch("bot.desktop_panels.time") as clock:

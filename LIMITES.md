@@ -49,7 +49,7 @@ Com 24 horas úteis, o cálculo combina as taxas de consumo semanal das últimas
 
 Se o tempo necessário ultrapassar o disponível, o painel sinaliza risco de sobrar saldo. A previsão inclui a espera conhecida pela renovação de 5h quando essa janela está zerada. O bônus do reset bancado só afeta a ordem. A projeção considera as pausas e todo o uso refletido no saldo, inclusive fora do Telegram. Mudanças de rotina e leituras esparsas podem reduzir a precisão.
 
-Com [alertas ativos](COMANDOS.md#alertas-do-desktop), o monitor aproveita as consultas periódicas, normalmente a cada cinco minutos. Envia o aviso protegido ao dono e guarda o último prazo avisado por conta para evitar repetições após reinício. A entrega depende do bot em execução e de uma leitura válida antes da renovação. O bot nunca cria tarefas para esgotar saldo.
+Com [alertas ativos](COMANDOS.md#alertas-do-desktop), o monitor aproveita as consultas periódicas, normalmente a cada cinco minutos. Envia o aviso no privado do dono conforme a [preferência de cópia](COMANDOS.md#cópia-de-mensagens) e guarda o último prazo avisado por conta para evitar repetições após reinício. A entrega depende do bot em execução e de uma leitura válida antes da renovação. O bot nunca cria tarefas para esgotar saldo.
 
 ## Dados consultados
 

@@ -86,10 +86,9 @@ async def show_privacy(update, context):
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
-                "Vale para históricos, respostas e limites abertos neste chat. Ao liberar a cópia, "
-                "o Telegram também permite salvar e encaminhar essas mensagens.\n\n"
-                "Contas, confirmações e o fixado continuam protegidos. Mensagens anteriores não mudam. "
-                "Use /refresh para reabrir a conversa com a nova opção.",
+                "A cópia libera também o encaminhamento de todos os painéis privados, inclusive e-mails "
+                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado. "
+                "Grupos continuam protegidos. Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
                 buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
 
 
@@ -363,9 +362,11 @@ async def receive_reply(service, user_id, tid, client_id, message):
                         text, body = result_text(state, answer)
                         if body is not None and copy_allowed(service.gate, user_id):
                             await message.reply_text(text, protect_content=False, **styled(text, body=body))
-                            await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.")
+                            if not getattr(message, "has_protected_content", None):
+                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.",
+                                           gate=service.gate, owner=user_id)
                         else:
-                            await edit(message, text, body=body)
+                            await edit(message, text, gate=service.gate, owner=user_id, body=body)
                     return
     except TimeoutError:
         return  # /status pode ser consultado depois. Não repetir a escrita.
@@ -422,6 +423,7 @@ async def dispatch(update, context):
                 remember(context, user_id, scope=args[0], enabled=args[1])
             if action == "set_copy":
                 set_copy(service.gate, user_id, *args)
+                await refresh_pin(context, user_id)
             return await show_privacy(update, context)
         if action == "help":
             return await show_help(update, context)
@@ -513,7 +515,7 @@ async def dispatch(update, context):
                 async def on_busy(notice):
                     # Uma resposta tardia não deve invalidar um painel mais recente.
                     if context.user_data.get("panel") is not checking:
-                        return await edit(message, notice)
+                        return await edit(message, notice, gate=service.gate, owner=user_id)
                     await panel(update, context, notice, [
                         ("Atualizar conversa", ("read", revision.thread_id, None, 0, revision)),
                         ("Escolher outra conversa", ("list", None)),
@@ -617,7 +619,9 @@ async def safe_dispatch(update, context):
         logger.warning("Operação do Desktop não concluída (%s)", type(exc).__name__)
         notice = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a operação local."
         text = "⚠️ Não foi possível concluir\n\n" + notice + "\n\nConfira /status antes de repetir qualquer envio."
-        await update.effective_message.reply_text(text, protect_content=True, **styled(text))
+        gate = context.bot_data["desktop"].gate
+        await update.effective_message.reply_text(text, protect_content=not copy_allowed(gate, update.effective_user.id),
+                                                  **styled(text))
 
 
 def build_desktop_application(token, desktop):

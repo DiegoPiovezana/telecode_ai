@@ -236,6 +236,15 @@ class ActivePin:
             else:
                 text = "Telecode AI"
             action = _action(self.service, view, route, balances)
+            # Fixados anteriores à 1.5.1 eram sempre protegidos. Uma edição
+            # não troca a proteção. Substituir apenas o atalho assinado deste bot.
+            settings = preferences(gate, owner, scope)
+            if settings["pin"] != mid:
+                return
+            copyable = settings.get("allow_copy", False)
+            old = None
+            if view and mid and settings.get("pin_copy", False) != copyable:
+                old, mid = mid, None
             key = (scope, mid, text, action)
             options = dict(chat_id=owner, text=text, reply_markup=quick_keys([[action]], "pin"), **styled(text))
             if mid and key != self.last:
@@ -250,9 +259,16 @@ class ActivePin:
                         raise
             if not mid and view:
                 verify_scope(gate, owner, scope)
-                message = await self.bot.send_message(**options, protect_content=True, disable_notification=True)
+                message = await self.bot.send_message(**options, protect_content=not copyable, disable_notification=True)
                 mid = message.message_id
-                save_pin(gate, owner, scope, mid)
+                if old:
+                    verify_scope(gate, owner, scope)
+                    await self.bot.pin_chat_message(chat_id=owner, message_id=mid, disable_notification=True)
+                    self.pinned = scope, mid
+                save_pin(gate, owner, scope, mid, copyable=copyable)
+                if old and old != mid:
+                    verify_scope(gate, owner, scope)
+                    await self.bot.unpin_chat_message(chat_id=owner, message_id=old)
             self.last = (scope, mid, text, action)
             if view and (scope, mid) != self.pinned:
                 verify_scope(gate, owner, scope)

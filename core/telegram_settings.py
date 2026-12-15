@@ -45,7 +45,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if type(values.get("allow_copy", False)) is not bool:
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -124,9 +124,10 @@ def rename(gate, owner, scope, expected, text):
     return labels.get(expected.tag)
 
 
-def save_pin(gate, owner, scope, message_id):
+def save_pin(gate, owner, scope, message_id, *, copyable=False):
     values = preferences(gate, owner, scope)
     values["pin"] = message_id
+    values["pin_copy"] = copyable
     _save(gate, owner, scope, values)
 
 
