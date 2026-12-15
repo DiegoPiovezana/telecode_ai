@@ -102,6 +102,7 @@ async def show_help(update, context):
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
+                "📈 /consumo · Gráficos, ranking e comparação semanal.\n"
                 "📊 /usage · Consulte limites e renovações.\n"
                 f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
                 "🔐 /lock · Revogue o pareamento.\n🏠 /menu · Volte ao início.",
@@ -457,6 +458,9 @@ async def dispatch(update, context):
             return await handle_release(update, context, action, args, panel)
         if action == "accounts":
             return await show_accounts(update, context, *args)
+        if action in ("charts", "chart"):
+            from bot.usage_charts import charts
+            return await charts(update, context, panel, *args)
         if action == "usage":
             return await usage_command(update, context)
         if action in ("permission", "choose"):
@@ -555,6 +559,9 @@ async def dispatch(update, context):
         return await finish_alias(update, context, panel, scope, row, text)
     if cmd == "/topicos" and "forum" in context.bot_data:
         return await context.bot_data["forum"].menu(update, context)
+    if cmd == "/consumo":
+        from bot.usage_charts import charts
+        return await charts(update, context, panel)
     if cmd == "/accounts":
         return await show_accounts(update, context)
     if cmd == "/help":
@@ -628,10 +635,14 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         await stop_alerts(application)
+        stats = application.bot_data.pop("stats_task", None)
+        if stats:
+            stats.cancel()
+            await asyncio.gather(stats, return_exceptions=True)
         tasks = list(application.bot_data.get("reply_tasks", ()))
         for task in tasks:
             task.cancel()

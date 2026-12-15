@@ -15,6 +15,7 @@
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
 | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/consumo` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 

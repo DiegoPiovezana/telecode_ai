@@ -66,6 +66,11 @@ def record(gate, owner, scope, tag, now, root=None):
         if state.get("end") and state["end"] <= now:
             for key in ("end", "points", "notified"):
                 state.pop(key, None)
+        cutoff = now - 14 * 86400
+        if "history" in state:
+            state["history"] = [p for p in state["history"] if p[0] >= cutoff]
+        if "turns" in state:
+            state["turns"] = {k: v for k, v in state["turns"].items() if v >= cutoff}
         yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)
@@ -97,12 +102,46 @@ def configure(gate, owner, scope, row, expected, mode, value):
     return plan
 
 
-def estimate(state, week, end, now):
+def measured_rate(history, now):
+    """Ponderar taxas por faixa de idade. Não cruzar recargas nem lacunas longas."""
+    bands = ((24, .50), (72, .25), (168, .15), (336, .10))
+    totals = [[0., 0., 0] for _ in bands]
+    for (a, start, end, *_), (b, stop, reset, *_) in zip(history, history[1:]):
+        if not 0 < b - a <= 6 * 3600 or abs(end - reset) > 300 or stop > start or start <= 0:
+            continue
+        for i, (age, _) in enumerate(bands):
+            if now - (a + b) / 2 <= age * 3600:
+                totals[i][0] += (b - a) / 3600
+                totals[i][1] += start - stop
+                totals[i][2] += start > stop
+                break
+    if sum(t[0] for t in totals) < 24:
+        return None
+    weighted = weights = 0
+    for (_, weight), (hours, spent, drops) in zip(bands, totals):
+        if hours < 2:
+            continue
+        if drops < 3 or spent < 5:
+            hours += 6
+            spent += 600 / WEEKLY_USE_HOURS
+        weighted += weight * spent / hours
+        weights += weight
+    return min(168, max(5, 100 * weights / weighted)) if weighted else None
+
+
+def estimate(state, week, end, now, short=None):
     """Uma leitura por intervalo de 15 minutos. Ignorar aumentos e fronteiras de ciclo."""
     now = int(now)
     points = state.get("points", [])
     if points and now < points[-1][0]:
         return WEEKLY_USE_HOURS, False
+    if "history" not in state:
+        state["history"] = [[t, value, state["end"], None] for t, value in points]
+    history = state["history"]
+    history = [p for p in history if now - p[0] <= 14 * 86400]
+    if not history or now - history[-1][0] >= 900 or abs(history[-1][2] - end) > 300:
+        history.append([now, week, end, short])
+    state["history"] = history
     if state.get("end") and abs(end - state["end"]) > 300:
         points = []
         if (state.get("plan") or [None])[0] == "fixed":
@@ -113,6 +152,9 @@ def estimate(state, week, end, now):
     if not points or now - points[-1][0] >= 900:
         points.append([now, week])
     state.update(points=points, end=end)
+    rate = measured_rate(history, now)
+    if rate is not None:
+        return rate, True
     hours = (now - points[0][0]) / 3600
     spent = points[0][1] - week
     drops = sum(a[1] > b[1] for a, b in zip(points, points[1:]))
@@ -139,7 +181,10 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
             if week is not None and end and end > now:
                 try:
                     with record(gate, owner, scope, tag, now, root) as state:
-                        hours, measured = estimate(state, week, end, now)
+                        other = bucket.get("secondary" if key == "primary" else "primary")
+                        short = (_window(other, now)[0] if isinstance(other, dict)
+                                 and other.get("windowDurationMins") == 300 else None)
+                        hours, measured = estimate(state, week, end, now, short)
                         target = effective_target(state.get("plan"), end)
                         return availability(data, now, target=target, hours_full=hours, measured=measured)
                 except (sqlite3.Error, OSError, ValueError, TypeError, DesktopError):

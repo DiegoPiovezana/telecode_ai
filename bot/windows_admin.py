@@ -63,6 +63,22 @@ async def manage(req):
          [a.tag for a in accounts], group, list(local), plans])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
+    if action == "charts":
+        from base64 import b64encode
+        from core.token_history import accounts as chart_accounts
+        from core.usage_charts import MODES, report
+        code = data.get("refId") or "all"
+        require(code in ("all", "unknown") or code in deadline_ids)
+        tag = deadline_ids[code].tag if code in deadline_ids else code
+        mode, days = data.get("value", "").split("/")
+        require(mode.isdigit() and int(mode) in range(len(MODES)) and days in ("7", "14"))
+        png = await asyncio.to_thread(report, service, owner, scope, int(mode), tag, int(days))
+        require(accounts == list_accounts(gate, owner, scope))
+        options = [dict(refId="all", name="Todas as contas")]
+        labels = chart_accounts(gate, owner, scope)
+        options.extend(dict(refId=ref, name=labels[a.tag]) for ref, a in deadline_ids.items())
+        options.append(dict(refId="unknown", name="Sem atribuição"))
+        return dict(image=b64encode(png).decode("ascii"), rows=options)
     if action == "panel":
         rows = []
         for i, (ref, a) in enumerate(deadline_ids.items(), 1):

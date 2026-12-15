@@ -298,6 +298,8 @@ class AccountDesktop(Desktop):
                     async with asyncio.timeout(900):
                         await self._watch(rpc, turn_id, owner, route, tid)
                         await self._bound(rpc, owner, route)
+                    from core.token_history import note_turn
+                    await asyncio.to_thread(note_turn, self.gate, owner, route, tid, turn_id)
         except Exception as exc:
             if isinstance(exc, ConversationBusy) and not attempted:
                 logger.info("Envio recusado por conversa em uso.")

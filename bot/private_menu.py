@@ -22,6 +22,7 @@ DESKTOP_COMMANDS = [
     BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
     BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),
     BotCommand("accounts", "👤 Adicionar, nomear e escolher contas"),
+    BotCommand("consumo", "📈 Histórico de tokens e gráficos de consumo"),
     BotCommand("usage", "📊 Limites, renovações e resets"),
     BotCommand("help", "❔ Como usar o bot"),
     BotCommand("id", "🪪 Consultar meu ID do Telegram"),

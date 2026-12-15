@@ -21,6 +21,7 @@ namespace Telecode {
         public string Title { get { return name + " · " + kind; } }
     }
     public sealed class PanelData {
+        public string image { get; set; }
         public string revision { get; set; }
         public string message { get; set; }
         public string group { get; set; }
@@ -50,6 +51,10 @@ namespace Telecode {
         async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null) {
 #if TEST
             await Task.CompletedTask;
+            if (op == "charts") return new PanelData {
+                image = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","chart-0.png"))),
+                rows = new [] { new Choice { refId="all", name="Todas as contas" } }
+            };
             var demo = new Choice { name="Trabalho", mode="lead", deadline="24", kind="Business", id="a", granted=true, label="t***@example.org" };
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
@@ -219,7 +224,66 @@ namespace Telecode {
                 if (feedback != "Alteração salva.") Info(feedback);
             }
         }
+        byte[] chartPng;
+        void ClearChart() {
+            chartPng = null;
+            Btn("SaveChart").IsEnabled = false;
+            Find<Image>("ChartImage").Source = null;
+        }
+        async Task LoadChart() {
+            ClearChart();
+            int mode = ListBoxFor("ChartMode").SelectedIndex;
+            var days = ListBoxFor("ChartDays");
+            if (mode == 3) days.SelectedIndex = 0;
+            days.IsEnabled = mode != 3;
+            var selected = Selected("ChartAccount");
+            Say("Lendo apenas estatísticas locais do projeto e saldos registrados…");
+            var result = await Admin("charts", mode + (days.SelectedIndex == 1 ? "/7" : "/14"), selected);
+            if (result == null) {
+                Fill("ChartAccount", new Choice[0]);
+                Say("Não foi possível carregar o consumo. Atualize o gráfico.");
+                return;
+            }
+            Fill("ChartAccount",result.rows);
+            if (selected != null)
+                ListBoxFor("ChartAccount").SelectedItem = result.rows.FirstOrDefault(x=>x.refId==selected.refId);
+            var png = Convert.FromBase64String(result.image);
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            using (var stream = new MemoryStream(png)) {
+                image.BeginInit();
+                image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                image.StreamSource = stream;
+                image.EndInit();
+            }
+            Find<Image>("ChartImage").Source = image;
+            chartPng = png;
+            Btn("SaveChart").IsEnabled = true;
+            Say("O ranking inclui títulos de chats. Confira o conteúdo antes de compartilhar o PNG.");
+        }
+        void BindCharts() {
+            Bind("DrawChart",LoadChart);
+            foreach (string id in new []{"ChartAccount","ChartDays","ChartMode"})
+                ListBoxFor(id).SelectionChanged += (s,e)=>{
+                    if (locked || page != "Charts") return;
+                    ClearChart();
+                    var days = ListBoxFor("ChartDays");
+                    days.IsEnabled = ListBoxFor("ChartMode").SelectedIndex != 3;
+                    if (!days.IsEnabled) days.SelectedIndex = 0;
+                    Say("Clique em Gerar gráfico para aplicar os filtros.");
+                };
+            Btn("SaveChart").Click += (s,e)=>{
+                if (chartPng == null || locked) return;
+                var dialog = new Microsoft.Win32.SaveFileDialog {
+                    FileName="Consumo-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".png",
+                    Filter="Imagem PNG|*.png", AddExtension=true, OverwritePrompt=true };
+                if (dialog.ShowDialog(window) == true) {
+                    try { File.WriteAllBytes(dialog.FileName,chartPng); Say("Gráfico salvo em PNG."); }
+                    catch (Exception) { Say("Não foi possível salvar. Confira a pasta de destino."); }
+                }
+            };
+        }
         void BindAdmin() {
+            BindCharts();
             ListBoxFor("DeadlineMode").SelectionChanged += (s,e)=>{
                 int mode = ListBoxFor("DeadlineMode").SelectedIndex;
                 var field = Find<TextBox>("Deadline");

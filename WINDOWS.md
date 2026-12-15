@@ -14,6 +14,10 @@
 
 Use os botões laterais para alternar entre **Meu bot**, **Contas e tópicos** e **Atualizações**. Em **Atualizações**, salve a preferência automática ou busque uma versão manualmente.
 
+### Consumo no Windows
+
+Em **Consumo**, escolha o gráfico, a conta e o período. Clique em **Gerar gráfico** e depois em **Salvar PNG**. Confira [como interpretar e exportar os gráficos](CONSUMO.md).
+
 ### Administrar contas, limites e tópicos no Windows
 
 Em **Contas e tópicos**, use as três abas sem precisar enviar comandos ao bot. O painel atua no projeto e no proprietário pareados. As consultas mantêm a conexão. Para gravar alterações o aplicativo pede uma parada segura, aguarda a fila ficar livre e volta a conectar se estava em execução. Se a parada for recusada, aguarde a tarefa terminar e tente novamente. Durante o cadastro o bot pode ficar pausado até a conclusão do login ou o tempo limite de dez minutos.

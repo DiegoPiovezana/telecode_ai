@@ -1,0 +1,33 @@
+# Consumo de 14 dias
+
+> O painel usa as cotas das contas cadastradas e a telemetria das conversas locais do projeto configurado. Não mede cobrança ou faturamento. Confira também [prazos e prioridade](LIMITES.md#prazo-e-ritmo-por-conta).
+
+## Gerar e guardar
+
+- No Windows, abra **Consumo**, escolha gráfico, conta e período e clique em **Gerar gráfico**. **Salvar PNG** grava a imagem exibida na pasta que você escolher. Ao mudar um filtro, gere o gráfico novamente.
+- No privado do Telegram, use **/consumo** ou **/usage → Gráficos de consumo**. Toque em um gráfico, no filtro de conta ou no período para gerar outra imagem. Cada envio é uma mensagem nova. Busque `#consumo` para localizar as anteriores enquanto estiverem disponíveis no Telegram.
+- Para baixar ou encaminhar, permita a cópia em **/menu → Permissões** e use **Exportar PNG**. A exportação gera uma leitura nova em resolução integral. A permissão vale também para outras mensagens indicadas no painel de permissões. O gráfico de chats inclui títulos, por isso confira a imagem antes de compartilhar. As imagens exportadas e mensagens do Telegram seguem a retenção escolhida nesses destinos.
+
+## O que é medido
+
+O horário é o do computador. O período inclui hoje, ainda incompleto, e os 6 ou 13 dias anteriores. O cartão de entrada inclui cache. A taxa de cache é a parcela reutilizada da entrada. Os tokens de raciocínio são informativos e não são somados novamente ao total.
+
+| Gráfico | Como interpretar |
+|---|---|
+| Modelo, Esforço, Modelo + esforço | Barras diárias por categoria. Com mais de seis categorias, as cinco maiores aparecem em destaque e as demais em Outros. N/D indica campo ausente ou inválido. |
+| Semanas | Semana anterior inteira e semana atual até hoje, a partir de segunda. A variação compara os mesmos dias da semana, incluindo o dia atual em andamento e o dia equivalente anterior completo. Sem base positiva não há percentual. |
+| Chats | Dez conversas com mais tokens. O percentual usa o total de tokens do filtro, incluindo chats fora do ranking. O Codex não confirma a parcela da cota semanal consumida por um chat. |
+| Contas | Participação em tokens das contas identificadas e dos turnos sem atribuição. O filtro individual permanece disponível para todos os perfis. |
+| Horários | Soma dos tokens por dia da semana e hora local. |
+| Cotas | Últimos percentuais de saldo semanal e de 5h observados em cada dia. Inclui uso fora do projeto. Traço indica falta de leitura. |
+| Ciclos | Percentual utilizado e saldo observado nos 30 minutos anteriores ao horário de renovação semanal já passado. São até oito observações finais, com a antecedência em minutos. Pode haver consumo posterior à última leitura. |
+
+As contas são independentes pelo par usuário e espaço, inclusive quando têm o mesmo endereço. A categoria da assinatura não altera o cálculo. As leituras de cota vêm dos painéis e do monitor de alertas quando ativo. Não há consultas extras ao provedor para gerar uma imagem. As cotas antigas sem amostras não podem ser reconstruídas a partir de tokens.
+
+## Cobertura e privacidade
+
+Os tokens vêm dos registros locais de sessões raiz não arquivadas do projeto, com criador vinculado ao Desktop pareado ou autorizado para o projeto. O índice do Codex é aberto em modo somente leitura. O leitor verifica o arquivo original, identifica modelo e esforço no contexto do turno e calcula diferenças dos contadores acumulados. Em início ou reinício do contador utiliza a última contagem individual válida. Contadores repetidos não são somados. Um turno sem conta de execução confirmada entra em **Sem atribuição**. A conta criadora não prova quem executou os turnos seguintes.
+
+Novos turnos concluídos pelo Telecode AI podem ser atribuídos à conta verificada antes e depois da execução. O vínculo usa resumos criptográficos de identificadores técnicos, sem gravar o texto das conversas. O painel não acessa outras máquinas. Arquivos ausentes, sessões não verificáveis e trechos ainda em processamento podem deixar os totais parciais. O primeiro carregamento pode exigir mais de uma atualização.
+
+O histórico estatístico local usa o arquivo de previsões assinado do pareamento. As leituras de cota usam intervalo mínimo de 15 minutos no mesmo ciclo. A indexação de tokens começa após um minuto e se repete a cada 15 minutos com o bot livre, além das consultas manuais. O leitor avança por blocos, com orçamento de 64 MiB em segundo plano e 256 MiB ao gerar gráficos. Os títulos são consultados apenas para apresentação. O índice estatístico conserva contagens por hora, modelo, esforço, identificadores opacos e posição de leitura. O descarte dos dados vencidos ocorre ao processar novamente a conta ou o projeto. O painel não apaga os arquivos originais do Codex.

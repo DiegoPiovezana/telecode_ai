@@ -22,7 +22,7 @@ NAV = {
     "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
     "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),
     "topics": ("topics",), "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
-    "usage": ("usage",), "help": ("help",), "current": ("current",),
+    "charts": ("charts",), "usage": ("usage",), "help": ("help",), "current": ("current",),
     "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",),
 }
 

@@ -50,7 +50,8 @@ def _keyboard(buttons, nonce):
     for i, (label, action) in enumerate(buttons):
         callback = _STATIC.get(action) if len(action) == 1 or action == ("list", None) or action[0] == "order" else None
         button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
-        if (previous, label) in _PAIRS:
+        pair = action[0] == "chart" and action[1] == "open" and i % 2 == 1 and previous
+        if pair or (previous, label) in _PAIRS:
             rows[-1].append(button)
             previous = None
         else:

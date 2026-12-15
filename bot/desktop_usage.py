@@ -91,6 +91,7 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
             await respond(message, part, protect=not copy_allowed(gate, owner))
         verify_scope(gate, owner, scope)
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
+                               [("📈 Gráficos de consumo", "charts")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, parts[-1], keyboard, protect=not copy_allowed(gate, owner))
         if target and target[2] in balances:

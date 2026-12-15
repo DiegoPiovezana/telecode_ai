@@ -40,13 +40,14 @@ namespace Telecode {
         }
         void Info(string text) { MessageBox.Show(window, text, "Telecode AI", MessageBoxButton.OK, MessageBoxImage.Information); }
 
-        static readonly string[] Tabs = { "Home", "Accounts", "Versions" };
+        static readonly string[] Tabs = { "Home", "Accounts", "Charts", "Versions" };
         bool Dashboard { get { return Array.IndexOf(Tabs, page) >= 0; } }
         void Navigation() {
             foreach (string tab in Tabs) {
                 Btn("Go" + tab).Click += async (s,e) => {
                     if (!Dashboard || locked || closing) return;
                     Show(tab);
+                    if (tab == "Charts") await Run(LoadChart);
                     if (tab == "Accounts") await Run(LoadAccounts);
                 };
             }
@@ -386,6 +387,7 @@ namespace Telecode {
                 Show("Accounts");
                 Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : 2;
             } else Show(target);
+            if (target == "Charts") LoadChart().GetAwaiter().GetResult();
             if (target == "Accounts") LoadAccounts().GetAwaiter().GetResult();
             if (target == "Accounts") Find<TabControl>("ManageTabs").SelectedIndex = 0;
             return (FrameworkElement)window.Content;

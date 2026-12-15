@@ -135,6 +135,9 @@ def run_desktop(token, project, allow_input, *, supervise=None):
             await restore_selection(application, paired)
         from bot.desktop_alerts import start_alerts
         start_alerts(application)
+        if project:
+            from core.token_history import maintain
+            application.bot_data["stats_task"] = asyncio.create_task(maintain(service))
         if not supervise and os.name == "nt" and project and paired:
             try:
                 from core.windows_import import remember

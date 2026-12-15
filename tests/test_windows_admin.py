@@ -84,6 +84,16 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         await self.call("switch", fresh)
         self.assertTrue((await self.call("panel"))["automatic"])
 
+    async def test_stats_filters(self):
+        with patch("core.usage_charts.report", return_value=b"png") as chart:
+            data = await self.call("charts", value="3/14")
+            self.assertEqual(data["image"], "cG5n")
+            self.assertEqual(len(data["rows"]), 3)
+            await self.call("charts", value="1/7", refId=data["rows"][1]["refId"])
+            self.assertEqual(chart.call_args.args[-3:], (1, "c"*64, 7))
+            with self.assertRaises(admin.PanelError):
+                await self.call("charts", value="0/14", refId="forged")
+
     async def test_limits_match_usage(self):
         panel = await self.call("panel")
         with patch.object(admin, "collect_usage", AsyncMock(return_value=["Conta\nOrigem\n5h · 90%\nSemanal · 20%\nResets bancados · 0"])):

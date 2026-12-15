@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.4.1',
+    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.5.0',
     [ValidatePattern('^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$')][string]$Repository = 'akewin/tg-chat-conn',
     [switch]$NewPublisher,
     [switch]$TestUI,
@@ -41,6 +41,10 @@ try {
     $env:LOCALAPPDATA = "$tmp\probe"
     $result = '{"action":"smoke"}' | & "$stage\runtime\python.exe" -I -B -X utf8 "$stage\bridge.py"
     Confirm-CommandResult
+    if ($Test -or $TestUI) {
+        & "$stage\runtime\python.exe" -I -B -X utf8 "$root\tests\chart_demo.py" $tmp
+        Confirm-CommandResult
+    }
     if ($result -ne 'TC|SMOKE') { throw 'Embedded bot failed.' }
 } finally {
     $env:LOCALAPPDATA = $old

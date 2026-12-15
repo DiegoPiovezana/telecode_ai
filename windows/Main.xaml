@@ -53,6 +53,7 @@
           <StackPanel Name="Menu">
             <Button Name="GoHome" Content="Meu bot"/>
             <Button Name="GoAccounts" Content="Contas e tópicos"/>
+            <Button Name="GoCharts" Content="Consumo"/>
             <Button Name="GoVersions" Content="Atualizações"/>
           </StackPanel>
           <TextBlock Name="Nav" Foreground="#EAF2FF" FontSize="15" LineHeight="34"/>
@@ -228,6 +229,28 @@
               <TextBlock Name="Result" Text="A verificação manual instala a versão mais recente se o bot estiver livre." Margin="0,0,0,10"/>
               <Button Name="CheckNow" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Buscar atualização"/>
             </StackPanel></Border>
+          </StackPanel>
+          <StackPanel Name="Charts">
+            <TextBlock Style="{StaticResource Heading}" Text="Consumo"/>
+            <Grid Margin="0,3,0,10">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="0.7*"/></Grid.ColumnDefinitions>
+              <ComboBox Name="ChartMode" Padding="7" Margin="0,0,6,0" SelectedIndex="0">
+                <ComboBoxItem Content="Modelo"/><ComboBoxItem Content="Esforço"/>
+                <ComboBoxItem Content="Modelo + esforço"/><ComboBoxItem Content="Semanas"/>
+                <ComboBoxItem Content="Chats"/><ComboBoxItem Content="Contas"/>
+                <ComboBoxItem Content="Horários"/><ComboBoxItem Content="Cotas"/>
+                <ComboBoxItem Content="Ciclos"/>
+              </ComboBox>
+              <ComboBox Name="ChartAccount" Grid.Column="1" Padding="7" Margin="0,0,6,0" DisplayMemberPath="name"/>
+              <ComboBox Name="ChartDays" Grid.Column="2" Padding="7" SelectedIndex="0">
+                <ComboBoxItem Content="14 dias"/><ComboBoxItem Content="7 dias"/>
+              </ComboBox>
+            </Grid>
+            <WrapPanel>
+              <Button Name="DrawChart" Style="{StaticResource Primary}" Content="Gerar gráfico"/>
+              <Button Name="SaveChart" Content="Salvar PNG" IsEnabled="False"/>
+            </WrapPanel>
+            <Image Name="ChartImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,8,0,0"/>
           </StackPanel>
           <StackPanel Name="Home">
             <TextBlock Style="{StaticResource Heading}" Text="Seu Telecode AI"/>

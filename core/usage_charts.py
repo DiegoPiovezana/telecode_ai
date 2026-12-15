@@ -1,0 +1,226 @@
+"""Gráficos PNG compartilhados pela bandeja e pelo Telegram. Renderização offline."""
+from collections import Counter, defaultdict
+from datetime import timedelta
+from functools import lru_cache
+from io import BytesIO
+import os
+from pathlib import Path
+
+from core.token_history import UNKNOWN, collect
+
+MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos")
+COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
+INK, NOTE, BLUE, TEAL, TRACK = "#102940", "#50677c", COLORS[0], COLORS[1], "#eaf0f6"
+
+
+def number(n):
+    return f"{n:,}".replace(",", ".")
+
+
+def short(n):
+    unit = 1_000_000 if n >= 1_000_000 else 1000 if n >= 1000 else 1
+    return (f"{n/unit:.1f}".replace(".", ",") + (" mi" if unit > 1000 else " mil")) if unit > 1 else str(n)
+
+
+@lru_cache(maxsize=32)
+def font(size, bold):
+    from PIL import ImageFont
+    fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    return ImageFont.truetype(str(fonts / ("segoeuib.ttf" if bold else "segoeui.ttf")), size)
+
+
+def weeks(rows, now):
+    monday = now.date() - timedelta(days=now.weekday())
+    result = [[0] * 7 for _ in range(2)]
+    for stamp, *_, total, i, cache, out, reasoning in rows:
+        days = (stamp.date() - monday).days
+        if -7 <= days <= 6:
+            result[int(days >= 0)][days % 7] += total
+    return result
+
+
+def render(data, mode=0, account="all", days=14):
+    from PIL import Image, ImageDraw
+    now = data["now"]
+    labels = data["labels"]
+    if account not in ("all", "unknown") and account not in labels:
+        raise ValueError()
+    if mode not in range(len(MODES)) or days not in (7, 14):
+        raise ValueError()
+    if mode == 3:
+        days = 14
+    start = now.date() - timedelta(days=days-1)
+    rows = [r for r in data["rows"] if start <= r[0].date() <= now.date()
+            and (account == "all" or (r[1] or "unknown") == account)]
+    if mode == 3:
+        start = now.date() - timedelta(days=7+now.weekday())
+        rows = [r for r in rows if r[0].date() >= start]
+    name = "Todas as contas" if account == "all" else labels.get(account, UNKNOWN)
+    total, inputs, cached, outputs, reasoning = [sum(r[i] for r in rows) for i in range(5, 10)]
+    image = Image.new("RGB", (1200, 1150), "#f0f5fa")
+    pen = ImageDraw.Draw(image)
+
+    def text(x, y, value, size=25, color=INK, bold=False, width=1100, anchor="lm"):
+        face = font(size, bold)
+        value = str(value)
+        while len(value) > 2 and pen.textlength(value, font=face) > width:
+            value = value[:-2] + "…"
+        pen.text((x, y), value, font=face, fill=color, anchor=anchor)
+
+    def box(x, y, w, h, color, radius=0):
+        if w >= 1 and h >= 1:
+            pen.rounded_rectangle((x, y, x+w-1, y+h-1), radius, color)
+
+    box(0, 0, 1200, 174, INK)
+    text(50, 44, "TELECODE AI     /     CONSUMO", 23, "#7ce4d2", True)
+    text(1150, 44, f"{start:%d/%m} – {now:%d/%m/%Y}    ·    {now:%H:%M}", 24, "white", anchor="rm")
+    text(49, 111, MODES[mode], 48, "white", True)
+    text(1150, 115, name, 29, "white", width=580, anchor="rm")
+    ratio = f"{100*cached/inputs:.1f}%".replace(".", ",") if inputs else "—"
+    for i, (label, value) in enumerate([("Tokens observados", number(total)), ("Entrada", short(inputs)),
+                                         ("Saída", short(outputs)), ("Entrada em cache", ratio)]):
+        x = 36 + 284*i
+        box(x, 198, 273, 123, "white", 18)
+        text(x+19, 232, label, 23, NOTE)
+        text(x+19, 279, value, 33, INK, True, 239)
+    box(36, 342, 1128, 660, "white", 22)
+    title = ("Tokens por dia",)*3 + ("Esta semana × semana anterior", "Chats · maiores consumos",
+             "Tokens por conta", "Atividade por hora local", "Último saldo observado por dia", "Aproveitamento semanal por conta")
+    text(68, 389, title[mode], 34, INK, True)
+    subtitle = f"Raciocínio registrado · {number(reasoning)} tokens"
+    dates = [start + timedelta(days=i) for i in range(days)]
+    if mode <= 3:
+        daily = defaultdict(Counter)
+        if mode == 3:
+            before, current = weeks(rows, now)
+            keys = ["Semana anterior", "Semana atual"]
+            axis = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+            for i in range(7):
+                daily[i].update(dict(zip(keys, (before[i], current[i]))))
+            previous = sum(before[:now.weekday()+1])
+            change = (f"   ·   {(sum(current)/previous-1)*100:+.1f}%".replace(".", ",") if previous else "")
+            subtitle = f"Segunda a hoje · {number(sum(current))}   /   Mesmos dias anteriores · {number(previous)}{change}"
+        else:
+            axis = [day.strftime("%d") for day in dates]
+            sums = Counter()
+            for stamp, tag, chat, model, effort, n, *_ in rows:
+                key = (model, effort, model+" / "+effort)[mode]
+                sums[key] += n
+                daily[(stamp.date()-start).days][key] += n
+            keys = sorted(sums)
+            if len(keys) > 6:
+                keys = [k for k, _ in sums.most_common(5)] + ["Outros"]
+                for values in daily.values():
+                    values["Outros"] = sum(values.pop(k) for k in list(values) if k not in keys[:5])
+        for i, key in enumerate(keys):
+            x, y = 70 + i%3*355, 456 + (i//3)*42
+            box(x, y-10, 20, 20, COLORS[i], 5)
+            text(x+30, y, key, 23, NOTE, width=315)
+        maximum = max([1]+[(max(v.values()) if mode==3 else sum(v.values())) for v in daily.values()])
+        for j in range(5):
+            y = 901 - j*86
+            box(195, y, 931, 2, TRACK)
+            text(183, y, short(round(maximum*j/4)), 21, NOTE, anchor="rm")
+        width = 931 / len(axis)
+        for i, token in enumerate(axis):
+            x = 195 + width*(i+.5)
+            text(x, 940, token, 23, NOTE, anchor="mm")
+            y = 901
+            for j, key in enumerate(keys):
+                h = daily[i][key]*344/maximum
+                if mode == 3:
+                    box(x-43+j*45, 901-h, 41, h, COLORS[j], 4)
+                else:
+                    y -= h
+                    box(x-width*.34, y, width*.68, h, COLORS[j])
+    elif mode in (4, 5):
+        sums = Counter()
+        for r in rows:
+            sums[r[2] if mode == 4 else labels.get(r[1], UNKNOWN)] += r[5]
+        for i, (key, value) in enumerate(sums.most_common(10)):
+            y = 453 + i*54
+            text(70, y, f"{i+1:02}", 21, NOTE)
+            text(119, y, key, 23, INK, width=444)
+            box(585, y-9, 277, 18, TRACK, 9)
+            box(585, y-9, 277*value/max(sums.values()), 18, BLUE if i else TEAL, 9)
+            text(1028, y, short(value), 23, INK, True, 158, "rm")
+            text(1130, y, f"{100*value/total:.1f}%".replace(".", ","), 22, NOTE, anchor="rm")
+        subtitle = "Até 10 posições · participação nos tokens observados no período"
+    elif mode == 6:
+        heat = Counter()
+        for stamp, *_, n, _i, _c, _o, _r in rows:
+            heat[stamp.weekday(), stamp.hour] += n
+        for i, day in enumerate(["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]):
+            text(70, 494+i*67, day, 24, NOTE)
+            for h in range(24):
+                if i == 0 and h%3 == 0:
+                    text(157+h*41, 438, f"{h:02}h", 21, NOTE)
+                value = heat[i, h]
+                color = ("#ecf1f7", "#b9e4e4", "#74cbc5", "#209993", "#126387", INK)[
+                    1+round(value*4/max(heat.values())) if value else 0]
+                box(152+h*41, 469+i*67, 37, 54, color, 6)
+        subtitle = "Tons mais escuros indicam maior consumo de tokens."
+    elif mode == 8:
+        # Exigir uma leitura perto do fechamento. Não transformar uma semana incompleta em perda.
+        closed = []
+        for tag in labels:
+            if account not in ("all", tag):
+                continue
+            last = None
+            for stamp, week, end, _ in data["history"][tag]:
+                if not 0 < end-stamp <= 1800 or not start <= now.fromtimestamp(end).date() or end > now.timestamp():
+                    continue
+                if last and abs(end-last[0]) <= 300:
+                    closed.pop()
+                last = (end, tag, week, stamp)
+                closed.append(last)
+        text(70, 446, "Conta   /   renovação", 23, NOTE)
+        text(580, 446, "Utilizado", 23, TEAL)
+        text(1125, 446, "Saldo final observado", 23, NOTE, anchor="rm")
+        for i, (end, tag, value, stamp) in enumerate(sorted(closed, reverse=True)[:8]):
+            y = 509+i*61
+            text(70, y, labels[tag], 23, INK, True, 222)
+            text(310, y, now.fromtimestamp(end).strftime("%d/%m %H:%M"), 22, NOTE)
+            box(487, y-9, 329, 18, TRACK, 9)
+            box(487, y-9, 329*(1-value/100), 18, TEAL, 9)
+            text(922, y, f"{100-value:g}%", 22, TEAL, True, 103, "rm")
+            text(1125, y, f"{value:g}%  ·  {(end-stamp+59)//60} min antes", 20, INK, False, 192, "rm")
+        if not closed:
+            text(600, 680, "Ainda sem leituras próximas da renovação semanal.", 27, NOTE, anchor="mm")
+        subtitle = "Até 8 renovações · última leitura nos 30 min anteriores. O saldo pode ter mudado."
+    else:
+        # Cotas independentes. Células sem leitura ficam vazias, mesmo em dias de renovação.
+        tags = [t for t in labels if account in ("all", t)]
+        text(70, 438, "Semanal / 5h em %   ·   dia do mês   ·   — sem leitura", 23, NOTE)
+        for j, day in enumerate(dates):
+            text(350+j*780/days, 489, day.strftime("%d"), 22, NOTE, anchor="mm")
+        for i, tag in enumerate(tags[:8]):
+            y = 539+i*58
+            text(68, y, labels[tag], 23, INK, True, 237)
+            readings = {}
+            for stamp, week, end, five in data["history"][tag]:
+                readings[now.fromtimestamp(stamp).date()] = (week, five)
+            for j, day in enumerate(dates):
+                x = 350+j*780/days
+                for k, value in enumerate(readings.get(day, (None, None))):
+                    text(x, y-12+k*24, "—" if value is None else round(value), 20,
+                         NOTE if value is None else "#c44141" if value==0 else TEAL if k==0 else BLUE, True, anchor="mm")
+        subtitle = "Até 8 contas · filtre a conta para ver as demais. Cotas incluem uso fora do projeto."
+        if not tags:
+            text(600, 700, "Selecione uma conta cadastrada para ver a cota.", 28, NOTE, anchor="mm")
+    if not total and mode < 7:
+        box(60, 425, 1080, 553, "white")
+        text(600, 694, "Sem tokens registrados neste filtro", 34, NOTE, True, anchor="mm")
+    text(50, 1041, subtitle, 24, INK, True)
+    text(50, 1085, "Tokens do projeto   ·   " + ("Leitura parcial · atualize para revisar" if data["partial"]
+         else "Somente sessões locais verificadas") + "   ·   Hoje em andamento", 22, NOTE)
+    missing = sum(r[5] for r in rows if not r[1])
+    text(50, 1120, f"Sem conta confirmada neste filtro · {number(missing)} tokens", 22, NOTE)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def report(service, owner, scope, mode, account, days):
+    data = collect(service, owner, scope)
+    return render(data, mode, account, days)
