@@ -29,6 +29,11 @@ STALE = "Vínculo alterado. Abra /topicos no privado."
 UNSAFE = "Grupo não autorizado ou permissões insuficientes. Confira /topicos no privado."
 
 
+def title_hash(name):
+    from hashlib import sha256
+    return sha256(title_forum(name).encode()).hexdigest()
+
+
 def title_forum(name):
     text = " ".join(check_visible(name).split())
     text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf") or c == "\u200d")
@@ -176,7 +181,7 @@ class Forum:
             raise DesktopError("Grupo não autorizado no PC.")
         if await inspect_group(self.bot, owner, chat, plain=plain) != name:
             raise DesktopError(STALE)
-        self.save(owner, dict(chat=chat, plain=plain, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}))
+        self.save(owner, dict(chat=chat, plain=plain, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}, since=int(time.time())))
 
     def session(self, owner, group, topic):
         row = group["topics"][str(topic)]
@@ -186,20 +191,23 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
-    def selection(self, owner, context):
+    def selection(self, owner, context, service=None):
+        service = service or self.desktop
         view = context.user_data.get("link")
-        route = self.desktop.route
+        route = service.route
         if (not route or not view or view.thread_id != context.user_data.get("selected")
-                or view.stamp != (route.tag, self.desktop.session) or not view.session or not view.provider):
+                or view.stamp != (route.tag, service.session) or not view.session or not view.provider):
             raise DesktopError("Escolha a conta em /accounts e abra a conversa em /chats antes de vincular.")
-        return snapshot(self.desktop, owner, self.scope, view)
+        return snapshot(service, owner, self.scope, view)
 
-    async def link(self, owner, context, key, topic, expected, title, version):
+    async def link(self, owner, context, key, topic, expected, title, version, *, service=None):
+        service = service or self.desktop
+        created_here = topic is None
         group = await self.check(owner, key)
-        if self.selection(owner, context) != expected or self.desktop.outbox.busy() or self.desktop.running:
+        if self.selection(owner, context, service) != expected or service.outbox.busy() or service.running:
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
-        view, name, _, _ = await self.desktop.history(owner, expected["thread_id"], structured=True)
-        if (title_forum(name) != title or snapshot(self.desktop, owner, self.scope, view) != expected):
+        view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
+        if (title_forum(name) != title or snapshot(service, owner, self.scope, view) != expected):
             raise DesktopError(STALE)
         topics = group["topics"]
         old = topics.get(str(topic))
@@ -209,9 +217,16 @@ class Forum:
             raise DesktopError("Este tópico pertence a outra conversa.")
         if any(v["saved"]["thread_id"] == view.thread_id and k != str(topic) for k, v in topics.items()):
             raise DesktopError("Conversa já vinculada. Abra /topicos.")
-        if not old and len(topics) >= 32:
-            raise DesktopError("Limite de 32 tópicos por grupo. Desvincule um tópico antes de continuar.")
-        await self.check(owner, key)
+        group = await self.check(owner, key)
+        # Uma criação manual também pode perder a resposta do Telegram.
+        # Cancelar sugestões pendentes e impedir repetição pelo monitor.
+        if not group.get("plain"):
+            pending = group.get("suggestions", {})
+            remaining = {k: v for k, v in pending.items() if v["saved"]["thread_id"] != view.thread_id}
+            seen = group.get("seen", [])
+            if view.thread_id not in seen or len(remaining) != len(pending):
+                self.save(owner, dict(group, seen=sorted(set(seen) | {view.thread_id}), suggestions=remaining))
+                group = self.binding(owner, key)
         if group.get("plain"):
             if topic not in (None, 1) or (topic is None and topics):
                 raise DesktopError("Desvincule a conversa atual antes de trocar.")
@@ -227,9 +242,11 @@ class Forum:
         if (old or {}).get("version") != version:
             raise DesktopError(STALE)
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
+        if not group.get("plain") and (created_here or (old or {}).get("title_hash")):
+            row["title_hash"] = (old or {}).get("title_hash") or title_hash(title)
         self.save(owner, dict(group, topics={**topics, str(topic): row}))
         session = self.session(owner, self.group, topic)
-        session.use(self.desktop.route, self.desktop.session, view, name)
+        session.use(service.route, service.session, view, name)
         self.request = None
         try:
             await session.pin(force=True)
@@ -240,6 +257,13 @@ class Forum:
         if group.get("plain"):
             return f"✅ Conversa vinculada ao grupo · {title}"
         return f"✅ Tópico {topic} vinculado · {title}\nAbra o fixado no grupo para continuar."
+
+    def pause_sync(self):
+        for child in self.children.values():
+            child.pause_sync()
+        if self.group:
+            for field in ("sync", "sync_account", "since", "suggestions", "seen"):
+                self.group.pop(field, None)
 
     def persist(self, owner, scope):
         if self.scope == scope:
@@ -317,6 +341,11 @@ class Forum:
                 notice = f"📨 {request[3]} · ID {request[1]}\n\n"
             return await panel(update, context, "🗂 Grupo privado\n\n" + notice + SETUP, buttons + links + [HOME])
         key = group["key"]
+        if action.startswith("topics_pick"):
+            from bot.topic_picker import picker
+            return await picker(self, update, context, action, *args)
+        if action == "topics_page":
+            self.binding(owner, args[0])
         if action == "topics_remove":
             self.binding(owner, *args)
             dest = "grupo e todos os vínculos" if len(args) == 1 else f"tópico {args[1]}"
@@ -331,9 +360,8 @@ class Forum:
             topic = args[1]
             if topic in self.sessions:
                 self.sessions.pop(topic).clear()
-            topics = dict(group["topics"])
-            del topics[str(topic)]
-            self.save(owner, dict(group, topics=topics))
+            from bot.topic_sync import detached
+            self.save(owner, detached(group, str(topic)))
             group = self.group
             notice = "✅ Tópico desvinculado."
         if action == "topics_preview":
@@ -366,17 +394,31 @@ class Forum:
             lines += ["", notice]
         buttons = []
         tid = context.user_data.get("selected")
-        found = False
+        from bot.topic_sync import MODES
+        mode = group.get("sync", "assist")
+        if not group.get("plain"):
+            buttons.append(("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)))
+        if not group.get("plain") or not group["topics"]:
+            buttons.append(("🔎 Pesquisar e vincular", ("topics_pick_search", key)))
+        items = list(group["topics"].items())
+        found = any(row["saved"]["thread_id"] == tid for _, row in items)
+        page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
+        if page:
+            buttons.append(("⬅️ Anteriores", ("topics_page", key, page-1)))
+        if len(items) > (page+1)*8:
+            buttons.append(("➡️ Próximos", ("topics_page", key, page+1)))
         labels = {account_proof(self.desktop, owner, self.scope, r): r.title
                   for r in self.desktop.routes(owner) if r.granted}
-        for number, row in group["topics"].items():
+        if group.get("sync_account"):
+            sync_name = labels.get(group["sync_account"]["account"], "Revogada")
+            lines.append("👤 Sincronização · " + sync_name)
+        for number, row in items[page*8:page*8+8]:
             saved = row["saved"]
             topic = int(number)
             session = self.sessions.get(topic)
             name = session.name if session else None
             label = name or "Conversa " + saved["thread_id"][:8]
             if tid == saved["thread_id"]:
-                found = True
                 label = context.user_data.get("active_name") or label
                 buttons.append(("👤 Atualizar conta" if group.get("plain") else "👤 Atualizar conta do tópico " + number, ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")

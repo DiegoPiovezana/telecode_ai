@@ -120,7 +120,7 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
     async def test_topics_preserve_siblings_and_reject_stale_detach(self):
         panel = await self.call("panel")
         group = dict(chat=-100123, project=admin.project_key(self.project), key="safe",
-                     topics={k: dict(saved=dict(account=panel["rows"][0]["id"])) for k in ["4","6"]})
+                     topics={k: dict(saved=dict(thread_id="t"+k, account=panel["rows"][0]["id"])) for k in ["4","6"]})
         save_forum(self.gate, 42, self.scope, group)
         panel = await self.call("panel")
         with self.assertRaises(admin.PanelError):
@@ -150,3 +150,42 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(admin.PanelError):
             await self.call("group", panel, "-98")
         self.assertEqual(preferences(self.gate, 42, self.scope)["forum"]["chat"], -98)
+
+    async def test_topic_search_batch_and_sync_revision(self):
+        self.records["c"*64]["projects"] = [admin.project_key(self.project)]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        save_forum(self.gate, 42, self.scope, dict(chat=-100123, project=admin.project_key(self.project),
+                                                  key="safe", topics={}))
+        panel = await self.call("panel")
+        self.assertEqual(panel["sync"], "assist")
+
+        async def choose(service, owner, route):
+            service.route, service.session = route, "test-session"
+        self.enterContext(patch.object(admin.AccountDesktop, "choose", choose))
+        bot = AsyncMock()
+        bot.__aenter__.return_value = bot
+        self.enterContext(patch.object(admin, "Bot", return_value=bot))
+        self.enterContext(patch.object(admin, "inspect_group", AsyncMock(return_value="Grupo")))
+        self.enterContext(patch("bot.forum.inspect_group", AsyncMock(return_value="Grupo")))
+        confirm = self.enterContext(patch.object(admin, "confirm_at_pc", return_value=True))
+        search = AsyncMock(return_value=([("one", "Ações", 1)], None))
+        with patch.object(admin.AccountDesktop, "topic_candidates", search):
+            rows = await self.call("chats", panel, query="acoes")
+            search.assert_awaited_once_with(42, "acoes", None)
+            self.assertEqual(rows["chats"][0]["id"], "one")
+        await self.call("sync", panel, "auto")
+        with self.assertRaises(admin.PanelError):
+            await self.call("sync", panel, "manual")
+        current = await self.call("panel")
+        self.assertEqual(current["sync"], "auto")
+        self.assertEqual(current["syncId"], panel["rows"][0]["id"])
+        batch = [(dict(thread_id=t), t, None) for t in ("one","two")]
+        with patch.object(admin, "preview", AsyncMock(return_value=batch)), patch.object(
+                admin, "apply_batch", AsyncMock(return_value="feito")) as apply:
+            confirm.return_value = False
+            with self.assertRaises(admin.PanelError):
+                await self.call("batch", current, threads=["one","two"])
+            apply.assert_not_called()
+            confirm.return_value = True
+            await self.call("batch", current, threads=["one","two"])
+            apply.assert_awaited_once()

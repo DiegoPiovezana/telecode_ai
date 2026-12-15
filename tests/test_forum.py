@@ -436,3 +436,144 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DesktopError):
             root.save(42, self.forum.group)
         self.assertEqual(self.forum.load(42)["chat"], -100222)
+
+    async def test_search_and_single_use_link(self):
+        await self.authorize()
+        self.b.thread["name"] = "Ações simples"
+        page = await self.command("/topicos")
+        await self.click(self.keys(page)["🔎 Pesquisar e vincular"])
+        page = await self.command("ACOES")
+        page = await self.click(self.keys(page)["▫️ Ações simples · original"])
+        page = await self.click(self.keys(page)["Vincular (1)"])
+        self.bot.create_forum_topic.assert_not_called()
+        confirm = self.keys(page)["Confirmar vínculo"]
+        await self.click(confirm)
+        await self.click(confirm)
+        self.bot.create_forum_topic.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+        self.assertNotIn("selected", self.ctx.user_data)
+
+    async def test_search_cross_page_only_project_roots(self):
+        original = self.b.call
+        async def pages(method, params):
+            if method != "thread/list":
+                return await original(method, params)
+            if params.get("cursor"):
+                return dict(data=[self.b.thread])
+            return dict(nextCursor="more", data=[dict(self.b.thread, **changes) for changes in
+                (dict(cwd=str(self.root.parent)), dict(source="subagent"), dict(parentThreadId="root"),
+                 dict(ephemeral=True), dict(archived=True), dict(name="Outra"))])
+        with patch.object(self.b, "call", pages):
+            rows, cursor = await self.service.topic_candidates(42, "original")
+            self.assertEqual(rows, [("original", "Original", None)])
+            self.assertIsNone(cursor)
+
+    async def test_assist_durable_one_use_and_title_change(self):
+        from bot.topic_sync import scan, respond
+        await self.authorize()
+        self.b.thread.update(createdAt=1)
+        baseline = len(self.sent)
+        await scan(self.forum, 42)
+        self.assertEqual(len(self.sent), baseline)
+        self.b.thread.update(createdAt=int(time.time())+1)
+        await scan(self.forum, 42)
+        await scan(self.forum, 42)
+        self.assertEqual(len(self.sent), baseline+1)
+        notice = list(self.sent.values())[-1]
+        self.assertEqual(notice["chat_id"], 42)
+        data = notice["reply_markup"].inline_keyboard[0][0].callback_data
+        self.bot.create_forum_topic.assert_not_called()
+        root = Forum(self.bot, self.service)
+        await respond(root, 42, data)
+        with self.assertRaises(DesktopError):
+            await respond(root, 42, data)
+        self.bot.create_forum_topic.assert_awaited_once()
+        session = root.sessions[12]
+        self.b.thread["name"] = "Novo nome"
+        await session.read()
+        await session.pin((50, 90))
+        self.bot.edit_forum_topic.assert_awaited_once_with(chat_id=-100222, message_thread_id=12, name="Novo nome")
+        self.assertNotIn("Novo nome", str(preferences(self.gate, 42, self.scope)))
+
+    async def test_automatic_is_bound_to_profile_and_no_retry_after_timeout(self):
+        from bot.topic_sync import scan
+        await self.authorize()
+        page = await self.command("/topicos")
+        page = await self.click(self.keys(page)["⚙️ Sincronização · Assistida"])
+        page = await self.click(self.keys(page)["Automática"])
+        self.assertNotIn("sync", self.forum.group)
+        await self.click(self.keys(page)["Confirmar"])
+        await self.prepare(0)
+        self.b.thread.update(createdAt=int(time.time())+1, name="Outro perfil")
+        self.bot.create_forum_topic.side_effect = NetworkError("timeout")
+        await scan(self.forum, 42)
+        await scan(self.forum, 42)
+        self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Outro perfil")
+        self.assertEqual(self.service.route.number, 1)
+        self.assertFalse(self.forum.group["topics"])
+
+    async def test_automatic_refuses_extra_member(self):
+        from bot.topic_sync import scan, configure
+        await self.authorize()
+        configure(self.forum, 42, self.forum.group["key"], "auto", self.service)
+        self.b.thread.update(createdAt=int(time.time())+1)
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await scan(self.forum, 42)
+        self.bot.create_forum_topic.assert_not_called()
+        self.assertIsNone(self.forum.group)
+
+    async def test_batch_after_32_and_partial_failure(self):
+        from bot.topic_sync import preview, apply_batch
+        await self.authorize()
+        rows = {str(i+100): dict(saved=dict(thread_id=str(i), account="unknown"), version="test")
+                for i in range(32)}
+        self.forum.save(42, dict(self.forum.group, topics=rows))
+        page = await self.command("/topicos")
+        self.assertIn("➡️ Próximos", self.keys(page))
+        self.assertEqual(sum(k.startswith("❌") for k in self.keys(page)), 8)
+        key = self.forum.group["key"]
+        with self.assertRaises(DesktopError):
+            await preview(self.forum, 42, self.service, ["original"]*2)
+        original = self.b.call
+        async def many(method, params):
+            if method == "thread/list":
+                return dict(data=[dict(self.b.thread, id=k) for k in ("original","two","three")])
+            if method == "thread/read":
+                return dict(thread=dict(self.b.thread, id=params["threadId"]))
+            return await original(method, params)
+        with patch.object(self.b, "call", many):
+            batch = await preview(self.forum, 42, self.service, ["original","two","three"])
+            self.bot.create_forum_topic.side_effect = [NS(message_thread_id=12), NetworkError("timeout")]
+            result = await apply_batch(self.forum, 42, self.service, key, batch)
+            self.assertIn("interrompido", result)
+            self.assertEqual(self.bot.create_forum_topic.await_count, 2)
+            self.assertEqual(len(self.forum.group["topics"]), 33)
+
+    async def test_manual_timeout_not_retried_by_auto_sync(self):
+        from bot.topic_sync import scan, configure, preview, apply_batch
+        await self.authorize()
+        key = self.forum.group["key"]
+        configure(self.forum, 42, key, "auto", self.service)
+        self.b.thread.update(createdAt=int(time.time())+1)
+        self.bot.create_forum_topic.side_effect = NetworkError("lost")
+        batch = await preview(self.forum, 42, self.service, ["original"])
+        await apply_batch(self.forum, 42, self.service, key, batch)
+        await scan(Forum(self.bot, self.service), 42)
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_sync_ignored_and_manual_mode(self):
+        from bot.topic_sync import scan, configure, respond
+        await self.authorize()
+        key = self.forum.group["key"]
+        self.b.thread.update(createdAt=int(time.time())+1)
+        await scan(self.forum, 42)
+        notice = list(self.sent.values())[-1]
+        ignore = notice["reply_markup"].inline_keyboard[0][1].callback_data
+        await respond(self.forum, 42, ignore)
+        count = len(self.sent)
+        await scan(self.forum, 42)
+        configure(self.forum, 42, key, "manual", None)
+        await scan(self.forum, 42)
+        self.assertEqual(len(self.sent), count)
+        self.bot.create_forum_topic.assert_not_called()

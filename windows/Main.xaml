@@ -192,10 +192,24 @@
                     <Border Style="{StaticResource Card}"><StackPanel>
                       <TextBlock Text="Conta autorizada para envio" FontWeight="SemiBold"/>
                       <ComboBox Name="TopicAccount" DisplayMemberPath="Title" Padding="7" Margin="0,6,0,10"/>
-                      <DockPanel>
-                        <Button DockPanel.Dock="Right" Name="Chats" Content="Listar conversas" Margin="8,0,0,0"/>
-                        <ComboBox Name="ChatList" DisplayMemberPath="name" Padding="7"/>
+                      <StackPanel Name="SyncTools">
+                        <TextBlock Name="SyncLabel" Style="{StaticResource Note}" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,12">
+                          <Button DockPanel.Dock="Right" Name="SaveSync" Content="Aplicar ao grupo" Margin="8,0,0,0"/>
+                          <ComboBox Name="SyncMode" Padding="7">
+                            <ComboBoxItem Content="Assistida · perguntar no privado"/>
+                            <ComboBoxItem Content="Automática · criar tópicos"/>
+                            <ComboBoxItem Content="Manual"/>
+                          </ComboBox>
+                        </DockPanel>
+                      </StackPanel>
+                      <TextBlock Text="Pesquisar conversas pelo título" FontWeight="SemiBold"/>
+                      <DockPanel Margin="0,6,0,6">
+                        <Button DockPanel.Dock="Right" Name="Chats" Content="Pesquisar" Margin="8,0,0,0"/>
+                        <TextBox Name="ChatQuery" MaxLength="120" Padding="7" ToolTip="Em branco para listar as recentes"/>
                       </DockPanel>
+                      <TextBlock Name="Picked" Style="{StaticResource Note}" Margin="0,0,0,6"/>
+                      <ListBox Name="ChatList" SelectionMode="Multiple" DisplayMemberPath="name" MaxHeight="165" MinHeight="40" Padding="4"/>
                       <Button Name="More" Content="Mais conversas" HorizontalAlignment="Left" Visibility="Collapsed"/>
                       <Button Name="CreateTopic" Style="{StaticResource Primary}" Content="Criar tópico com o nome da conversa" HorizontalAlignment="Left" Margin="0,10,0,8"/>
                       <StackPanel Name="ExistingTopic">

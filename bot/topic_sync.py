@@ -1,0 +1,197 @@
+"""Descoberta somente de sessões novas e vinculação pelo fluxo normal do fórum."""
+import asyncio
+import logging
+import secrets
+import time
+from types import SimpleNamespace
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ApplicationHandlerStop, TypeHandler
+
+from bot.forum import title_forum, title_hash, STALE
+from bot.selection import account_proof, snapshot
+from core.desktop_rpc import DesktopError
+from core.telegram_settings import preferences, forums, copy_allowed
+
+MODES = {"manual": "Manual", "assist": "Assistida", "auto": "Automática"}
+BATCH = 5
+logger = logging.getLogger(__name__)
+
+
+def detached(group, number):
+    topics = dict(group["topics"])
+    tid = topics.pop(number)["saved"]["thread_id"]
+    return dict(group, topics=topics, seen=sorted(set(group.get("seen", [])) | {tid}))
+
+
+def configure(forum, owner, key, mode, service):
+    group = forum.binding(owner, key)
+    if group.get("plain") or mode not in MODES:
+        raise DesktopError(STALE)
+    proof = None
+    if mode != "manual":
+        if not preferences(forum.gate, owner, forum.scope).get("auto_restore", True):
+            raise DesktopError("Ative a retomada em Permissões.")
+        proof = snapshot(service, owner, forum.scope, None)
+        if not service.route or not proof:
+            raise DesktopError("Escolha uma conta autorizada em /accounts.")
+    forum.save(owner, dict(group, sync=mode, sync_account=proof, since=int(time.time()),
+                           seen=[], suggestions={}))
+
+
+async def preview(forum, owner, service, tids):
+    if not 1 <= len(tids) <= BATCH or len(set(tids)) != len(tids):
+        raise DesktopError("Selecione de uma a cinco conversas distintas.")
+    group = forum.load(owner)
+    linked = {r["saved"]["thread_id"] for r in group["topics"].values()}
+    if linked.intersection(tids) or (group.get("plain") and (linked or len(tids) != 1)):
+        raise DesktopError("Confira os vínculos existentes em /topicos.")
+    result = []
+    for tid in tids:
+        view, name, _, _ = await service.history(owner, tid, structured=True)
+        context = SimpleNamespace(user_data=dict(link=view, selected=tid))
+        result.append((forum.selection(owner, context, service), title_forum(name), context))
+    return result
+
+
+async def apply_batch(forum, owner, service, key, rows):
+    results = []
+    for saved, title, context in rows:
+        try:
+            result = await forum.link(owner, context, key, None, saved, title, None, service=service)
+        except Exception as exc:
+            logger.warning("Vínculo interrompido (%s)", type(exc).__name__)
+            results.append(f"⚠️ {title} · vínculo não confirmado. Confira o grupo antes de repetir. "
+                           "Se o tópico já existir, use /vincular nele. Lote interrompido.")
+            break
+        results.append(result.splitlines()[0])
+    return "\n".join(results)
+
+
+async def isolated(forum, owner, proof):
+    service = forum.desktop.topic_session(None)
+    routes = [r for r in service.routes(owner) if r.granted]
+    if proof:
+        routes = [r for r in routes if account_proof(service, owner, forum.scope, r) == proof["account"]]
+    if not routes:
+        raise DesktopError("Confira a conta de sincronização em /topicos.")
+    await service.choose(owner, routes[0])
+    if proof and snapshot(service, owner, forum.scope, None) != proof:
+        raise DesktopError("Sessão alterada. Configure a sincronização novamente.")
+    return service
+
+
+async def scan(forum, owner):
+    group = forum.load(owner)
+    mode = group.get("sync", "assist")
+    if group.get("plain") or mode not in ("assist", "auto"):
+        return
+    if "since" not in group:
+        forum.save(owner, dict(group, since=int(time.time())))
+        return
+    proof = group.get("sync_account")
+    if not proof and mode == "auto":
+        return
+    if not proof:
+        # Sugestão inicial usa a conta do primeiro tópico ou da seleção local.
+        first = next(iter(group["topics"].values()), None)
+        if first:
+            proof = dict(first["saved"], thread_id=None, tree=None)
+        elif forum.desktop.route:
+            proof = snapshot(forum.desktop, owner, forum.scope, None)
+    service = await isolated(forum, owner, proof)
+    rows, _ = await service.topic_candidates(owner, since=group["since"])
+    skip = set(group.get("seen", [])) | {r["saved"]["thread_id"] for r in group["topics"].values()}
+    candidates = [(date, tid) for tid, _, date in rows if tid not in skip]
+    if not candidates:
+        return
+    key = group["key"]
+    await forum.check(owner, key)
+    # Uma criação por ciclo. Uma sessão ainda sem turno não bloqueia as seguintes.
+    ordered = sorted(candidates)
+    start = getattr(forum, "scan_offset", 0) % len(ordered)
+    for _, tid in (ordered[start:] + ordered[:start])[:5]:
+        try:
+            batch = await preview(forum, owner, service, [tid])
+            break
+        except DesktopError:
+            continue
+    else:
+        forum.scan_offset = start + 5
+        return
+    forum.scan_offset = 0
+    saved, title, _ = batch[0]
+    group = forum.binding(owner, key)
+    updated = dict(group, seen=[*group.get("seen", []), tid])
+    info = f"{service.project.name} · Grupo {group['chat']}\n{title}\n👤 {service.route.title}"
+    if mode == "auto":
+        # Marcar antes da chamada externa. Não repetir em caso de timeout após criação.
+        forum.save(owner, updated)
+        result = await apply_batch(forum, owner, service, key, batch)
+        await forum.private(owner, f"⚙️ Sincronização automática\n{info}\n\n{result}")
+        return
+    token = secrets.token_hex(12)
+    pending = {k: v for k, v in group.get("suggestions", {}).items() if v["until"] > time.time()}
+    pending[token] = dict(saved=saved, title=title_hash(title), until=int(time.time()) + 7*86400)
+    buttons = [[InlineKeyboardButton(label, callback_data=f"suggest:{op}:{token}")
+                for op, label in (("yes", "➕ Criar tópico"), ("no", "Ignorar"))]]
+    await forum.bot.send_message(chat_id=owner, text=f"💬 Nova conversa\n\n{info}\n\nCriar tópico com título e limites?",
+                                 reply_markup=InlineKeyboardMarkup(buttons),
+                                 protect_content=not copy_allowed(forum.gate, owner))
+    forum.save(owner, dict(updated, suggestions=pending))
+
+
+async def respond(root, owner, data):
+    _, op, token = data.split(":")
+    root.load(owner)
+    for record in forums(preferences(root.gate, owner, root.scope)).values():
+        if token not in record.get("suggestions", {}):
+            continue
+        forum = root.target(owner, record["chat"])
+        group = forum.binding(owner, record["key"])
+        pending = dict(group["suggestions"])
+        proposal = pending.pop(token)
+        forum.save(owner, dict(group, suggestions=pending))
+        if op == "no":
+            return "Sugestão ignorada. A conversa continua disponível para pesquisa."
+        if op != "yes" or proposal["until"] < time.time() or group.get("sync", "assist") != "assist":
+            break
+        saved = proposal["saved"]
+        service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
+        batch = await preview(forum, owner, service, [saved["thread_id"]])
+        if batch[0][0] != saved or title_hash(batch[0][1]) != proposal["title"]:
+            raise DesktopError(STALE)
+        return await apply_batch(forum, owner, service, group["key"], batch)
+    raise DesktopError("Sugestão encerrada. Pesquise a conversa em /topicos.")
+
+
+class Tick:
+    pass
+
+
+def schedule(app, root):
+    # A mesma fila serializa o Telegram, a criação e a parada pela bandeja.
+    index = 0
+
+    async def handle(item, context):
+        nonlocal index
+        try:
+            owner = root.gate.paired_user_id()
+            if not owner or root.desktop.running or root.desktop.outbox.busy():
+                return
+            root.load(owner)
+            prefs = preferences(root.gate, owner, root.scope)
+            groups = [g for g in forums(prefs).values() if not g.get("plain") and g.get("sync") != "manual"]
+            if groups and prefs.get("auto_restore", True):
+                group = groups[index % len(groups)]
+                index += 1
+                await scan(root.target(owner, group["chat"]), owner)
+        except Exception as exc:
+            logger.warning("Sincronização de tópicos suspensa neste ciclo (%s)", type(exc).__name__)
+        finally:
+            if app.running:
+                asyncio.get_running_loop().call_later(90, app.update_queue.put_nowait, Tick())
+        raise ApplicationHandlerStop
+
+    app.add_handler(TypeHandler(Tick, handle), group=-3)
+    app.update_queue.put_nowait(Tick())

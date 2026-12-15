@@ -9,6 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool linked { get; set; }
         public string id { get; set; }
         public string name { get; set; }
         public string refId { get; set; }
@@ -21,6 +22,8 @@ namespace Telecode {
         public string Title { get { return name + " · " + kind; } }
     }
     public sealed class PanelData {
+        public string sync { get; set; }
+        public string syncId { get; set; }
         public string image { get; set; }
         public string revision { get; set; }
         public string message { get; set; }
@@ -51,6 +54,9 @@ namespace Telecode {
         async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null) {
 #if TEST
             await Task.CompletedTask;
+            if (op == "chats") return new PanelData { chats = new [] {
+                new Choice { id="one", name="Melhorias de desempenho" }, new Choice { id="two", name="Expedição" }
+            }};
             if (op == "charts") return new PanelData {
                 image = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","chart-0.png"))),
                 rows = new [] { new Choice { refId="all", name="Todas as contas" } }
@@ -62,7 +68,8 @@ namespace Telecode {
                 groups=new []{new Choice{id="-1001234567890", name="Grupo -1001234567890"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
-            var options = new { group=groupId, refId=account == null ? null : account.refId,
+            var options = new { group=groupId, query=op=="chats" ? Input("ChatQuery") : "",
+                threads=op=="batch" ? PickedChats().Select(c=>c.id).ToArray() : null, refId=account == null ? null : account.refId,
                 mode=new []{"off","fixed","lead"}[Math.Max(0,ListBoxFor("DeadlineMode").SelectedIndex)], op=op, value=value, revision=panel == null ? null : panel.revision,
                 account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
             using (var child = new Worker(profile, "admin", null, options)) {
@@ -115,6 +122,14 @@ namespace Telecode {
                 Btn("GroupAction").IsEnabled = panel.linked || profile.Input;
                 Find<StackPanel>("TopicTools").Visibility = panel.linked ? Visibility.Visible : Visibility.Collapsed;
                 Fill("TopicAccount",panel.rows.Where(r=>r.granted).ToArray());
+                Find<StackPanel>("SyncTools").Visibility = panel.plain ? Visibility.Collapsed : Visibility.Visible;
+                var syncAccount = panel.rows.FirstOrDefault(r=>r.granted && r.id==panel.syncId);
+                if (syncAccount != null) ListBoxFor("TopicAccount").SelectedItem = syncAccount;
+                ListBoxFor("SyncMode").SelectedIndex = panel.sync=="auto" ? 1 : panel.sync=="manual" ? 2 : 0;
+                Label("SyncLabel").Text = "Sincronização de novas conversas · " +
+                    (panel.sync=="manual" ? "Manual" : (panel.sync=="auto" ? "Automática" : "Assistida") +
+                    (syncAccount!=null ? " · " + syncAccount.Title : panel.syncId!=null ? " · confira a conta" : " · padrão"));
+                Btn("SaveSync").IsEnabled = profile.Input && panel.restoring;
                 Fill("TopicList",panel.topics);
                 ClearChats();
                 Btn("Detach").IsEnabled = panel.topics.Length > 0;
@@ -187,21 +202,39 @@ namespace Telecode {
             Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :
                 "Ordem de prioridade · Atualizado às " + DateTime.Now.ToString("HH:mm:ss");
         }
+        ListBox ChatBox { get { return Find<ListBox>("ChatList"); } }
+        Choice[] PickedChats() { return ChatBox.SelectedItems.Cast<Choice>().ToArray(); }
+        void UpdatePicked() {
+            var picked = PickedChats();
+            bool plain = panel != null && panel.plain;
+            bool valid = panel != null && picked.Length>0 && picked.Length <= (plain ? 1 : 5) &&
+                (!plain || panel.topics.Length==0) && !picked.Any(c=>c.linked);
+            Btn("Attach").IsEnabled = valid && picked.Length==1;
+            Btn("CreateTopic").IsEnabled = valid;
+            Btn("CreateTopic").Content = plain ? "Vincular conversa ao grupo" :
+                (picked.Length>1 ? "Criar " + picked.Length + " tópicos" : "Criar tópico");
+            Label("Picked").Text = picked.Any(c=>c.linked) ? "Retire as conversas já vinculadas (🔗)." :
+                "Selecionadas · " + picked.Length + (plain ? "/1" : "/5") + "   ·   Clique para marcar ou desmarcar.";
+        }
         void ClearChats() {
             cursor = "";
-            Fill("ChatList",new Choice[0]);
+            ChatBox.ItemsSource = new Choice[0];
+            UpdatePicked();
             Btn("More").Visibility = Visibility.Collapsed;
             Find<TextBox>("TopicId").Clear();
         }
         async Task Chats(bool more) {
             var result = await Admin("chats", more ? cursor : "", Selected("TopicAccount"));
             if (result == null) return;
-            var previous = ListBoxFor("ChatList").ItemsSource as Choice[];
-            Fill("ChatList",more ? previous.Concat(result.chats).ToArray() : result.chats);
-            if (more && result.chats.Length > 0) ListBoxFor("ChatList").SelectedIndex = previous.Length;
+            var picked = PickedChats();
+            var previous = ChatBox.ItemsSource as Choice[];
+            ChatBox.ItemsSource = more ? previous.Concat(result.chats).GroupBy(c=>c.id).Select(g=>g.First()).ToArray() : result.chats;
+            if (more) foreach(var c in picked) ChatBox.SelectedItems.Add(c);
+            if (more && result.chats.Length>0) ChatBox.ScrollIntoView(result.chats[0]);
             cursor = result.cursor;
             Btn("More").Visibility = String.IsNullOrEmpty(cursor) ? Visibility.Collapsed : Visibility.Visible;
-            if (ListBoxFor("ChatList").Items.Count == 0) Say("Nenhuma conversa disponível neste projeto.");
+            UpdatePicked();
+            if (ChatBox.Items.Count == 0) Label("Picked").Text = "Nenhuma conversa encontrada neste projeto.";
         }
         async Task Change(string op, string value="", Choice account=null, Choice chat=null, string question=null) {
             if (question != null && !Confirm(question)) return;
@@ -301,11 +334,9 @@ namespace Telecode {
             };
             ListBoxFor("AccountList").SelectionChanged += (s,e)=>Details();
             ListBoxFor("TopicAccount").SelectionChanged += (s,e)=>ClearChats();
-            ListBoxFor("ChatList").SelectionChanged += (s,e)=>{
-                Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = Selected("ChatList") != null &&
-                    panel != null && (!panel.plain || panel.topics.Length == 0);
-            };
-            Btn("Attach").IsEnabled = Btn("CreateTopic").IsEnabled = false;
+            ChatBox.SelectionChanged += (s,e)=>UpdatePicked();
+            Find<TextBox>("ChatQuery").TextChanged += (s,e)=>ClearChats();
+            UpdatePicked();
             var tabs = Find<TabControl>("ManageTabs");
             tabs.SelectionChanged += async (s,e)=>{
                 if (e.OriginalSource == tabs && !loading && tabs.SelectedIndex == 1) await Run(Limits);
@@ -325,8 +356,10 @@ namespace Telecode {
                 panel.automatic ? "Desativar a troca automática de conta?" : "Ativar a troca automática entre contas autorizadas quando o limite acabar?"));
             Bind("GroupAction",()=>Change(panel.linked ? "unlink" : "group",Input("GroupId"),null,null,
                 panel.linked ? "Desvincular o grupo e todos os tópicos? As mensagens e fixados permanecerão no Telegram." : null));
-            Bind("CreateTopic",()=>Change("create","",Selected("TopicAccount"),Selected("ChatList")));
-            Bind("Attach",()=>Change("attach",Input("TopicId"),Selected("TopicAccount"),Selected("ChatList")));
+            Bind("SaveSync",()=>Change("sync",new []{"assist","auto","manual"}[ListBoxFor("SyncMode").SelectedIndex],Selected("TopicAccount")));
+            Bind("CreateTopic",()=>PickedChats().Length>1 ? Change("batch","",Selected("TopicAccount")) :
+                Change("create","",Selected("TopicAccount"),PickedChats().Single()));
+            Bind("Attach",()=>Change("attach",Input("TopicId"),Selected("TopicAccount"),PickedChats().Single()));
             Bind("Change",()=>Change("change",Selected("TopicList").id,Selected("TopicAccount")));
             Bind("Detach",()=>Change("detach",Selected("TopicList").id,null,null,
                 "Desvincular " + Selected("TopicList").name + "? As mensagens e fixados permanecerão no Telegram."));

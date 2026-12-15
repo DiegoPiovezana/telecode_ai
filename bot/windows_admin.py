@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from telegram import Bot
 from bot.forum import Forum, inspect_group, title_forum
+from bot.topic_sync import configure as sync_mode, apply_batch, preview, detached, MODES as SYNC_MODES
 from bot.selection import account_proof, snapshot, forget_route
 from core.account_desktop import AccountDesktop
 from core.consumption import current as current_plan, configure, describe, INVALID
@@ -98,6 +99,8 @@ async def manage(req):
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
                     group=str(group["chat"]) if group else "",
+                    sync=(group or {}).get("sync", "assist"),
+                    syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, name=("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
@@ -168,8 +171,12 @@ async def manage(req):
     elif action == "chats":
         require(enabled and route and route.granted)
         await service.choose(owner, route)
-        chats, cursor = await service.chats(owner, value or None)
-        return dict(chats=[dict(id=tid, name=title_forum(name)) for tid, name in chats], cursor=cursor or "")
+        query = data.get("query", "")
+        require(isinstance(query, str) and len(query) <= 120)
+        chats, cursor = await service.topic_candidates(owner, query, value or None)
+        linked = {t["saved"]["thread_id"] for t in topics.values()}
+        return dict(chats=[dict(id=tid, name=("🔗 " if tid in linked else "") + title_forum(name) + " · " + tid[-8:],
+                                linked=tid in linked) for tid, name, _ in chats], cursor=cursor or "")
     else:
         if action == "group":
             require(enabled and not group and len(value) <= 17 and value.startswith("-") and value[1:].isascii()
@@ -182,7 +189,7 @@ async def manage(req):
             forum.remove(owner)
         elif action == "detach":
             require(current and value in topics)
-            forum.save(owner, dict(current, topics={k: v for k, v in topics.items() if k != value}))
+            forum.save(owner, detached(current, value))
         elif action == "group":
             async with Bot(req["token"]) as bot:
                 forum.bot = bot
@@ -191,6 +198,35 @@ async def manage(req):
                 name = await inspect_group(bot, owner, chat, plain=plain)
                 forum.request = (time.monotonic(), chat, None, name, secrets.token_hex(8), plain)
                 await forum.authorize_group(owner, forum.request)
+        elif action in ("sync", "batch"):
+            require(enabled and current and not current.get("plain") and restoring)
+            if action == "sync" and value == "manual":
+                sync_mode(forum, owner, current["key"], value, None)
+                return dict(message="Sincronização manual.")
+            require(route and route.granted)
+            await service.choose(owner, route)
+            async with Bot(req["token"]) as bot:
+                forum.bot = bot
+                name = await inspect_group(bot, owner, current["chat"])
+                notice = f"{name} ({current['chat']}) · {project.name}\nConta · {route.title}\n\n"
+                if action == "sync":
+                    require(value in SYNC_MODES)
+                    notice += SYNC_MODES[value] + " a partir de agora. Encerrar sugestões anteriores? "
+                    notice += ("Novos títulos e limites serão publicados automaticamente no grupo."
+                               if value == "auto" else "Confirme cada criação no privado.")
+                else:
+                    tids = data.get("threads")
+                    require(isinstance(tids, list) and all(isinstance(t, str) for t in tids))
+                    batch = await preview(forum, owner, service, tids)
+                    notice += "\n".join(f"• {title} · {s['thread_id'][-8:]}" for s, title, _ in batch)
+                    notice += ("\n\nCriar tópicos com títulos e limites? Cada envio confirmado poderá "
+                               "compartilhar o histórico original com esta conta.")
+                require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Tópicos"), "Cancelado.")
+                if action == "batch":
+                    return dict(message=await apply_batch(forum, owner, service, current["key"], batch))
+                await forum.check(owner, current["key"])
+                sync_mode(forum, owner, current["key"], value, service)
+                return dict(message="Sincronização · " + SYNC_MODES[value])
         elif action in ("create", "change", "attach"):
             require(enabled and current and route and route.granted and restoring,
                     "Confira o grupo, a autorização de envio e a retomada automática.")

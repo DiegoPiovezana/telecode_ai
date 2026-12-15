@@ -155,6 +155,37 @@ class Desktop:
                      for t in page["data"] if self._in_scope(t)]
             return names, page.get("nextCursor")
 
+    async def topic_candidates(self, owner, query="", cursor=None, *, since=None):
+        """Pesquisa paginada dentro da conexão verificada, sem ler mensagens."""
+        import unicodedata
+        def fold(text):
+            return "".join(c for c in unicodedata.normalize("NFD", text.casefold())
+                           if not unicodedata.combining(c))
+        terms = fold(query).split()
+        rows, visited = [], set()
+        async with self._connection(owner) as (rpc, _):
+            while True:
+                page = await self._list(rpc, cursor, limit=50)
+                for item in page["data"]:
+                    if not self._in_scope(item) or item.get("archived"):
+                        continue
+                    created = item.get("createdAt")
+                    if since is not None and (type(created) is not int or created <= since
+                                              or not item.get("name")):
+                        continue
+                    title = check_visible(item.get("name") or item["id"][:8])
+                    if all(term in fold(title) for term in terms):
+                        rows.append((item["id"], title, created))
+                cursor = page.get("nextCursor")
+                if not cursor or (since is None and len(rows) >= 8):
+                    return rows, cursor
+                if cursor in visited:
+                    raise DesktopError("Paginação de conversas inválida.")
+                visited.add(cursor)
+                if since is not None and all(type(t.get("updatedAt")) is int and t["updatedAt"] <= since
+                                             for t in page["data"]):
+                    return rows, None
+
     async def _visible(self, rpc, tid, *, archived=False):
         # A descoberta do Codex respeita o escopo da conta. Um ID guardado não concede acesso.
         cursor, seen = None, set()

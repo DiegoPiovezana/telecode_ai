@@ -76,6 +76,12 @@ class Topic:
             raise DesktopError("Destino do Telegram não confirmado.")
         return msg.message_id
 
+    def _remember_title(self, digest):
+        row = self.validate()
+        group = self.forum.group
+        topics = {**group["topics"], str(self.topic): dict(row, title_hash=digest)}
+        self.forum.save(self.owner, dict(group, topics=topics))
+
     async def pin(self, balances=None, *, force=False, started=None, automatic=False):
         now = time.monotonic()
         started = now if started is None else started
@@ -88,6 +94,21 @@ class Topic:
             if balances is None:
                 limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
                 balances = limits.remaining if limits else (None, None)
+            # Somente tópicos criados pelo bot acompanham o título da sessão.
+            from bot.forum import title_forum, title_hash
+            previous = self.validate().get("title_hash")
+            if previous and self.destination and previous != title_hash(self.name):
+                await self.guard()
+                try:
+                    await self.bot.edit_forum_topic(chat_id=self.chat, message_thread_id=self.destination,
+                                                    name=title_forum(self.name))
+                except BadRequest as exc:
+                    if "not modified" not in str(exc).lower():
+                        logger.warning("Renomeação de tópico pendente.")
+                    else:
+                        self._remember_title(title_hash(self.name))
+                else:
+                    self._remember_title(title_hash(self.name))
             text = pin_text(self.name, balances)
             pending = self.service.outbox.pending(self.tid)
             action = ("📨 Acompanhar envio", "status") if pending else (

@@ -394,6 +394,14 @@ async def dispatch(update, context):
     context.bot_data["interaction"] = object()
     query = update.callback_query
     user_id = update.effective_user.id
+    if query:
+        context.user_data.pop("topic_search", None)
+    if query and isinstance(query.data, str) and query.data.startswith("suggest:"):
+        from bot.topic_sync import respond
+        await query.answer()
+        context.user_data.pop("target", None)
+        result = await respond(context.bot_data["forum"], user_id, query.data)
+        return await panel(update, context, result, [HOME])
     if query and isinstance(query.data, str) and query.data.startswith("alert:"):
         await query.answer()
         return await open_alert(update, context, panel, query.data)
@@ -543,6 +551,13 @@ async def dispatch(update, context):
     ready_at = context.bot_data.get("ready_at")
     if ready_at and not cmd.startswith("/") and update.message.date.timestamp() <= ready_at:
         return await panel(update, context, "🔄 Nada enviado\n\nMensagem anterior à inicialização. Confira /status.", [CHATS, HOME])
+    search = context.user_data.pop("topic_search", None)
+    if search and not cmd.startswith("/"):
+        key, proof, until = search
+        context.user_data.pop("panel", None)
+        if time.monotonic() > until:
+            raise DesktopError("Pesquisa expirada. Nada enviado ao Codex.")
+        return await context.bot_data["forum"].menu(update, context, "topics_pick_query", key, proof, text.strip())
     deadline = context.user_data.pop("editing_deadline", None)
     if deadline and not cmd.startswith("/"):
         context.user_data.pop("panel", None)
@@ -633,12 +648,14 @@ def build_desktop_application(token, desktop):
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if isinstance(desktop, AccountDesktop) and desktop.allow_input:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
+        from bot.topic_sync import schedule
+        schedule(app, forum)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler("topicos", safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
-    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert):"))
+    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest):"))
     app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):

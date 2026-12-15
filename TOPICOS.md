@@ -17,14 +17,34 @@ Em grupos sem tópicos, escolha uma única conversa pelo Windows ou pelo botão 
 3. No grupo ou no **Geral** do fórum, envie `/vincular` pela sua conta pareada, sem o modo de administrador anônimo. O bot envia a solicitação ao seu chat privado.
 4. Em até cinco minutos, abra `/topicos` no privado. Confira o grupo, toque em **Autorizar no PC** e confirme no Windows em até 90 segundos. Confira nome, identificador e projeto. Recusar ou deixar expirar mantém o acesso bloqueado.
 
+## Pesquisar e vincular em lote
+
+No Telegram, selecione a conta autorizada em `/accounts`. No privado, abra `/topicos`, confira o grupo e toque em **🔎 Pesquisar e vincular**. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Vincular** e revise a lista e a conta antes de confirmar. Uma nova pesquisa limpa a seleção.
+
+No Windows, abra **Contas e tópicos → Tópicos**, escolha grupo e conta, digite o título e clique em **Pesquisar**. Deixe a busca vazia para listar recentes. Clique para marcar ou desmarcar e use **Criar tópicos**. A alteração aguarda o bot ficar livre. Um tópico já existente recebe uma conversa por vez.
+
+Cada item passa por nova verificação da sessão, da árvore original, do grupo e da conta. Se uma criação falhar, o lote para e mantém os vínculos concluídos. Antes de repetir, confira se o Telegram criou um tópico sem vínculo. Nesse caso, use `/vincular` dentro dele. Um aviso de falha apenas no fixado permite usar `/refresh` no próprio tópico.
+
+## Sincronização por grupo
+
+No privado, selecione a conta em `/accounts`, abra `/topicos` e escolha **Sincronização** no grupo desejado. No Windows use **Tópicos → Conta autorizada para envio → Aplicar ao grupo**. Configure cada grupo com tópicos separadamente. A retomada precisa estar habilitada.
+
+- **Assistida** é o padrão. O bot pergunta no privado se deseja criar o tópico ou ignorar a conversa. Cada sugestão vale sete dias e pode ser usada uma vez. Sem conta configurada, a sugestão usa a conta do primeiro tópico, a seleção do projeto ou a primeira conta autorizada disponível. Confira a conta indicada antes de aceitar.
+- **Automática** exige confirmação da conta de sincronização. Publica o título e os limites no grupo sem nova pergunta. A sessão precisa continuar válida. Se trocar de login, configure novamente. A criação de tópicos nunca inicia turnos. O envio de mensagens continua exigindo confirmação.
+- **Manual** desliga a descoberta. A busca e o vínculo individual continuam disponíveis.
+
+A configuração vale para sessões novas com título, data de criação e turno legível no projeto autorizado. O monitor percorre os grupos em rodízio, um a cada 90 segundos enquanto o bot está livre, com até uma sugestão ou criação por ciclo. Grupos antigos começam na primeira verificação. Alterar o modo ou a conta reinicia a data de corte e cancela sugestões anteriores. Desativar a retomada apaga a configuração de sincronização. Use a pesquisa para sessões antigas, ignoradas, desvinculadas ou sem data de criação. Sessões efêmeras, arquivadas, filhas e subagentes ficam de fora.
+
+A sincronização automática registra a tentativa antes de pedir a criação ao Telegram. Em caso de resposta incerta, confira o grupo e retome manualmente. O bot guarda identificadores, datas e verificadores nas preferências assinadas. Os títulos e as mensagens ficam fora desse arquivo.
+
 ## Criar ou vincular um tópico
 
 1. No privado, escolha o perfil de envio em `/accounts`. Conceda a permissão do projeto no PC se necessário. Em `/chats`, abra o histórico original na conta escolhida.
 2. Toque em **Criar ou vincular tópico** ou abra `/topicos`.
-3. Escolha **Criar tópico da conversa** e confira o título e a conta. Ao confirmar, o bot cria o tópico com o nome da sessão e fixa os saldos de 5h e semanal com um botão. O título é ajustado ao limite do Telegram. Uma mudança posterior de título no PC atualiza o fixado na leitura, sem renomear o tópico.
+3. Escolha **Criar tópico da conversa** e confira o título e a conta. Ao confirmar, o bot cria o tópico com o nome da sessão e fixa os saldos de 5h e semanal com um botão. O título é ajustado ao limite do Telegram. Na próxima leitura com atualização do fixado, o bot acompanha mudanças do título nos tópicos criados por ele nesta versão. Tópicos preexistentes mantêm o próprio nome.
 4. Para aproveitar um tópico que você criou, envie `/vincular` dentro dele antes de abrir `/topicos` no privado. Selecione **Vincular ao tópico** e confirme. O Geral fica fora dos vínculos. Se a criação der erro ou demorar, confira o grupo e o painel antes de repetir. Se o tópico já existir sem vínculo, use esse mesmo procedimento.
 
-O vínculo usa o identificador e a árvore da conversa, inclusive quando duas sessões têm nomes iguais. O bot não cria cópia da conversa nem resume o contexto. Cada fórum aceita até 32 tópicos, com um único tópico por conversa naquele grupo. Use os botões de grupo em `/topicos` para trocar o grupo administrado no projeto. Para trocar a conta de apenas um tópico, selecione o novo perfil em `/accounts`, reabra a mesma conversa e use **Atualizar conta do tópico** em `/topicos`. A troca automática do chat privado não muda os perfis dos tópicos.
+O vínculo usa o identificador e a árvore da conversa, inclusive quando duas sessões têm nomes iguais. O bot não cria cópia da conversa nem resume o contexto. Cada conversa pode ter um único tópico naquele grupo. O bot lista oito vínculos por página, sem o antigo teto de 32. Continuam valendo as restrições do Telegram. Use os botões de grupo em `/topicos` para trocar o grupo administrado no projeto. Para trocar a conta de apenas um tópico, selecione o novo perfil em `/accounts`, reabra a mesma conversa e use **Atualizar conta do tópico** em `/topicos`. A troca automática do chat privado não muda os perfis dos tópicos.
 
 ## Conversar no grupo
 

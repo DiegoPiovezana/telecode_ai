@@ -387,6 +387,12 @@ namespace Telecode {
                 Show("Accounts");
                 Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : 2;
             } else Show(target);
+            if (target == "Topics") {
+                Chats(false).GetAwaiter().GetResult();
+                ChatBox.SelectAll();
+                if (PickedChats().Length != 2 || !Btn("CreateTopic").IsEnabled || Btn("Attach").IsEnabled)
+                    throw new InvalidDataException("Seleção de tópicos inválida");
+            }
             if (target == "Charts") LoadChart().GetAwaiter().GetResult();
             if (target == "Accounts") LoadAccounts().GetAwaiter().GetResult();
             if (target == "Accounts") Find<TabControl>("ManageTabs").SelectedIndex = 0;

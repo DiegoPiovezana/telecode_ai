@@ -52,6 +52,8 @@ def remember(context, owner, *, scope=None, enabled=None):
     view = context.user_data.get("link")
     saved = None if enabled is False else snapshot(service, owner, scope, view)
     save_selection(service.gate, owner, scope, saved, enabled=enabled)
+    if enabled is False and "forum" in data:
+        data["forum"].pause_sync()
     if enabled and "forum" in data:
         forum = data["forum"]
         forum.persist(owner, scope)
