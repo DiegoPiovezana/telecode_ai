@@ -23,9 +23,11 @@ async def respond(message, gate, owner, text, keyboard=None):
     await message.reply_text(text, protect_content=not copy_allowed(gate, owner), reply_markup=keyboard, **styled(text))
 
 
-def pages(blocks, priority=True):
+def pages(blocks, priority=True, summary=""):
     body = time.strftime("📊 Limites do Codex\n🕒 %d/%m às %H:%M · horário do PC")
     body += "\n" + ("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
+    if summary:
+        body += "\n\n" + summary
     for block in blocks:
         lines = block.splitlines()
         if len(lines) > 1:
@@ -82,16 +84,20 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         priority = ordering(data, scope)
         target = pin_target(context, owner) if context else None
         started = time.monotonic()
-        balances = {}
+        balances, overview = {}, {}
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
-                                     nicknames=names(gate, owner), priority=priority, balances=balances)
-        parts = list(pages(blocks, priority))
+                                     nicknames=names(gate, owner), priority=priority, balances=balances, overview_data=overview)
+        if overview:
+            data["capacity"] = (scope, service.project, time.monotonic(), overview["compact"])
+        else:
+            data.pop("capacity", None)
+        parts = list(pages(blocks, priority, overview.get("text", "")))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
             await respond(message, gate, owner, part)
         verify_scope(gate, owner, scope)
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
-                               [("📈 Gráficos de consumo", "charts")],
+                               [("📈 Gráficos de consumo", "charts"), ("🔔 Alerta geral", "capacity")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, gate, owner, parts[-1], keyboard)
         if target and target[2] in balances:

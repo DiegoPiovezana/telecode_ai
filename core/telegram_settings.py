@@ -183,6 +183,19 @@ def set_switch(gate, owner, scope, project, enabled):
     _save(gate, owner, scope, values)
 
 
+THRESHOLDS = (0, 10, 20, 30, 40, 50)
+
+
+def capacity_threshold(gate, owner, scope, value=None):
+    values = preferences(gate, owner, scope)
+    if value is not None:
+        if type(value) is not int or value not in THRESHOLDS:
+            raise DesktopError("Percentual inválido.")
+        values["capacity_threshold"] = value
+        _save(gate, owner, scope, values)
+    return values.get("capacity_threshold", 0)
+
+
 def alerts_enabled(gate, owner, scope):
     return preferences(gate, owner, scope).get("alerts", True)
 

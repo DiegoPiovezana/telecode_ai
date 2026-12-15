@@ -356,7 +356,7 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
             options = self.message.reply_text.await_args.kwargs
             self.assertTrue(options["protect_content"])
             callbacks = [b.callback_data for row in options["reply_markup"].inline_keyboard for b in row]
-            self.assertEqual(callbacks, ["nav:usage", "nav:usage_alpha", "nav:charts", "nav:accounts", "nav:home"])
+            self.assertEqual(callbacks, ["nav:usage", "nav:usage_alpha", "nav:charts", "nav:capacity", "nav:accounts", "nav:home"])
             selected = await profile(self.gate, 42, self.personal, include_labels=True)
             self.data["desktop"].accounts = AsyncMock(return_value=selected)
             self.data["desktop"].selected = selected.stamp

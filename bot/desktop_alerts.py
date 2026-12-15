@@ -129,6 +129,7 @@ class Alerts:
         self.waiting = {}
         self.accounts = {}
         self.risks = {}
+        self.capacity_samples = {}
         self.errors = {}
         self.pending = deque(maxlen=100)
         self.next_live = 0
@@ -257,6 +258,11 @@ class Alerts:
                              active=active, desktop=service.connector)
         if self.bind() != (owner, scope):
             return
+        if service.project and isinstance(service, AccountDesktop):
+            try:
+                await self.capacity_alert(owner, scope, rows, limits, due)
+            except Exception as exc:
+                logger.warning("Capacidade geral indisponível (%s)", type(exc).__name__)
         self.blocked.intersection_update(self.due)
         for tag in due:
             self.due[tag] = time.monotonic() + 300
@@ -290,6 +296,44 @@ class Alerts:
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
         self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())
+
+    async def capacity_alert(self, owner, scope, rows, limits, due):
+        from core.capacity import overview, pct
+        from core.consumption import record
+        from core.telegram_settings import capacity_threshold
+        service = self.service
+        now = time.time()
+        for tag in due:
+            self.capacity_samples[tag] = (now, limits.get(tag))
+        self.capacity_samples = {k: pair for k, pair in self.capacity_samples.items()
+                                 if k in self.due and 0 <= now-pair[0] <= 330}
+        threshold = capacity_threshold(service.gate, owner, scope)
+        if not threshold or self.app.bot_data.get("alerts") is not self:
+            return
+        key = project_key(service.project)
+        values = {k: pair[1] for k, pair in self.capacity_samples.items()}
+        result = overview(rows, values, key, {}, now)
+        if result["low"] is None or self.bind() != (owner, scope):
+            return
+        # Uma notificação por episódio, mesmo após reiniciar. Margem de 5 pontos.
+        with record(service.gate, owner, scope, "capacity:"+key, now) as state:
+            if result["low"] > threshold+5:
+                state.clear()
+                return
+            if result["low"] > threshold or state.get("sent") == threshold:
+                return
+            state["sent"] = threshold
+        notify = self.app.bot_data.get("capacity_notice")
+        if notify:
+            notify("CAPACITY")
+        five, week = (pct(row[0]) for row in result["bars"])
+        text = (f"🔋 Capacidade baixa · alerta de {threshold}%\n\nUsável no projeto\n"
+                f"⏳ 5h · {five}\n📆 Semanal · {week}\n\nConfira /usage.")
+        try:
+            await self.app.bot.send_message(chat_id=owner, text=text,
+                                            protect_content=not copy_allowed(service.gate, owner), **styled(text))
+        except TelegramError as exc:
+            logger.warning("Alerta geral não confirmado (%s)", type(exc).__name__)
 
     async def deliver(self, owner, scope):
         if time.monotonic() < self.next_delivery:
@@ -333,6 +377,8 @@ class Alerts:
                                                 reply_markup=keyboard, **styled(text))
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
+                    if self.app.bot_data.get("capacity_notice"):
+                        self.app.bot_data["capacity_notice"]("SURPLUS")
             except TelegramError as exc:
                 if event == "risk":
                     self.risks.pop(tag, None)

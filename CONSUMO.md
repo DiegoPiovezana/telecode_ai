@@ -2,6 +2,10 @@
 
 > O painel usa as cotas das contas cadastradas e a telemetria das conversas locais do projeto configurado. Não mede cobrança ou faturamento. Confira também [prazos e prioridade](LIMITES.md#prazo-e-ritmo-por-conta).
 
+## Capacidade
+
+No privado, escolha **/consumo → Capacidade**. No Windows, escolha **Consumo → Capacidade → Gerar gráfico**. Compare os saldos médios de 5h e semanais em 7 ou 14 dias. Cada dia usa a última amostra completa registrada por conta no horário do PC, inclusive consumo fora do projeto. A fração abaixo do dia indica a cobertura. Um traço marca dias sem dados. O filtro usa o cadastro atual. As barras mostram o saldo observado, sem reconstruir permissões antigas ou somar resets. Confira a [capacidade utilizável agora](LIMITES.md#capacidade-geral) no painel de limites.
+
 ## Gerar e guardar
 
 - No Windows, abra **Consumo**, escolha gráfico, conta e período e clique em **Gerar gráfico**. **Salvar PNG** grava a imagem exibida na pasta que você escolher. Ao mudar um filtro, gere o gráfico novamente.

@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
-                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None, ranking=None):
+                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None, ranking=None,
+                        overview_data=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
     now = time.time()
@@ -65,6 +66,11 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         body = status.text if status else "⚪ " + details
         block = f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{body}"
         blocks.append((order_key(name, status, True if ranking is not None else priority), block))
+    if overview_data is not None and accounts:
+        from core.capacity import overview, compact
+        statuses = {tag: status for tag, (_, status) in results.items()}
+        overview_data.update(overview(accounts, statuses, project_ref, nicknames or {}, now))
+        overview_data["compact"] = compact([a.tag for a in accounts], statuses)
     if ranking is not None:
         ranking.extend(sorted(range(len(blocks)), key=lambda i: blocks[i][0]))
     if priority is not None:

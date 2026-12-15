@@ -2,6 +2,20 @@
 
 > Para conectar contas e usar o painel, siga o [guia de comandos](COMANDOS.md). Este documento descreve a origem dos dados, os limites de segurança e o diagnóstico no PC.
 
+## Capacidade geral
+
+Abra **/usage** no privado ou **Contas e tópicos → Limites** no Windows. O painel usa a mesma consulta dos cartões individuais. A fração de leituras mostra quantas contas têm os dois saldos conhecidos entre as cadastradas e não arquivadas. Falhas e janelas vencidas sem atualização ficam fora da média. Cada perfil tem o mesmo peso, inclusive quando um endereço tem espaços Pessoal e Business. A equivalência em contas é uma soma de percentuais dividida por 100. Planos diferentes podem oferecer quantidades distintas de tokens.
+
+- Verde indica a parcela usável agora. A conta precisa ter uma sessão de envio autorizada para o projeto, uso ordinário liberado e saldo positivo nas duas janelas. A trava de uma conversa específica ainda pode impedir o envio.
+- Amarelo representa o saldo restante que não atende a esses critérios. Cinza ou branco representa o percentual consumido. No Telegram, cada segmento vale aproximadamente dez pontos. Confira os valores numéricos para saldos pequenos.
+- Um semanal zerado tem precedência na contagem de esgotadas. Os resets bancados aparecem separados do saldo e nunca são consumidos pela consulta.
+- A autonomia soma as horas de uso semanal restante das contas usáveis, uma após a outra. Usa o ritmo estimado de cada perfil, com referência inicial de 48 horas e histórico de até 14 dias. Não prevê pausas por limite de 5h, novos gastos fora do projeto ou recargas. A projeção de 5, 24 e 48 horas simula outra situação, com consumo zero e reposição integral nas renovações conhecidas.
+- **/accounts** resume as médias. No privado, **/status** reaproveita por até cinco minutos o resumo da última consulta de limites no mesmo projeto e pareamento. O fixado e os tópicos continuam restritos à conta vinculada.
+
+### Alerta geral
+
+Em **/usage → Alerta geral** ou **Limites → Alerta de capacidade → Salvar**, escolha de 10% a 50% em passos de dez ou desative. A preferência é compartilhada e começa desativada. Mantenha os alertas do Desktop ligados. O monitor usa leituras recentes de todas as contas e exige ao menos um perfil autorizado. Se qualquer janela usável chegar ao patamar, o bot avisa no privado e o aplicativo solicita uma notificação na bandeja. A exibição depende das configurações do Windows. O aviso pode voltar quando ambas ultrapassarem o patamar em mais de cinco pontos e uma delas cair novamente. A tentativa fica registrada mesmo se o Telegram não confirmar a entrega. Os avisos individuais de risco de sobra continuam independentes.
+
 ## O que aparece
 
 Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo confirmado pelo Codex. Consulte o endereço completo em `/accounts`. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.

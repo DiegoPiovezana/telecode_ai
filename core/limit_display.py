@@ -84,6 +84,11 @@ class Availability:
     retry_at: int | None = None
     target: int | None = None
     risk: str = ""
+    resets: tuple = (None, None)
+    credits: int | None = None
+    expiry: int | None = None
+    hours_full: float = WEEKLY_USE_HOURS
+    measured: bool = False
 
 
 def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False):
@@ -175,7 +180,8 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
     wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None
     eligible = data.get("ordinaryUsageAllowed") is True and all(v is not None and v > 0 for v in (short, week))
     retry = max((stamp for balance, stamp in ((short, soon), (week, end)) if balance == 0 and stamp), default=None)
-    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry, target, risk)
+    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry, target, risk,
+                        (soon, end), count, min(expiries, default=None), hours_full, measured)
 
 
 def format_limits(data, now):

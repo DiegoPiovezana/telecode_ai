@@ -8,7 +8,7 @@ from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
 
-MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos")
+MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
 INK, NOTE, BLUE, TEAL, TRACK = "#102940", "#50677c", COLORS[0], COLORS[1], "#eaf0f6"
 
@@ -37,6 +37,18 @@ def weeks(rows, now):
         if -7 <= days <= 6:
             result[int(days >= 0)][days % 7] += total
     return result
+
+
+def daily_capacity(history, tags, dates, now):
+    # A mesma conta só contribui uma vez por dia. Não preencher lacunas com zeros.
+    daily = defaultdict(dict)
+    for tag in tags:
+        for stamp, week, _, five in history.get(tag, ()):
+            day = now.fromtimestamp(stamp).date()
+            if stamp <= now.timestamp() and day in dates and None not in (week, five):
+                daily[day][tag] = max((stamp, five, week), daily[day].get(tag, ()))
+    return [(len(daily[d]), *(sum(v[i] for v in daily[d].values()) / len(daily[d])
+                              if daily[d] else None for i in (1, 2))) for d in dates]
 
 
 def render(data, mode=0, account="all", days=14):
@@ -76,6 +88,37 @@ def render(data, mode=0, account="all", days=14):
     text(1150, 44, f"{start:%d/%m} – {now:%d/%m/%Y}    ·    {now:%H:%M}", 24, "white", anchor="rm")
     text(49, 111, MODES[mode], 48, "white", True)
     text(1150, 115, name, 29, "white", width=580, anchor="rm")
+    if mode == 9:
+        dates = [start + timedelta(days=i) for i in range(days)]
+        tags = [tag for tag in labels if account in ("all", tag)]
+        readings = daily_capacity(data["history"], tags, dates, now)
+        for i, (label, color) in enumerate((("5 horas", TEAL), ("Semanal", BLUE))):
+            top = 198 + i*408
+            box(36, top, 1128, 385, "white", 22)
+            text(68, top+44, label + "   /   saldo médio disponível", 30, INK, True)
+            text(1130, top+44, "Dia do mês", 21, NOTE, anchor="rm")
+            step = 984 / days
+            for level in (100, 50, 0):
+                y = top+288-level*1.85
+                text(120, y, str(level)+"%", 19, NOTE, anchor="rm")
+                box(134, y, 995, 2, TRACK)
+            for j, (day, reading) in enumerate(zip(dates, readings)):
+                value = reading[i+1]
+                x = 144 + (j+.5)*step
+                if value is not None:
+                    height = max(2, value*1.85)
+                    box(x-21, top+288-height, 42, height, color, 4)
+                    text(x, top+270-height, round(value), 20, color, True, anchor="mm")
+                else:
+                    text(x, top+264, "—", 22, NOTE, anchor="mm")
+                text(x, top+312, day.strftime("%d"), 22, INK, True, anchor="mm")
+                text(x, top+350, f"{reading[0]}/{len(tags)}", 17, NOTE, anchor="mm")
+        text(48, 1040, "Cobertura abaixo do dia · contas com leitura completa / contas do filtro", 24, INK, True)
+        text(48, 1082, "Última leitura completa de cada conta no dia. Os saldos incluem uso fora do projeto.", 22, NOTE)
+        text(48, 1120, "Pesos iguais   ·   Traço indica ausência de leitura   ·   Hoje em andamento", 22, NOTE)
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
     ratio = f"{100*cached/inputs:.1f}%".replace(".", ",") if inputs else "—"
     for i, (label, value) in enumerate([("Tokens observados", number(total)), ("Entrada", short(inputs)),
                                          ("Saída", short(outputs)), ("Entrada em cache", ratio)]):

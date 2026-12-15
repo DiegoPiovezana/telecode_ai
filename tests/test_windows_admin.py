@@ -96,6 +96,14 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(admin.PanelError):
                 await self.call("charts", value="0/14", refId="forged")
 
+    async def test_capacity_threshold_revision(self):
+        before = await self.call("panel")
+        self.assertEqual(before["threshold"], 0)
+        await self.call("threshold", before, "30")
+        with self.assertRaises(admin.PanelError):
+            await self.call("threshold", before, "50")
+        self.assertEqual((await self.call("panel"))["threshold"], 30)
+
     async def test_limits_match_usage(self):
         panel = await self.call("panel")
         with patch.object(admin, "collect_usage", AsyncMock(return_value=["Conta\nOrigem\n5h · 90%\nSemanal · 20%\nResets bancados · 0"])):

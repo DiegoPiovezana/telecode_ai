@@ -330,6 +330,11 @@ async def show_status(update, context, tid):
         details = limits.relative if limits else "⚪ Limites indisponíveis"
         header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
                   f"📊 Limites da conta\n{details}")
+        cached = context.bot_data.get("capacity")
+        if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
+            header += "\n\n" + cached[3] + " · última consulta"
+        else:
+            header += "\n\n📊 Saldo geral · consulte /usage"
         balances = limits.remaining if limits else (None, None)
     text, body = result_text(state, answer, limit=2900 if header else 3300)
     if header:
@@ -396,6 +401,17 @@ async def dispatch(update, context):
     user_id = update.effective_user.id
     if query:
         context.user_data.pop("topic_search", None)
+    if query and query.data == "nav:capacity":
+        from core.telegram_settings import THRESHOLDS, capacity_threshold
+        await query.answer()
+        gate = context.bot_data["desktop"].gate
+        scope = scope_for(gate, user_id)
+        context.user_data.pop("target", None)
+        current = capacity_threshold(gate, user_id, scope)
+        return await panel(update, context, "🔔 Capacidade utilizável\n\nAvisar quando 5h ou semanal chegar "
+                           "ao percentual escolhido. Requer alertas do Desktop ativos e leituras completas.",
+                           [(("✓ " if v == current else "") + (f"{v}%" if v else "Desativado"),
+                             ("capacity_set", scope, v)) for v in THRESHOLDS] + [HOME])
     if query and isinstance(query.data, str) and query.data.startswith("ga:") and "forum" in context.bot_data:
         from bot.group_commands import choose
         await query.answer()
@@ -430,6 +446,11 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "capacity_set":
+            from core.telegram_settings import capacity_threshold
+            value = capacity_threshold(service.gate, user_id, *args)
+            return await panel(update, context, f"🔔 Alerta geral · {value}%" if value else
+                               "Alerta geral desativado.", [HOME])
         if action == "order":
             action, priority = args
             context.bot_data["account_order"] = scope_for(service.gate, user_id), priority

@@ -18,7 +18,7 @@ from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
-from core.telegram_settings import forums, preferences, rename, set_switch, save_selection
+from core.telegram_settings import capacity_threshold, forums, preferences, rename, set_switch, save_selection
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
@@ -62,9 +62,10 @@ async def manage(req):
     restoring = prefs.get("auto_restore", True)
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
+    threshold = prefs.get("capacity_threshold", 0)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, selected, prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group, list(local), plans])
+         [a.tag for a in accounts], group, list(local), plans, threshold])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -108,7 +109,7 @@ async def manage(req):
             except Exception:
                 pass
         job = (group or {}).get("job")
-        return dict(revision=revision, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
+        return dict(revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
@@ -125,16 +126,22 @@ async def manage(req):
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])
-        ranking = []
-        blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"], ranking=ranking)
+        ranking, overview = [], {}
+        blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"], ranking=ranking,
+                                     overview_data=overview)
         require(accounts == list_accounts(gate, owner, scope))
         verify_scope(gate, owner, scope)
-        return dict(ranking=ranking, limits=["\n".join(b.splitlines()[2:]) for b in blocks])
+        return dict(summary=overview.get("text"), bars=overview.get("bars"),
+                    ranking=ranking, limits=["\n".join(b.splitlines()[2:]) for b in blocks])
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
     if group and group.get("migration") and action in ("sync", "import", "control", "batch", "create", "attach", "change", "detach"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
+    if action == "threshold":
+        require(value in ("0","10","20","30","40","50"))
+        capacity_threshold(gate, owner, scope, int(value))
+        return dict(message="Alerta de capacidade atualizado.")
     if action == "deadline":
         account = deadline_ids.get(data.get("refId"))
         require(account)

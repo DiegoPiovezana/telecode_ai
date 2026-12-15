@@ -46,6 +46,7 @@ def busy(data):
 
 
 def supervise(app):
+    app.bot_data["capacity_notice"] = emit
     # A parada também passa pela fila serial. Nunca cortar uma confirmação em andamento.
     loop = asyncio.get_running_loop()
 

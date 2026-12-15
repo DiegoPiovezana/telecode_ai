@@ -50,7 +50,8 @@ def account_summary(tags, limits):
     summary = f"Total · {len(tags)}\n🟢 Disponíveis · {available}   🔴 Esgotadas · {exhausted}"
     if unknown:
         summary += f"\n⚪ Não verificadas · {unknown}"
-    return summary
+    from core.capacity import compact
+    return summary + ("\n" + compact(tags, limits) if limits else "")
 
 
 def account_status(status):

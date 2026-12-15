@@ -23,6 +23,9 @@ namespace Telecode {
         public string Title { get { return name + " · " + kind + (archived ? " · Arquivada" : ""); } }
     }
     public sealed class PanelData {
+        public int threshold { get; set; }
+        public string summary { get; set; }
+        public double[][] bars { get; set; }
         public string sync { get; set; }
         public string reverse { get; set; }
         public string importStatus { get; set; }
@@ -72,6 +75,8 @@ namespace Telecode {
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
+                threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado",
+                bars=new [] {new double[]{40,25,35},new double[]{45,25,30}},
                 ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
             var options = new { group=groupId,
@@ -111,6 +116,7 @@ namespace Telecode {
                 Btn("Add").IsEnabled = panel.browsers.Length > 0;
                 Btn("Switch").Content = panel.automatic ? "Desativar troca automática" : "Ativar troca automática";
                 Btn("Switch").IsEnabled = profile.Input;
+                ListBoxFor("Threshold").SelectedIndex = panel.threshold/10;
                 groupId = panel.linked ? panel.group : "new";
                 Fill("GroupList",panel.groups);
                 ListBoxFor("GroupList").SelectedItem = panel.groups.First(g=>g.id==groupId);
@@ -209,6 +215,35 @@ namespace Telecode {
             }
             rows.Children.Clear();
             quotaRevision = panel.revision;
+            if (!String.IsNullOrEmpty(result.summary)) {
+                var card = new StackPanel();
+                var colors = new [] {Brushes.SeaGreen, Brushes.Goldenrod, Brushes.LightSlateGray};
+                int index = 0;
+                foreach (string line in result.summary.Split('\n')) {
+                    if (line.StartsWith("🟩 Usável")) {
+                        var legend = new WrapPanel();
+                        string[] keys = {"● Usável agora", "● Bloqueado", "● Consumido"};
+                        for (int k=0;k<3;k++) legend.Children.Add(new TextBlock {Text=keys[k],
+                            Margin=new Thickness(0,6,16,0), Foreground=colors[k], FontWeight=FontWeights.SemiBold});
+                        card.Children.Add(legend);
+                    } else if (line.StartsWith("🟩") || line.StartsWith("🟨") || line.StartsWith("⬜")) {
+                        var bar = new Grid { Height=12, Margin=new Thickness(0,6,0,6) };
+                        foreach(double value in result.bars[index++]) {
+                            int k = bar.ColumnDefinitions.Count;
+                            bar.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(value, GridUnitType.Star)});
+                            var part = new Border { Background=colors[k] };
+                            Grid.SetColumn(part,k);
+                            bar.Children.Add(part);
+                        }
+                        card.Children.Add(bar);
+                    } else {
+                        bool title = line.StartsWith("📊") || line.StartsWith("⏳") || line.StartsWith("📆") || line.StartsWith("📈");
+                        card.Children.Add(new TextBlock {Text=line, TextWrapping=TextWrapping.Wrap, FontSize=title ? 16 : 14,
+                            FontWeight=title ? FontWeights.SemiBold : FontWeights.Normal, Foreground=Brushes.DarkSlateGray});
+                    }
+                }
+                rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=card });
+            }
             foreach (int i in result.ranking) {
                 var body = new StackPanel();
                 body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
@@ -382,6 +417,7 @@ namespace Telecode {
                 panel.automatic ? "Desativar a troca automática de conta?" : "Ativar a troca automática entre contas autorizadas quando o limite acabar?"));
             Bind("GroupAction",()=>Change(panel.linked ? "unlink" : "group",Input("GroupId"),null,null,
                 panel.linked ? "Desvincular o grupo e todos os tópicos? As mensagens e fixados permanecerão no Telegram." : null));
+            Bind("SaveThreshold",()=>Change("threshold",(ListBoxFor("Threshold").SelectedIndex*10).ToString()));
             Bind("ImportAll",()=>String.IsNullOrEmpty(panel.importStatus) ? Change("import") :
                 Change("control", panel.paused ? "resume" : "pause"));
             Bind("SkipImport",()=>Change("control","skip"));

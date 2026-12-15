@@ -267,6 +267,10 @@ namespace Telecode {
             string result = "FAILED";
             try {
                 result = await child.Read((line, sender) => {
+                    if (line == "SURPLUS" && tray.Visible)
+                        tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobrar saldo semanal. Confira os prazos.", Forms.ToolTipIcon.Warning);
+                    if (line == "CAPACITY" && tray.Visible)
+                        tray.ShowBalloonTip(5000, "Telecode AI", "Capacidade baixa. Confira os limites das contas.", Forms.ToolTipIcon.Warning);
                     if (line == "READY") {
                         ready = true;
                         Say("Bot ativo. Feche a janela para continuar usando a bandeja.");
