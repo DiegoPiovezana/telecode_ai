@@ -112,6 +112,30 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(topic.view.preference, ("example", "low", "fixed"))
         self.b.start_turn.assert_not_called()
 
+    async def test_topic_pin_watch_rechecks_original_without_sending(self):
+        topic = await self.create()
+        mid = topic.validate()["pin"]
+        self.writer.return_value = True
+        await self.group("/refresh")
+        call = self.bot.edit_message_text.await_args
+        self.assertIn("🟢🔒", call.kwargs["text"])
+        self.assertEqual(self.keys(call), {"🔓 Acompanhar liberação": "topic:watch"})
+        async def inspect(service, owner, view, previous=None):
+            self.assertEqual(view.thread_id, topic.tid)
+            self.writer.return_value = False
+            return NS(locked=previous is None)
+        with patch("core.conversation_release.check_release", side_effect=inspect) as verify, \
+                patch("core.conversation_release.still_locked", return_value=False):
+            await self.callback(mid+99, "topic:watch")
+            verify.assert_not_called()
+            await self.callback(mid, "topic:watch")
+            await self.drain()
+            self.assertEqual(verify.await_count, 2)
+        self.assertFalse(topic.watching)
+        self.assertNotIn("🔒", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertIn("Conversa livre", list(self.sent.values())[-1]["text"])
+        self.b.start_turn.assert_not_called()
+
     async def test_private_setup_pin_and_durable_separate_selection(self):
         app = build_desktop_application("1234:test", self.service)
         self.assertIn("forum", app.bot_data)

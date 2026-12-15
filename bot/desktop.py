@@ -15,7 +15,7 @@ from bot.account_names import account_tools, deadline_menu, finish_deadline, fin
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
-from bot.private_menu import ActivePin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
+from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
 from core.telegram_settings import copy_allowed, names, preferences, set_alerts, set_copy
 from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
@@ -166,8 +166,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     elif account_mode:
         if revision.availability == "busy":
             mode = "🔒 Em uso no PC\nConclua o trabalho no PC e toque em Atualizar disponibilidade."
-            if (revision.writer_locked and revision.status[1] == "completed"
-                    and not service.running and not service.outbox.busy()):
+            if can_release(service, revision):
                 mode = "🔒 Em uso no PC\nO último turno terminou. Toque em Liberar conversa do PC para conferir a trava."
                 buttons.append(("🔓 Liberar conversa do PC", ("free_pc", revision)))
         elif revision.availability != "available":
@@ -349,6 +348,7 @@ async def show_status(update, context, tid):
         text = header + ("\n\n" + text if body else "")
     await panel(update, context, text, buttons + [CHATS, HOME], body=body)
     if target:
+        await recheck_pin(context, owner, target)
         await refresh_pin(context, owner, target=target, started=started, balances=balances)
 
 
@@ -601,6 +601,12 @@ async def dispatch(update, context):
                     # Uma resposta tardia não deve invalidar um painel mais recente.
                     if context.user_data.get("panel") is not checking:
                         return await edit(message, notice, gate=service.gate, owner=user_id)
+                    await recheck_pin(context, user_id, pin_target(context, user_id))
+                    if context.user_data.get("panel") is not checking:
+                        return
+                    await refresh_pin(context, user_id)
+                    if context.user_data.get("panel") is not checking:
+                        return
                     await panel(update, context, notice, [
                         ("Atualizar conversa", ("read", revision.thread_id, None, 0, revision)),
                         ("Escolher outra conversa", ("list", None)),

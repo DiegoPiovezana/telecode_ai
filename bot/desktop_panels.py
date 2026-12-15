@@ -95,6 +95,11 @@ def _lookup(query, context, owner):
     if len(parts) == 2 and parts[0] == "pin":
         active = context.bot_data.get("active_pin")
         if active and active.accepts(owner, getattr(query, "message", None)):
+            if parts[1] == "release":
+                view = context.user_data.get("link")
+                if view and view is active.release_view and context.user_data.get("selected") == view.thread_id:
+                    return "free_pc", view
+                return
             return NAV.get(parts[1])
         return
     if (len(parts) != 3 or parts[0] != "pc" or len(parts[2]) > 3

@@ -11,7 +11,7 @@ from telegram.error import BadRequest
 from bot.conversation_accounts import track
 from bot.desktop_panels import PAGE_TTL
 from bot.desktop_ui import body_pages, quick_keys, styled
-from bot.private_menu import AUTO_INTERVAL, pin_text, selected_limits
+from bot.private_menu import AUTO_INTERVAL, can_release, pin_state, pin_text, selected_limits
 from bot.selection import restore_snapshot, snapshot
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
@@ -34,6 +34,7 @@ class Topic:
         self.last_pin = self.pinned = None
         self.latest = self.next_auto = 0
         self.navigation = {}
+        self.watching = False
 
     def use(self, route, session, view, name):
         self.service.route, self.service.session = route, session
@@ -92,6 +93,9 @@ class Topic:
             if started < self.latest or (automatic and time.monotonic() < self.next_auto):
                 return
             self.validate()
+            # A leitura feita com um recibo pendente não consulta a trava.
+            if self.view.availability is None and not self.service.running and not self.service.outbox.pending(self.tid):
+                await self.read()
             if balances is None:
                 limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
                 balances = limits.remaining if limits else (None, None)
@@ -111,11 +115,9 @@ class Topic:
                 else:
                     self._remember_title(title_hash(self.name))
             from core.prompt_usage import pin_detail
-            text = pin_text(self.name, balances) + "\n" + pin_detail(
+            locked, action = pin_state(self.service, self.view, self.service.route, balances, topic=True)
+            text = pin_text(self.name, balances, locked=locked) + "\n" + pin_detail(
                 self.service, self.owner, self.scope, self.view, self.service.route.tag)
-            pending = self.service.outbox.pending(self.tid)
-            action = ("📨 Acompanhar envio", "status") if pending else (
-                "🔄 Conferir disponibilidade" if self.view.availability == "busy" else "💬 Abrir conversa", "open")
             keyboard = quick_keys([[action]], "topic")
             mid = self.validate()["pin"]
             self.latest = started
@@ -139,6 +141,7 @@ class Topic:
                 topics = {**group["topics"], str(self.topic): dict(row, pin=mid)}
                 self.forum.save(self.owner, dict(group, topics=topics))
             self.last_pin = mid, text, action
+            self.last_balances = balances
             if force or self.pinned != mid:
                 await self.guard()
                 await self.bot.pin_chat_message(chat_id=self.chat, message_id=mid, disable_notification=True)
@@ -233,6 +236,11 @@ class Topic:
             running = self.service.running
             if running and running[0].client_id == client:
                 await self.progress(mid, "⏳ O Codex está respondendo. Acompanhe em /status.")
+                if self.last_pin and not running[1].done():
+                    try:
+                        await self.pin(self.last_balances)
+                    except Exception as exc:
+                        logger.warning("Fixado ocupado indisponível (%s)", type(exc).__name__)
                 from bot.prompt_panel import follow
                 await follow(self.service, client, running[1], lambda value: self.progress(mid, value))
                 await asyncio.shield(running[1])
@@ -252,6 +260,39 @@ class Topic:
                 await self.forum.private(self.owner,
                     f"⚠️ Confira o tópico {self.topic}\n\nUse /status e /refresh antes de repetir o pedido.")
 
+    async def watch_release(self):
+        # Somente leitura. Nenhuma autorização de restauração sai do privado.
+        from bot.conversation_release import POLL_SECONDS, WATCH_SECONDS
+        from core.conversation_release import check_release, still_locked
+        try:
+            await self.guard()
+            await self.read()
+            view = self.view
+            if can_release(self.service, view):
+                check = await check_release(self.service, self.owner, view)
+                if check.locked:
+                    await self.post("🔒 Em uso no PC\n\nVou acompanhar a trava por até 2 minutos. "
+                                    "Conclua as tarefas e feche a aba dessa conversa, se houver.")
+                    end = time.monotonic() + WATCH_SECONDS
+                    while time.monotonic() < end and await asyncio.to_thread(still_locked, check):
+                        await asyncio.sleep(POLL_SECONDS)
+                        self.validate()
+                    await self.guard()
+                    await check_release(self.service, self.owner, view, check)
+                await self.read()
+            await self.pin()
+            if self.view.method == "turn/start" and not self.service.outbox.busy():
+                await self.post("🟢 Conversa livre no PC. Confira o saldo no fixado antes de enviar.")
+            elif can_release(self.service, self.view):
+                await self.post("🔒 A trava persiste. No privado, abra a mesma conversa em /chats "
+                                "e escolha 🔓 Liberar conversa do PC para a liberação assistida.")
+            else:
+                await self.post("⚪ Envio indisponível. Confira /status e tente /refresh após a conclusão da tarefa.")
+        except DesktopError:
+            await self.post("⚪ Não foi possível confirmar a liberação. Confira o PC e use /refresh.")
+        finally:
+            self.watching = False
+
     async def click(self, context, query, message):
         data = query.data
         mid = message.message_id
@@ -265,7 +306,25 @@ class Topic:
                 from bot.prompt_panel import selector
                 return await selector(context, self.owner, self, menu[3][int(index)][1])
             return await query.answer("Use /model novamente.")
-        if mid == self.validate()["pin"] and data in ("topic:open", "topic:status"):
+        pinned = mid == self.validate()["pin"]
+        if pinned and data == "topic:watch":
+            if self.watching:
+                return await query.answer("Já estou acompanhando esta conversa.")
+            if not can_release(self.service, self.view):
+                await query.answer("Atualizando a disponibilidade…")
+                await self.read()
+                return await self.pin()
+            await query.answer("Conferindo a trava do PC…")
+            self.clear()
+            self.watching = True
+            track(context, self.watch_release())
+            return
+        if pinned and data == "topic:account":
+            from bot.group_commands import account
+            await query.answer()
+            self.clear()
+            return await account(self)
+        if pinned and data in ("topic:open", "topic:status"):
             self.clear()
             await query.answer()
             return await (self.status() if data == "topic:status" else self.show())

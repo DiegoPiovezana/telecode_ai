@@ -479,8 +479,48 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.b.wait.assert_awaited_once()
         self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
 
+    async def test_release_from_private_pin_requires_current_view_and_confirmation(self):
+        self.writer.return_value = True
+        await self.enter()
+        pin = self.bot.send_message.await_args
+        self.assertIn("🟢🔒", pin.kwargs["text"])
+        self.assertEqual(self.keys(pin), {"🔓 Liberar conversa do PC": "pin:release"})
+        view = self.ctx.user_data["link"]
+        check = SimpleNamespace(view=view, name="Original", locked=True)
+        with patch("bot.conversation_release.check_release", return_value=check) as verify:
+            await self.click("pin:release", mid=701)
+            verify.assert_not_awaited()
+            await self.click("pin:release", mid=700)
+            verify.assert_awaited_once_with(self.service, 42, view, None)
+            self.assertIn("Confirmar e acompanhar", self.keys(self.message.reply_text.await_args))
+            self.writer.return_value = False
+            await self.command("/refresh")
+            self.assertIn("Disponível", next(iter(self.keys(self.bot.edit_message_text.await_args))))
+            await self.click("pin:release", mid=700)
+            verify.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+
+    async def test_status_updates_lock_and_completed_release_refreshes_pin(self):
+        await self.enter()
+        self.writer.return_value = True
+        await self.command("/status")
+        self.assertIn("🟢🔒", self.bot.edit_message_text.await_args.kwargs["text"])
+        view = self.ctx.user_data["link"]
+        check = SimpleNamespace(view=view, name="Original", locked=False)
+        self.writer.return_value = False
+        with patch("bot.conversation_release.check_release", return_value=check):
+            await self.click("pin:release", mid=700)
+        self.assertNotIn("🔒", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertEqual(self.ctx.user_data["link"].availability, "available")
+        self.assertNotIn("target", self.ctx.user_data)
+        self.b.start_turn.assert_not_called()
+
     def test_dynamic_pin(self):
         from bot.private_menu import pin_text
+        for pair, icon in [((0, 5), "🟠"), ((2, 0), "🔴"), ((None, None), "⚪"), ((5, 5), "🟢")]:
+            locked = pin_text("A"*50, pair, locked=True)
+            self.assertTrue(locked.startswith(icon + "🔒"))
+            self.assertEqual(len(locked), 32)
         self.assertEqual(pin_text("Ações simples", (82, 64)), "🟢 82% / 64% · Ações simples")
         self.assertEqual(pin_text("Ações simples", (0, 64, "2h35")), "🟠 5h 0% · 2h35 · Ações simples")
         self.assertEqual(pin_text("Teste", (0, 0, "2d3h")), "🔴 7d 0% · 2d3h · Teste")
@@ -541,7 +581,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         with patch("bot.desktop.receive_reply", side_effect=receive), patch("bot.private_menu._balances", side_effect=read):
             await self.click(self.keys(draft)["Enviar e receber esta resposta"])
             await asyncio.gather(*self.data["reply_tasks"])
-        self.assertIn("🟢 40% / 18%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertIn("🟢🔒 40% / 18%", self.bot.edit_message_text.await_args.kwargs["text"])
         self.b.start_turn.assert_awaited_once()
 
     async def test_switch_updates_balance_and_old_usage_cannot_replace_it(self):
@@ -562,7 +602,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await self.click(self.keys(draft)["Enviar e consultar manualmente"])
             await asyncio.gather(*self.data["reply_tasks"])
             read.assert_awaited_once()
-        self.assertIn("🟢 31% / 12%", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertIn("🟢🔒 31% / 12%", self.bot.edit_message_text.await_args.kwargs["text"])
         self.assertTrue(self.service.outbox.busy())
         self.assertEqual(self.b.start_turn.await_count, 1)
 
@@ -573,7 +613,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         view = self.ctx.user_data["link"]
         await pin.update(42, replace(view, availability="busy"), "Original")
         options = self.bot.edit_message_text.await_args.kwargs
-        self.assertEqual(options["text"], self.bot.send_message.await_args.kwargs["text"])
+        self.assertEqual(options["text"], self.bot.send_message.await_args.kwargs["text"].replace("🟢", "🟢🔒"))
         self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args)), ["🔄 Conferir disponibilidade"])
         with patch.object(self.service.outbox, "pending", return_value=True):
             await pin.update(42, view, "Original")

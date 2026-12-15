@@ -41,6 +41,23 @@ async def _result(update, context, panel, check):
     owner = update.effective_user.id
     back = _back(check.view)
     if not check.locked:
+        from bot.private_menu import pin_target
+        target = pin_target(context, owner)
+        if target and context.user_data.get("link") is check.view:
+            # Revalide o último turno sem habilitar o envio ou substituir um rascunho.
+            started = time.monotonic()
+            try:
+                current, name, _, _ = await service.history(owner, check.view.thread_id, previous=check.view)
+            except DesktopError:
+                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
+            if context.user_data.get("link") is not check.view or pin_target(context, owner) != target:
+                return
+            context.user_data.update(link=current, active_name=name)
+            await context.bot_data["active_pin"].update(owner, current, name, target=target, started=started)
+            if context.user_data.get("link") is not current:
+                return
+            if current.availability != "available" or current.turn_id != check.view.turn_id:
+                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
         return await panel(update, context,
                            f"🟢 Disponível\n{_label(service, check, owner)}\n\n"
                            "O ID, o último turno e o arquivo da conversa continuam iguais. "

@@ -5,6 +5,7 @@
 - Escolha modelo e esforço em /model ou na guia Modelo do Windows. Fixe na conversa ou use uma vez.
 - Acompanhe tokens no Telegram e em Consumo no Windows. Veja entrada, cache, saída e raciocínio.
 - O fixado mostra a seleção, os tokens observados em 24h e a variação semanal estimada da conta durante os envios.
+- Veja o cadeado ao lado do saldo no fixado. O botão oferece liberação no privado ou acompanhamento no tópico quando o turno terminou.
 - Acompanhe a importação de tópicos na mesma mensagem. Em Gerenciar importação, atualize o progresso e veja as pendências separadamente.
 - Em Prompts, compare os maiores consumos e a média por modelo e esforço.
 

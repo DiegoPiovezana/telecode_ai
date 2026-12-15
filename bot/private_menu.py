@@ -82,23 +82,34 @@ async def remove_private(bot, owner, message_id):
             logger.warning("Não foi possível retirar os atalhos (%s)", type(exc).__name__)
 
 
-def _action(service, view, route, balances):
+def can_release(service, view):
+    return (view.availability == "busy" and view.writer_locked and not view.method
+            and view.status in (("notLoaded", "completed"), ("idle", "completed"))
+            and service.allow_input and not service.running and not service.outbox.busy())
+
+
+def pin_state(service, view, route, balances, *, topic=False):
     if not view:
-        return "💬 Escolher conversa", "chats"
+        return False, ("💬 Escolher conversa", "chats")
     if service.outbox.pending(view.thread_id):
-        return "📨 Acompanhar envio", "status"
-    if hasattr(service, "route") and (not route or 0 in balances):
-        return "👤 Escolher conta", "accounts"
+        return True, ("📨 Acompanhar envio", "status")
+    check = "open" if topic else "current"
     if view.availability == "busy":
-        return "🔄 Conferir disponibilidade", "current"
-    return "💬 Abrir conversa", "current"
+        if can_release(service, view):
+            return True, (("🔓 Acompanhar liberação", "watch") if topic else ("🔓 Liberar conversa do PC", "release"))
+        return True, ("🔄 Conferir disponibilidade", check)
+    if hasattr(service, "route") and (not route or 0 in balances[:2]):
+        return False, (("👤 Conferir conta", "account") if topic else ("👤 Escolher conta", "accounts"))
+    if not view.method or view.availability == "unknown" or None in balances[:2]:
+        return False, ("⚪ Conferir disponibilidade", check)
+    return False, ("💬 Disponível · Abrir conversa", check)
 
 
 def _percent(value):
     return "—" if value is None else f"{value:g}%".replace(".", ",")
 
 
-def pin_text(name, balances):
+def pin_text(name, balances, *, locked=False):
     short, week = balances[:2]
     wait = balances[2] if len(balances) > 2 else "—"
     if week == 0:
@@ -108,6 +119,8 @@ def pin_text(name, balances):
     else:
         icon = "⚪" if short is None or week is None else "🟢"
         prefix = f"{icon} {_percent(short)} / {_percent(week)}"
+    if locked:
+        prefix = prefix[0] + "🔒" + prefix[1:]
     prefix += " · "
     title = unicodedata.normalize("NFC", " ".join(name.split()))
     room = max(2, 32 - len(prefix))
@@ -156,8 +169,25 @@ async def refresh_pin(context, owner, *, target=None, balances=None, started=Non
         return await pin.update(owner, view, title, target=target, balances=balances, started=started, automatic=automatic)
 
 
+async def recheck_pin(context, owner, target):
+    """Revalidar a conversa selecionada sem criar alvo de envio ou consumir recibos."""
+    service = context.bot_data["desktop"]
+    previous = context.user_data.get("link")
+    if (not target or pin_target(context, owner) != target or not hasattr(service, "route")
+            or service.running or service.outbox.pending(previous.thread_id)):
+        return
+    try:
+        view, name, _, _ = await service.history(owner, previous.thread_id, previous=previous, structured=True)
+    except (DesktopError, OSError, TimeoutError):
+        from dataclasses import replace
+        view = replace(previous, availability="unknown", method=None, writer_locked=False)
+        name = context.user_data.get("active_name")
+    if context.user_data.get("link") is previous and pin_target(context, owner) == target:
+        context.user_data.update(link=view, active_name=name)
+
+
 async def after_turn(context, owner, target, worker):
-    """Esperar a tarefa já existente, sem consultar o histórico nem consumir o recibo."""
+    """Esperar o término sem consumir o recibo de entrega manual."""
     if not target:
         return
     if worker:
@@ -171,6 +201,8 @@ async def after_turn(context, owner, target, worker):
     if delay > 0:
         await asyncio.sleep(delay)
     if pin.pending_auto == started:
+        if worker and started >= pin.latest:
+            await recheck_pin(context, owner, target)
         return await refresh_pin(context, owner, target=target, started=started, automatic=True)
 
 
@@ -179,7 +211,8 @@ class ActivePin:
 
     def __init__(self, bot, service):
         self.bot, self.service = bot, service
-        self.last = self.pinned = None
+        self.last = self.pinned = self.release_view = None
+        self.last_balances = None
         self.lock = asyncio.Lock()
         self.pending_auto = None
         self.next_auto = 0
@@ -233,13 +266,14 @@ class ActivePin:
                 verify_scope(gate, owner, scope)
                 if generation != self.generation or route != getattr(self.service, "route", None):
                     return
-                text = pin_text(name, balances)
+                locked, action = pin_state(self.service, view, route, balances)
+                text = pin_text(name, balances, locked=locked)
                 if getattr(view, "model_pair", None):
                     from core.prompt_usage import pin_detail
                     text += "\n" + pin_detail(self.service, owner, scope, view, route.tag if route else view.stamp[0])
             else:
                 text = "Telecode AI"
-            action = _action(self.service, view, route, balances)
+                _, action = pin_state(self.service, view, route, balances)
             # Fixados anteriores à 1.5.1 eram sempre protegidos. Uma edição
             # não troca a proteção. Substituir apenas o atalho assinado deste bot.
             settings = preferences(gate, owner, scope)
@@ -274,6 +308,8 @@ class ActivePin:
                     verify_scope(gate, owner, scope)
                     await self.bot.unpin_chat_message(chat_id=owner, message_id=old)
             self.last = (scope, mid, text, action)
+            self.release_view = view if action[1] == "release" else None
+            self.last_balances = (scope, view.thread_id, view.stamp, balances) if view else None
             if view and (scope, mid) != self.pinned:
                 verify_scope(gate, owner, scope)
                 await self.bot.pin_chat_message(chat_id=owner, message_id=mid, disable_notification=True)

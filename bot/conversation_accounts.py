@@ -236,6 +236,11 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         updated = await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
                    "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.",
                              gate=service.gate, owner=owner)
+        if target and worker and not worker.done():
+            pin = context.bot_data["active_pin"]
+            cached = pin.last_balances
+            if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
+                await refresh_pin(context, owner, target=target, balances=cached[3])
         from bot.prompt_panel import follow, meter_for
         async def progress(value):
             nonlocal updated
@@ -257,7 +262,12 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                     and interaction is not None and context.bot_data.get("interaction") is interaction
                     and pin_target(context, owner) == target):
                 try:
-                    notice = await auto_switch(context, owner, revision, interaction=interaction)
+                    # O fixado pode ter acabado de verificar o turno da resposta.
+                    current = context.user_data["link"]
+                    if (current.thread_id, current.session, current.provider, current.stamp) != (
+                            revision.thread_id, revision.session, revision.provider, revision.stamp):
+                        raise DesktopError("A conversa mudou. Use /refresh.")
+                    notice = await auto_switch(context, owner, current, interaction=interaction)
                 except DesktopError:
                     notice = None
                 if notice and context.bot_data.get("interaction") is interaction:
