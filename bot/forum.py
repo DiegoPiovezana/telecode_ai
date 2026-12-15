@@ -13,6 +13,7 @@ from bot.desktop_panels import panel
 from bot.desktop_ui import CHATS, HOME, styled
 from bot.selection import account_proof, snapshot
 from bot.topic import Topic
+from bot.group_commands import COMMANDS, HELP, register, unregister
 from core.conversation_routes import project_key
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
@@ -74,6 +75,7 @@ class Forum:
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
         self.sessions = {}
+        self.menu_key, self.menu_due = None, 0
         self.prompt_at = self.last_notice = -100
 
     def reset(self):
@@ -116,6 +118,11 @@ class Forum:
                    expected=(self.group or {}).get("key"))
         self.group = group
 
+    async def unlink(self, owner):
+        self.remove(owner)
+        if self.bot:
+            await unregister(self.bot, owner, self.chat)
+
     def remove(self, owner):
         for session in self.sessions.values():
             session.clear()
@@ -147,7 +154,7 @@ class Forum:
             raise FormatChanged(PAUSED) from None
         except DesktopError:
             if self.group and self.group["key"] == key:
-                self.remove(owner)
+                await self.unlink(owner)
             raise
         current = self.binding(owner, key)
         if current.get("migration"):
@@ -199,6 +206,7 @@ class Forum:
         if await inspect_group(self.bot, owner, chat, plain=plain) != name:
             raise DesktopError(STALE)
         self.save(owner, dict(chat=chat, plain=plain, key=secrets.token_hex(12), project=project_key(self.desktop.project), topics={}, since=int(time.time())))
+        await register(self, owner, self.group)
 
     def session(self, owner, group, topic):
         row = group["topics"][str(topic)]
@@ -379,7 +387,7 @@ class Forum:
         if action == "topics_drop":
             self.binding(owner, *args)
             if len(args) == 1:
-                self.remove(owner)
+                await self.unlink(owner)
                 return await panel(update, context, "✅ Grupo desvinculado.", [HOME])
             topic = args[1]
             if topic in self.sessions:
@@ -482,7 +490,7 @@ class Forum:
                 if (joined or (message and message.left_chat_member)
                         or (change and (change.new_chat_member.user.id not in (owner, self.bot.id)
                                         or change.new_chat_member.status in ("left", "kicked")))):
-                    self.remove(owner)
+                    await self.unlink(owner)
                     return await self.private(owner, "🔒 Grupo desvinculado por mudança de participantes. Confira /topicos.")
                 await self.check(owner, group["key"])
             return
@@ -504,8 +512,15 @@ class Forum:
                 return
             if command == "/vincular":
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
-            if command not in ("/refresh", "/history", "/status"):
+            if command[1:] not in {c.command for c in COMMANDS}:
                 return
+        if command == "/help" and group:
+            await self.check(owner, group["key"])
+            return await self.bot.send_message(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None,
+                                               text=HELP, protect_content=True)
+        if group and command in ("/account", "/usage") and str(1 if group.get("plain") else topic) not in group["topics"]:
+            await self.check(owner, group["key"])
+            return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
             await self.check(owner, group["key"])
         if group and group.get("plain") and not topic:

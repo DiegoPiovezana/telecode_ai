@@ -39,6 +39,8 @@ async def authorize(update, context):
     if command == "/lock":
         protect = not copy_allowed(gate, owner)
         pin = saved_pin(gate, owner)
+        from bot.group_commands import registered_chats, unregister
+        chats = registered_chats(gate, owner)
         gate.unpair()
         if "forum" in data:
             data["forum"].reset()
@@ -50,6 +52,8 @@ async def authorize(update, context):
         data.pop("read_panels", None)
         data.pop("menu_scope", None)
         data.pop("commands_owner", None)
+        for chat_id in chats:
+            await unregister(context.bot, owner, chat_id)
         if "private_commands" in data:
             await remove_private(context.bot, owner, pin)
         await update.message.reply_text("🔐 <b>Acesso revogado</b>\n\nPara voltar, pareie novamente no PC.",

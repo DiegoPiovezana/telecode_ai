@@ -21,6 +21,8 @@
 
 Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
 
+Nos grupos autorizados, consulte as [sugestões de comandos](TOPICOS.md#sugestões-de-comandos). Use `/account` para a conta da conversa e `/accounts` no privado para a administração global.
+
 ## Menu e mensagem fixada
 
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O único botão permite abrir a conversa, conferir a disponibilidade, escolher a conta ou acompanhar um envio, conforme o estado da última consulta.

@@ -275,10 +275,23 @@ class Topic:
         await query.answer("Botão expirado ou mensagem alterada. Use /refresh.", show_alert=True)
 
     async def handle(self, context, message, query, command):
+        if not query and command == "/account":
+            from bot.group_commands import account
+            self.clear()
+            return await account(self)
         await self.restore()
         if query:
             return await self.click(context, query, message)
         self.clear()
+        if command == "/usage":
+            now = time.monotonic()
+            if now < getattr(self, "usage_due", 0):
+                return await self.post("⏳ Aguarde um minuto entre consultas de limites deste vínculo.")
+            self.usage_due = now + 60
+            limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
+            details = limits.text if limits else "⚪ Limites indisponíveis. Confira a sessão no privado."
+            await self.post(f"🔋 {self.service.route.title}\n\n{details}")
+            return await self.pin(limits.remaining if limits else (None, None))
         if command == "/status":
             return await self.status()
         if command in ("/refresh", "/history"):

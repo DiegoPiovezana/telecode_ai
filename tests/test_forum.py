@@ -656,6 +656,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fresh["chat"], new_id)
         self.assertEqual(fresh["topics"]["12"]["saved"], saved)
         self.assertEqual(self.forum.chat, new_id)
+        from telegram import BotCommandScopeChatMember
+        self.bot.delete_my_commands.assert_any_await(scope=BotCommandScopeChatMember(-100222, 42))
+        self.assertEqual(self.bot.set_my_commands.await_args.kwargs["scope"], BotCommandScopeChatMember(new_id, 42))
 
     async def test_conversion_blocks_pending_and_rechecks_members_and_title(self):
         saved = await self.plain_origin()
@@ -701,3 +704,118 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DesktopError):
             save_forum(self.gate, 42, self.scope, dict(other, chat=-100777))
         self.bot.create_forum_topic.assert_not_called()
+
+    async def test_group_menu_member_only_help_and_revocation(self):
+        from telegram import BotCommandScopeChatMember
+        scope = BotCommandScopeChatMember(self.info.id, 42)
+        await self.authorize()
+        self.bot.set_my_commands.assert_awaited_once()
+        args = self.bot.set_my_commands.await_args
+        self.assertEqual(args.kwargs, dict(scope=scope))
+        self.assertEqual({c.command for c in args.args[0]},
+                         {"refresh", "history", "status", "usage", "account", "vincular", "help"})
+        before = len(self.sent)
+        for cmd in ("/account", "/usage", "/help"):
+            await self.group(cmd, uid=43)
+        self.assertEqual(len(self.sent), before)
+        await self.group("/help@synthetic_bot", topic=None)
+        help_msg = list(self.sent.values())[-1]
+        self.assertTrue(help_msg["protect_content"])
+        self.assertIn("/usage", help_msg["text"])
+        self.assertNotIn("/accounts", help_msg["text"])
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        page = await self.command("/topicos")
+        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        review = await self.click(self.keys(page)["🔓 Desvincular grupo"])
+        await self.click(self.keys(review)["Desvincular"])
+        self.bot.delete_my_commands.assert_awaited_once_with(scope=scope)
+
+    async def test_usage_is_local_and_rate_limited(self):
+        session = await self.create()
+        limits = NS(text="5h · 77% disponível", remaining=(77, 61))
+        with patch("bot.topic.selected_limits", AsyncMock(return_value=limits)) as get:
+            await self.group("/usage@synthetic_bot")
+            msg = list(self.sent.values())[-1]
+            self.assertEqual(msg["message_thread_id"], 12)
+            self.assertIn("77%", msg["text"])
+            self.assertIn(session.service.route.title, msg["text"])
+            self.assertNotIn("@", msg["text"])
+            await self.group("/usage")
+            get.assert_awaited_once_with(session.service, 42, self.scope, session.view, session.service.route)
+            self.assertIn("Aguarde", list(self.sent.values())[-1]["text"])
+
+    async def test_account_scoped_private_confirmation(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        saved = self.forum.group["topics"]["12"]["saved"]
+        original = self.service.route
+        await self.group("/account")
+        private, group = list(self.sent.values())[-2:]
+        self.assertEqual(private["chat_id"], 42)
+        self.assertEqual(group["chat_id"], self.info.id)
+        self.assertNotIn("Conta 1", group["text"])
+        code = private["reply_markup"].inline_keyboard[0][0].callback_data
+        page = await self.click(code)
+        review = await self.click(self.keys(page)[self.service.routes(42)[0].title])
+        self.assertIs(first, self.forum.sessions[12])
+        confirm = self.keys(review)["✅ Confirmar troca"]
+        await self.click(confirm)
+        await self.click(confirm)
+        self.assertEqual(self.service.route, original)
+        self.assertEqual(self.forum.sessions[12].service.route.number, 1)
+        updated = self.forum.group["topics"]["12"]["saved"]
+        self.assertEqual(updated["tree"], saved["tree"])
+        self.assertNotEqual(updated["account"], saved["account"])
+        with self.assertRaises(DesktopError):
+            await self.click(code)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_plain_menu_and_group_lock(self):
+        from telegram import BotCommandScopeChatMember
+        from bot.access import authorize
+        await self.plain_origin()
+        self.info.is_forum = False
+        await self.group("/account", topic=None)
+        self.assertIsNone(list(self.sent.values())[-1]["message_thread_id"])
+        self.update.callback_query = None
+        self.message.text = "/lock"
+        with patch("bot.access.AccessGate", return_value=self.gate), self.assertRaises(ApplicationHandlerStop):
+            await authorize(self.update, self.ctx)
+        self.bot.delete_my_commands.assert_any_await(scope=BotCommandScopeChatMember(self.info.id, 42))
+
+    async def test_local_unpair_removes_group_menu(self):
+        import run
+        from telegram import BotCommandScopeChatMember
+        await self.authorize()
+        with patch.object(run, "AccessGate", return_value=self.gate), patch("telegram.Bot", return_value=AsyncMock()) as bot:
+            await run.unpair_local()
+            bot.return_value.__aenter__.return_value.delete_my_commands.assert_any_await(
+                scope=BotCommandScopeChatMember(self.info.id, 42))
+        self.assertIsNone(self.gate.paired_user_id())
+
+    async def test_menu_retry_only_for_verified_owner(self):
+        self.bot.set_my_commands.side_effect = NetworkError("offline")
+        await self.authorize()
+        self.bot.set_my_commands.side_effect = None
+        await self.command("/topicos")
+        self.bot.set_my_commands.assert_awaited_once()
+        self.forum.menu_due = 0
+        await self.command("/topicos")
+        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        self.bot.get_chat_member_count.return_value = 3
+        await self.group("/help")
+        self.assertIsNone(self.forum.group)
+        self.bot.delete_my_commands.assert_awaited_once()
+
+    async def test_group_account_other_tree_rejected(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        self.a.thread["sessionId"] = "different"
+        await self.group("/account")
+        private = list(self.sent.values())[-2]
+        page = await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+        with self.assertRaises(DesktopError):
+            await self.click(self.keys(page)[self.service.routes(42)[0].title])
+        self.assertIs(self.forum.sessions[12], first)
+        self.a.start_turn.assert_not_called()

@@ -58,6 +58,24 @@ A sincronização automática registra a tentativa antes de pedir a criação ao
 
 O vínculo usa o identificador e a árvore da conversa, inclusive quando duas sessões têm nomes iguais. O bot não cria cópia da conversa nem resume o contexto. Cada conversa pode ter um único tópico naquele grupo. O bot lista oito vínculos por página, sem o antigo teto de 32. Continuam valendo as restrições do Telegram. Use os botões de grupo em `/topicos` para trocar o grupo administrado no projeto. Para trocar a conta de apenas um tópico, selecione o novo perfil em `/accounts`, reabra a mesma conversa e use **Atualizar conta do tópico** em `/topicos`. A troca automática do chat privado não muda os perfis dos tópicos.
 
+## Sugestões de comandos
+
+Digite `/` no grupo privado autorizado. O Telecode AI cadastra as sugestões [somente para o proprietário pareado naquele grupo](https://core.telegram.org/bots/api#botcommandscopechatmember). A lista é comum aos tópicos, mas as respostas usam o vínculo da conversa de origem. O menu é registrado na autorização e na migração. Grupos existentes recebem o menu durante a verificação periódica ou ao abrir o grupo em **/topicos** no privado.
+
+| Comando | Ação |
+| --- | --- |
+| `/refresh` | Atualiza a conversa e o fixado. |
+| `/history` | Mostra o último turno e a navegação pelo histórico. |
+| `/status` | Mostra o estado da conversa e do envio. |
+| `/usage` | Consulta os limites somente da conta vinculada e atualiza o fixado. Aguarde um minuto entre consultas no mesmo vínculo. |
+| `/account` | Mostra a conta vinculada e envia ao privado o botão **Escolher conta**. |
+| `/vincular` | Solicita o vínculo no privado. |
+| `/help` | Exibe a ajuda do grupo, inclusive no Geral. |
+
+Para trocar de conta, use **/account** na conversa vinculada, abra o botão no privado, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/accounts**.
+
+O bot solicita a remoção das sugestões ao desvincular o grupo, mudar de ID ou revogar o pareamento. Se a API estiver inacessível, sugestões antigas podem continuar visíveis. A autorização de cada operação é verificada separadamente.
+
 ## Conversar no grupo
 
 - Abra o fixado ou envie `/refresh` ou `/history` para consultar o turno atual. Use os botões de paginação para ler as demais partes e os turnos anteriores. O bot publica o histórico somente sob demanda.

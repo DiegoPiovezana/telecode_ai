@@ -396,6 +396,13 @@ async def dispatch(update, context):
     user_id = update.effective_user.id
     if query:
         context.user_data.pop("topic_search", None)
+    if query and isinstance(query.data, str) and query.data.startswith("ga:") and "forum" in context.bot_data:
+        from bot.group_commands import choose
+        await query.answer()
+        context.user_data.pop("editing_deadline", None)
+        context.user_data.pop("editing_alias", None)
+        _, chat, topic, version = query.data.split(":")
+        return await choose(update, context, int(chat), int(topic), version)
     if query and isinstance(query.data, str) and query.data.startswith("migrate:") and "forum" in context.bot_data:
         from bot.group_migration import open_notice
         await query.answer()
@@ -421,6 +428,9 @@ async def dispatch(update, context):
             action, priority = args
             context.bot_data["account_order"] = scope_for(service.gate, user_id), priority
             args = []
+        if action == "group_account" and "forum" in context.bot_data:
+            from bot.group_commands import choose
+            return await choose(update, context, *args)
         if action.startswith("topics") and "forum" in context.bot_data:
             return await context.bot_data["forum"].menu(update, context, action, *args)
         if action == "home":
@@ -664,7 +674,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
-    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|migrate):"))
+    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|migrate|ga):"))
     app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):

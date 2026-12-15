@@ -188,6 +188,12 @@ async def manage(req):
         if action == "unlink":
             require(current)
             forum.remove(owner)
+            from bot.group_commands import unregister
+            try:
+                async with Bot(req["token"]) as bot:
+                    await unregister(bot, owner, current["chat"])
+            except Exception:
+                return dict(message="Grupo desvinculado. Não foi possível confirmar a remoção das sugestões.")
         elif action == "detach":
             require(current and value in topics)
             forum.save(owner, detached(current, value))

@@ -163,11 +163,15 @@ async def unpair_local():
 
     gate = AccessGate()
     owner = gate.paired_user_id()
+    from bot.group_commands import registered_chats, unregister
+    chats = registered_chats(gate, owner) if owner else ()
     pin = saved_pin(gate, owner) if owner else None
     gate.unpair()
     if owner:
         try:
             async with Bot(Config.TELEGRAM_BOT_TOKEN) as bot:
+                for chat_id in chats:
+                    await unregister(bot, owner, chat_id)
                 await remove_private(bot, owner, pin)
         except Exception as exc:
             logger.warning("Revogação local concluída. Confira os atalhos no Telegram (%s)", type(exc).__name__)

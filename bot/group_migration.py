@@ -68,7 +68,9 @@ async def discover(forum, owner):
     if not group or group.get("migration"):
         return
     try:
-        await forum.check(owner, group["key"])
+        current = await forum.check(owner, group["key"])
+        from bot.group_commands import register
+        await register(forum, owner, current)
     except DesktopError:
         if not (forum.group or {}).get("migration"):
             raise
@@ -219,6 +221,10 @@ async def apply(forum, owner, context, number, expected, saved, title):
     root.focus = dest
     forum.sessions.clear()
     forum.group, forum.chat, forum.request = new, dest, None
+    from bot.group_commands import register, unregister
+    if dest != group["chat"]:
+        await unregister(forum.bot, owner, group["chat"])
+    await register(forum, owner, new)
     if saved:
         try:
             session = forum.session(owner, new, num)

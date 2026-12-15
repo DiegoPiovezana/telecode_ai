@@ -130,7 +130,9 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             await self.call("unlink", panel)
         saved = preferences(self.gate, 42, self.scope)["forum"]
         self.assertEqual(list(saved["topics"]), ["6"])
-        await self.call("unlink", await self.call("panel"))
+        with patch.object(admin, "Bot", return_value=AsyncMock()) as bot:
+            await self.call("unlink", await self.call("panel"))
+            bot.return_value.__aenter__.return_value.delete_my_commands.assert_awaited_once()
         self.assertNotIn("forum", preferences(self.gate, 42, self.scope))
 
     async def test_unauthorized_route_and_invalid_group(self):
