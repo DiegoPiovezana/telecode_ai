@@ -394,7 +394,15 @@ namespace Telecode {
                     throw new InvalidDataException("Seleção de tópicos inválida");
             }
             if (target == "Charts") LoadChart().GetAwaiter().GetResult();
-            if (target == "Accounts") LoadAccounts().GetAwaiter().GetResult();
+            if (target == "Accounts") {
+                LoadAccounts().GetAwaiter().GetResult();
+                var list = ListBoxFor("AccountList");
+                list.SelectedIndex = list.Items.Count - 1;
+                if (!Selected("AccountList").archived || Btn("SelectPrivate").IsEnabled || Btn("Grant").IsEnabled ||
+                    Btn("SaveDeadline").IsEnabled || (string)Btn("ArchiveAccount").Content != "Restaurar")
+                    throw new InvalidDataException("Permissões de conta arquivada inválidas");
+                list.SelectedIndex = 0;
+            }
             if (target == "Accounts") Find<TabControl>("ManageTabs").SelectedIndex = 0;
             return (FrameworkElement)window.Content;
         }

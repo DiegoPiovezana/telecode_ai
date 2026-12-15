@@ -99,6 +99,13 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     toggle = "⏸ Desativar troca automática" if enabled else "🔁 Ativar troca automática"
     buttons.append((toggle, ("switch", scope, project, not enabled)))
     buttons.extend(account_tools(service, owner))
+    from bot.account_lifecycle import archived_routes
+    archived = archived_routes(service, owner)
+    if rows or archived:
+        buttons.append(("🗃 Gerenciar contas", ("lifecycle",)))
+    if archived:
+        lines.insert(2, f"📦 Arquivadas · {len(archived)}")
+        buttons.append(("📦 Arquivadas", ("lifecycle", "list", True)))
     if rows:
         label, key = order_button(priority, "accounts")
         buttons.append((label, NAV[key]))

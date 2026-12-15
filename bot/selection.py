@@ -19,7 +19,11 @@ def _proof(service, owner, scope, kind, *parts):
 
 def account_proof(service, owner, scope, route):
     key = project_key(service.project) if service.project else None
-    return _proof(service, owner, scope, "account", key, service.allow_input,
+    return project_account_proof(service, owner, scope, route, key)
+
+
+def project_account_proof(service, owner, scope, route, key, *, enabled=None):
+    return _proof(service, owner, scope, "account", key, service.allow_input if enabled is None else enabled,
                   isinstance(service, AccountDesktop),
                   (route.tag, route.profile_id, route.kind) if route else None)
 

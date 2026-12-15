@@ -65,6 +65,48 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def enter(self):
         return await self.click(self.keys(await self.command("/chats"))["Original"])
 
+    async def test_archive_private_selection_restore_and_stale_buttons(self):
+        from bot.account_lifecycle import archived_routes
+        from core.usage_profiles import read_catalog
+        await self.enter()
+        active = self.service.route
+        page = await self.click(self.keys(await self.command("/accounts"))["🗃 Gerenciar contas"])
+        page = await self.click(self.keys(page)[active.title])
+        page = await self.click(self.keys(page)["📦 Arquivar"])
+        confirm = self.keys(page)["Confirmar"]
+        self.assertIn(active, self.service.routes(42))
+        await self.click(confirm)
+        await self.click(confirm)
+        self.assertIsNone(self.service.route)
+        self.assertNotIn("selection", preferences(self.gate, 42, self.scope))
+        self.assertNotIn(active, self.service.routes(42))
+        with self.assertRaises(DesktopError):
+            await self.service.choose(42, active)
+        archived, = archived_routes(self.service, 42)
+        self.assertEqual(archived.profile_id, active.profile_id)
+        page = await self.click(self.keys(await self.command("/accounts"))["📦 Arquivadas"])
+        page = await self.click(self.keys(page)[archived.title])
+        page = await self.click(self.keys(page)["↩️ Restaurar"])
+        await self.click(self.keys(page)["Confirmar"])
+        self.assertFalse(read_catalog(self.gate, 42, self.scope)[active.tag]["projects"])
+        self.assertEqual(len(self.service.routes(42)), 2)
+
+    async def test_telegram_remove_requires_confirmation_and_warns_on_logout_failure(self):
+        from bot.account_lifecycle import change
+        route = next(r for r in self.service.routes(42) if not r.granted)
+        page = await self.click(self.keys(await self.command("/accounts"))["🗃 Gerenciar contas"])
+        page = await self.click(self.keys(page)[route.title])
+        page = await self.click(self.keys(page)["🗑 Remover"])
+        self.assertIn(route, self.service.routes(42))
+        retire = AsyncMock(return_value=False)
+        async def execute(*args, **kwargs):
+            return await change(*args, retire=retire, **kwargs)
+        with patch("bot.account_lifecycle.change", execute):
+            page = await self.click(self.keys(page)["Confirmar"])
+        self.assertIn("não foi confirmado", page.args[0])
+        retire.assert_awaited_once_with(route.profile_id)
+        self.assertNotIn(route, self.service.routes(42))
+
     async def test_menu_separate_from_chats_and_stable_after_restart(self):
         home = await self.command("/start")
         self.assertEqual(set(self.keys(home).values()),

@@ -42,17 +42,17 @@ def project_key(project):
     return hashlib.sha256(os.path.normcase(str(project)).encode()).hexdigest()
 
 
-def choices(gate, owner, project):
+def choices(gate, owner, project, *, archived=False):
     scope = scope_for(gate, owner)
     key = project_key(project)
-    accounts = list_accounts(gate, owner, scope)
+    accounts = list_accounts(gate, owner, scope, archived=archived)
     labels = names(gate, owner)
     rows = []
     for number, item in enumerate(accounts, 1):
         if not item.profile_id:
             continue
         rows.append(Route(number, item.label or "E-mail indisponível", item.kind,
-                          key in item.projects, item.tag, item.profile_id, key, scope, labels.get(item.tag)))
+                          not archived and key in item.projects, item.tag, item.profile_id, key, scope, labels.get(item.tag)))
     verify_scope(gate, owner, scope)
     return tuple(rows)
 

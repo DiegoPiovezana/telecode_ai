@@ -466,6 +466,9 @@ async def dispatch(update, context):
             return await show_history(update, context, *args)
         if action in ("free_pc", "confirm_pc", "check_pc", "assist_pc", "restore_pc"):
             return await handle_release(update, context, action, args, panel)
+        if action == "lifecycle" and isinstance(service, AccountDesktop):
+            from bot.account_lifecycle import manage_accounts
+            return await manage_accounts(update, context, panel, *args)
         if action == "accounts":
             return await show_accounts(update, context, *args)
         if action in ("charts", "chart"):

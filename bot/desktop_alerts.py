@@ -51,7 +51,7 @@ def permitted(service, owner, scope, tag):
     if not alerts_enabled(service.gate, owner, scope):
         return False
     if tag in service.gate.desktop_tags(owner):
-        return True
+        return any(a.tag == tag for a in list_accounts(service.gate, owner, scope))
     return isinstance(service, AccountDesktop) and any(
         row.tag == tag and row.granted for row in service.routes(owner))
 

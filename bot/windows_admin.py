@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from telegram import Bot
+from bot.account_lifecycle import archived_routes, change
 from bot.forum import Forum, inspect_group, title_forum
 from bot.topic_sync import configure as sync_mode, apply_batch, preview, detached, MODES as SYNC_MODES
 from bot.selection import account_proof, snapshot, forget_route
@@ -17,7 +18,7 @@ from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
 from core.telegram_settings import forums, preferences, rename, set_switch, save_selection
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
-                                 registration_lock, scope_for, verify_scope, write_catalog)
+                                 registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
 
 
@@ -63,6 +64,7 @@ async def manage(req):
         [key, enabled, auto, restoring, selected, prefs["names"], read_catalog(gate, owner, scope),
          [a.tag for a in accounts], group, list(local), plans])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
+    archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
     if action == "charts":
         from base64 import b64encode
@@ -94,7 +96,9 @@ async def manage(req):
                              active=bool(route and route.granted and selected.get("account") ==
                                          account_proof(service, owner, scope, route)),
                              granted=bool(route and route.granted)))
-        return dict(revision=revision, rows=rows, linked=bool(group), plain=bool(group and group.get("plain")),
+        inactive = [dict(id=ref, name=r.name, label=r.label, kind=workspace_label(r.kind), archived=True)
+                    for ref, r in archived.items()]
+        return dict(revision=revision, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name="Grupo " + k) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
@@ -144,9 +148,16 @@ async def manage(req):
     elif action == "switch":
         require(enabled)
         set_switch(gate, owner, scope, key, not auto)
-    elif action in ("rename", "permission", "remove"):
+    elif action in ("remove", "archive", "restore"):
+        ref = data.get("account")
+        route = route or archived.get(ref)
         require(route)
-        linked = any(t["saved"]["account"] == data["account"] for g in groups.values() for t in g["topics"].values())
+        try:
+            return dict(message=await change(service, owner, route, ref in archived, action, retire=retire_profile))
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
+    elif action in ("rename", "permission"):
+        require(route)
         if action == "rename":
             with registration_lock():
                 row = next(a for a in accounts if a.tag == route.tag)
@@ -156,18 +167,6 @@ async def manage(req):
             await service.permission(owner, route, not route.granted)
             if route.granted:
                 forget_route(service, owner, route)
-        else:
-            require(not linked, "Troque a conta dos tópicos vinculados ou desvincule-os primeiro.")
-            with registration_lock():
-                records = read_catalog(gate, owner, scope)
-                item = records[route.tag]
-                require(not item.get("projects"), "Revogue a autorização de envio em cada projeto antes de remover.")
-                require(item["profile"] == route.profile_id)
-                require(not any(r["profile"] == item["profile"] for k, r in records.items() if k != route.tag))
-                del records[route.tag]
-                write_catalog(gate, owner, scope, records)
-                if not await retire_profile(route.profile_id):
-                    return dict(message="Cadastro removido. O encerramento da sessão isolada não foi confirmado.")
     elif action == "chats":
         require(enabled and route and route.granted)
         await service.choose(owner, route)

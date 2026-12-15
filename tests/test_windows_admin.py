@@ -189,3 +189,46 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             confirm.return_value = True
             await self.call("batch", current, threads=["one","two"])
             apply.assert_awaited_once()
+
+    async def test_archive_restore_keeps_login_and_revokes_all_projects(self):
+        key = admin.project_key(self.project)
+        self.records["c"*64]["projects"] = [key, "b"*64]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        await self.call("rename", panel, "Trabalho")
+        panel = await self.call("panel")
+        receipt = self.box.reserve("pending", "tag")
+        with self.assertRaises(admin.PanelError):
+            await self.call("archive", panel)
+        self.box.finish(receipt)
+        await self.call("archive", panel)
+        archived = await self.call("panel")
+        self.assertFalse(archived["rows"])
+        self.assertEqual(archived["archived"][0]["name"], "Trabalho")
+        self.assertFalse(admin.list_accounts(self.gate, 42, self.scope))
+        self.assertEqual((await self.call("limits", revision=archived["revision"]))["limits"], [])
+        with self.assertRaises(admin.PanelError):
+            await self.call("remove", panel)
+        await self.call("restore", revision=archived["revision"], account=archived["archived"][0]["id"])
+        row, = admin.list_accounts(self.gate, 42, self.scope)
+        self.assertEqual(row.profile_id, "e"*32)
+        self.assertFalse(row.projects)
+        self.assertFalse((await self.call("panel"))["archived"])
+
+    async def test_archive_rejects_other_project_sync_or_topic(self):
+        from bot.selection import project_account_proof
+        service = admin.AccountDesktop(self.project, True)
+        other = "a"*64
+        route, = service.routes(42)
+        proof = project_account_proof(service, 42, self.scope, route, other)
+        group = dict(chat=-100123, project=other, key="safe", topics={}, sync_account=dict(account=proof))
+        save_forum(self.gate, 42, self.scope, group)
+        for op in ("archive", "remove"):
+            with self.assertRaisesRegex(admin.PanelError, "sincronização"):
+                await self.call(op, await self.call("panel"))
+        group.pop("sync_account")
+        group["topics"]["7"] = dict(saved=dict(account=proof))
+        save_forum(self.gate, 42, self.scope, group, expected="safe")
+        for op in ("archive", "remove"):
+            with self.assertRaisesRegex(admin.PanelError, "tópicos"):
+                await self.call(op, await self.call("panel"))

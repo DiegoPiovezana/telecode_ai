@@ -77,7 +77,7 @@ def validate(path, project, expected, enabled):
     entries = read_catalog(gate, owner, scope)
     preferences(gate, owner, scope)
     key = project_key(local(project))
-    if enabled and not any(isinstance(item.get("projects"), list) and key in item["projects"] for item in entries.values()):
+    if enabled and not any(not item.get("archived") and isinstance(item.get("projects"), list) and key in item["projects"] for item in entries.values()):
         raise ValueError("Projeto sem permissão de envio")
     return owner, scope, len(entries)
 

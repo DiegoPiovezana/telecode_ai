@@ -54,6 +54,16 @@ Em **/menu → 🔐 Permissões → ⏸ Desativar retomada**, o bot apaga a sele
 
 O PC guarda o ID da conversa e verificadores assinados da conta, sessão, projeto e origem da conversa. O registro não contém títulos, mensagens, credenciais, rascunhos ou confirmações. O bot confere o pareamento e o modo, valida a sessão e as permissões atuais, procura a conversa original no projeto e lê o turno mais recente. Em caso de falha, confira /accounts e /chats. O bot não escolhe outra conta de envio. Um novo pareamento não recupera a seleção anterior.
 
+## Arquivar, restaurar ou remover contas
+
+No privado com envio habilitado, abra **/accounts → Gerenciar contas**, escolha a conta pelo apelido e tipo, confira o endereço mascarado e confirme a ação. No Windows use **Contas e tópicos → Contas**. As ações valem para a sessão isolada do Telecode AI em todos os projetos. O pareamento, o acesso independente do Desktop e as conversas originais permanecem intactos.
+
+- **Arquivar** mantém a sessão isolada e o apelido, suspende as consultas de limites, tira a conta da troca automática, limpa sua seleção e revoga as permissões de envio em todos os projetos.
+- **Restaurar** fica em **Arquivadas** no Telegram ou na própria lista do Windows. Reativa as consultas se a sessão ainda estiver válida. Autorize os envios novamente no PC. Se o login expirou, restaure antes de reconectar.
+- **Remover** retira o cadastro isolado e tenta encerrar a sessão correspondente. Se o encerramento não puder ser confirmado, o painel avisa. Para cadastrar novamente, faça novo login. O histórico de consumo e as preferências associadas à identidade seguem a retenção normal. Se houver um acesso independente pelo servidor local, ele pode continuar visível.
+
+Antes de arquivar ou remover, conclua os envios, troque a conta dos tópicos vinculados e ajuste a sincronização dos grupos para outra conta ou para o modo manual. Para remover uma conta com envios autorizados, revogue os envios em cada projeto ou arquive primeiro. Nenhuma dessas ações exclui a conta da OpenAI.
+
 ## Prazo de consumo
 
 No chat privado do bot, acesse **/accounts → 🎯 Prazos de consumo → conta**. Todo o ajuste pode ser feito pelo Telegram com o bot em execução, sem abrir o painel do Windows ou confirmar no PC.

@@ -9,6 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool archived { get; set; }
         public bool linked { get; set; }
         public string id { get; set; }
         public string name { get; set; }
@@ -19,7 +20,7 @@ namespace Telecode {
         public string label { get; set; }
         public bool active { get; set; }
         public bool granted { get; set; }
-        public string Title { get { return name + " · " + kind; } }
+        public string Title { get { return name + " · " + kind + (archived ? " · Arquivada" : ""); } }
     }
     public sealed class PanelData {
         public string sync { get; set; }
@@ -36,6 +37,7 @@ namespace Telecode {
         public bool restoring { get; set; }
         public bool automatic { get; set; }
         public Choice[] rows { get; set; }
+        public Choice[] archived { get; set; }
         public Choice[] topics { get; set; }
         public Choice[] browsers { get; set; }
         public Choice[] chats { get; set; }
@@ -63,6 +65,7 @@ namespace Telecode {
             };
             var demo = new Choice { name="Trabalho", mode="lead", deadline="24", kind="Business", id="a", granted=true, label="t***@example.org" };
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
+                archived=new []{new Choice{name="Estudos",kind="Pessoal",id="c",archived=true}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Grupo -1001234567890"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
@@ -93,11 +96,12 @@ namespace Telecode {
             try {
                 panel = await Admin("panel");
                 if (panel == null) { Label("Counts").Text = "Cadastro indisponível"; return; }
-                Label("Counts").Text = panel.rows.Length + (panel.rows.Length == 1 ? " conta cadastrada" : " contas cadastradas") + "   ·   " +
-                    panel.rows.Count(x=>x.granted) + " com envio autorizado";
-                Fill("AccountList",panel.rows);
-                if (previous != null && panel.rows.Any(x=>x.id==previous.id))
-                    ListBoxFor("AccountList").SelectedItem = panel.rows.First(x=>x.id==previous.id);
+                var all = panel.rows.Concat(panel.archived ?? new Choice[0]).ToArray();
+                Label("Counts").Text = "Ativas · " + panel.rows.Length + "      Com envio · " +
+                    panel.rows.Count(x=>x.granted) + "      Arquivadas · " + (all.Length-panel.rows.Length);
+                Fill("AccountList",all);
+                if (previous != null && all.Any(x=>x.id==previous.id))
+                    ListBoxFor("AccountList").SelectedItem = all.First(x=>x.id==previous.id);
                 Details();
                 Fill("Browser",panel.browsers);
                 Btn("Add").IsEnabled = panel.browsers.Length > 0;
@@ -142,15 +146,20 @@ namespace Telecode {
         }
         void Details() {
             var row = Selected("AccountList");
-            bool ok = row != null && !String.IsNullOrEmpty(row.id);
+            bool managed = row != null && !String.IsNullOrEmpty(row.id);
+            bool ok = managed && !row.archived;
+            Btn("ArchiveAccount").IsEnabled = Btn("ForgetAccount").IsEnabled = managed;
+            Btn("ArchiveAccount").Content = managed && row.archived ? "Restaurar" : "Arquivar";
+            Find<TextBox>("Alias").IsEnabled = ok;
+            Find<TextBox>("Deadline").IsEnabled = row != null && !row.archived;
             Label("Details").Text = row == null ? "Conecte uma conta abaixo." : row.label + "   ·   " +
-                (!ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
+                (row.archived ? "Arquivada · consultas e envio suspensos" : !ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
             Find<TextBox>("Alias").Text = ok && !row.name.StartsWith("Conta ") ? row.name : "";
             var mode = ListBoxFor("DeadlineMode");
             mode.SelectedIndex = row == null ? 0 : row.mode == "fixed" ? 1 : row.mode == "lead" ? 2 : 0;
             Find<TextBox>("Deadline").Text = row == null ? "" : row.deadline ?? "";
-            mode.IsEnabled = Btn("SaveDeadline").IsEnabled = row != null;
-            Btn("Rename").IsEnabled = Btn("ForgetAccount").IsEnabled = ok;
+            mode.IsEnabled = Btn("SaveDeadline").IsEnabled = row != null && !row.archived;
+            Btn("Rename").IsEnabled = ok;
             Btn("SelectPrivate").IsEnabled = ok && row.granted && panel.restoring && profile.Input;
             Btn("Grant").IsEnabled = ok && (profile.Input || row.granted);
             Btn("Grant").Content = ok && row.granted ? "Revogar envio" : "Autorizar envio";
@@ -350,8 +359,14 @@ namespace Telecode {
             Bind("SelectPrivate",()=>Change("select","",Selected("AccountList"),null,
                 "Usar " + Selected("AccountList").Title + " no privado? A próxima mensagem confirmada poderá compartilhar o contexto original da conversa com essa conta e espaço."));
             Bind("Grant",()=>Change("permission","",Selected("AccountList")));
+            Bind("ArchiveAccount",()=>{
+                var item = Selected("AccountList");
+                return Change(item.archived ? "restore" : "archive","",item,null,item.archived ?
+                    "Restaurar " + item.Title + " para consultar limites? O envio continuará desautorizado." :
+                    "Arquivar " + item.Title + "? A sessão será mantida, as consultas serão suspensas e o envio será revogado em todos os projetos. Para voltar a enviar, será necessária nova autorização.");
+            });
             Bind("ForgetAccount",()=>Change("remove","",Selected("AccountList"),null,
-                "Remover a sessão de limites de " + Selected("AccountList").Title + "? Revogue os envios antes. O Desktop continuará conectado."));
+                "Remover a sessão de limites de " + Selected("AccountList").Title + "? Revogue os envios antes ou arquive a conta. Será necessário novo login para reconectar. O Desktop continuará conectado."));
             Bind("Switch",()=>Change("switch","",null,null,
                 panel.automatic ? "Desativar a troca automática de conta?" : "Ativar a troca automática entre contas autorizadas quando o limite acabar?"));
             Bind("GroupAction",()=>Change(panel.linked ? "unlink" : "group",Input("GroupId"),null,null,

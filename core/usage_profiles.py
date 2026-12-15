@@ -65,6 +65,7 @@ def read_catalog(gate, owner, scope, root=None):
         raise DesktopError("Cadastro de limites inválido.")
     for tag, record in result.items():
         if (not re.fullmatch("[0-9a-f]{64}", tag) or not isinstance(record, dict)
+                or type(record.get("archived", False)) is not bool
                 or not re.fullmatch("[0-9a-f]{32}", record.get("profile", ""))):
             raise DesktopError("Cadastro de limites inválido.")
     return result
@@ -86,7 +87,7 @@ def write_catalog(gate, owner, scope, records, root=None):
         temp.unlink(missing_ok=True)
 
 
-def list_accounts(gate, owner, scope, root=None):
+def list_accounts(gate, owner, scope, root=None, *, archived=False):
     verify_scope(gate, owner, scope)
     tags = gate.desktop_tags(owner)
     labels = gate.desktop_labels(owner)
@@ -95,6 +96,8 @@ def list_accounts(gate, owner, scope, root=None):
     entries = []
     for tag in dict.fromkeys((*tags, *saved)):
         record = saved.get(tag, {})
+        if record.get("archived", False) != archived:
+            continue
         label = record.get("label")
         kind = record.get("kind")
         entries.append(UsageAccount(
@@ -234,6 +237,8 @@ async def enroll(gate, owner, scope, *, from_telegram=False, confirm_local=False
                     "Se já houver uma sessão de limites para este usuário e espaço, ela será substituída."):
                 raise DesktopError("Cadastro cancelado no PC.")
             verify_scope(gate, owner, scope)
+            if records.get(tag, {}).get("archived"):
+                raise DesktopError("Conta arquivada. Restaure em /accounts antes de reconectar.")
             previous = records.get(tag, {}).get("profile")
             records[tag] = {"profile": profile_id, "label": identity.label, "kind": identity.workspace_type}
             write_catalog(gate, owner, scope, records)
