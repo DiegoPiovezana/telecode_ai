@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Web.Script.Serialization;
 
 namespace Telecode {
@@ -134,6 +135,24 @@ namespace Telecode {
             Btn("Grant").IsEnabled = ok && (profile.Input || row.granted);
             Btn("Grant").Content = ok && row.granted ? "Revogar envio" : "Autorizar envio";
         }
+        internal static DockPanel QuotaLine(string line) {
+            // O WPF pode desenhar emojis em preto. Use o marcador do painel como chave.
+            var color = Colors.SlateGray;
+            foreach (var marker in new [] { "🟢", "🟠", "🔴", "⚪" }) {
+                if (!line.StartsWith(marker, StringComparison.Ordinal)) continue;
+                if (marker == "🟢") color = Color.FromRgb(0, 145, 97);
+                if (marker == "🟠") color = Color.FromRgb(224, 112, 0);
+                if (marker == "🔴") color = Color.FromRgb(210, 47, 66);
+                line = line.Substring(marker.Length).TrimStart();
+                break;
+            }
+            var row = new DockPanel { Margin = new Thickness(0,6,0,0) };
+            row.Children.Add(new System.Windows.Shapes.Ellipse { Width=11, Height=11, Fill=new SolidColorBrush(color),
+                VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(0,5,8,0) });
+            row.Children.Add(new TextBlock { Text=line, TextWrapping=TextWrapping.Wrap,
+                FontWeight=FontWeights.SemiBold, Foreground=Brushes.DarkSlateGray });
+            return row;
+        }
         async Task Limits() {
             var rows = Find<StackPanel>("QuotaRows");
             if (panel == null) return;
@@ -153,8 +172,11 @@ namespace Telecode {
             foreach (int i in result.ranking) {
                 var body = new StackPanel();
                 body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
-                body.Children.Add(new TextBlock { Text=result.limits[i], TextWrapping=TextWrapping.Wrap,
-                    Margin=new Thickness(0,6,0,0), Foreground=System.Windows.Media.Brushes.DarkSlateGray });
+                var lines = result.limits[i].Split(new [] {'\n'}, 2);
+                body.Children.Add(QuotaLine(lines[0].TrimEnd()));
+                if (lines.Length > 1)
+                    body.Children.Add(new TextBlock { Text=lines[1], TextWrapping=TextWrapping.Wrap,
+                        Foreground=Brushes.DarkSlateGray });
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=body });
             }
             Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :

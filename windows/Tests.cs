@@ -80,6 +80,15 @@ namespace Telecode {
             if (icon.PixelWidth != 256 || icon.PixelHeight != 256) return 8;
             Console.WriteLine("OK Windows icon");
             shell.TestNavigation();
+            var markers = new [] { "🟢 ", "🟠 ", "🔴 ", "⚪ ", "" };
+            var expected = new [] { "#FF009161", "#FFE07000", "#FFD22F42", "#FF708090", "#FF708090" };
+            for (int i=0; i<markers.Length; i++) {
+                var row = Shell.QuotaLine(markers[i] + "Estado");
+                var dot = (System.Windows.Shapes.Ellipse)row.Children[0];
+                var label = (System.Windows.Controls.TextBlock)row.Children[1];
+                if (dot.Fill.ToString() != expected[i] || label.Text != "Estado") return 9;
+            }
+            Console.WriteLine("OK quota indicator colors and labels");
             foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Versions" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));
