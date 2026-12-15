@@ -148,6 +148,19 @@
                     </WrapPanel>
                   </StackPanel></Border>
                   <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Prazo de consumo da conta selecionada"/>
+                    <DockPanel Margin="0,7,0,4">
+                      <ComboBox Name="DeadlineMode" DockPanel.Dock="Left" Padding="7" Width="165">
+                        <ComboBoxItem Content="Renovação real"/>
+                        <ComboBoxItem Content="Data fixa"/>
+                        <ComboBoxItem Content="Antecipar sempre"/>
+                      </ComboBox>
+                      <Button DockPanel.Dock="Right" Name="SaveDeadline" Content="Salvar prazo" Margin="0"/>
+                      <TextBox Name="Deadline" MaxLength="16" Padding="7" Margin="8,0"/>
+                    </DockPanel>
+                    <TextBlock Name="DeadlineHint" FontSize="12" Foreground="#475970"/>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Adicionar ou reconectar"/>
                     <DockPanel Margin="0,6,0,0">
                       <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Conectar" Margin="8,0,0,0"/>

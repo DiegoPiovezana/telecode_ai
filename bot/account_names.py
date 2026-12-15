@@ -3,6 +3,7 @@
 import time
 from dataclasses import replace
 
+from core.consumption import configure, current, describe
 from bot.desktop_ui import ACCOUNTS, HOME
 from bot.private_menu import refresh_pin
 from core.desktop_profiles import workspace_label
@@ -19,10 +20,11 @@ def account_tools(service, owner):
         scope = scope_for(service.gate, owner)
     except DesktopError:
         return []
-    return [("➕ Adicionar conta", ("login_options", scope)), ("✏️ Apelidos", ("aliases",))]
+    return [("➕ Adicionar conta", ("login_options", scope)), ("✏️ Apelidos", ("aliases",)),
+            ("🎯 Prazos de consumo", ("deadlines",))]
 
 
-async def show_aliases(update, context, panel, page=0):
+async def show_aliases(update, context, panel, page=0, *, deadlines=False):
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     scope = scope_for(service.gate, owner)
@@ -30,16 +32,20 @@ async def show_aliases(update, context, panel, page=0):
     labels = names(service.gate, owner)
     last = max(0, (len(rows) - 1) // PAGE_SIZE)
     page = min(last, page)
+    action = "deadlines" if deadlines else "aliases"
     buttons = []
     for i, row in enumerate(rows[page * PAGE_SIZE: (page + 1) * PAGE_SIZE], page * PAGE_SIZE + 1):
         label = labels.get(row.tag, f"Conta {i}")
         title = f"{label} · {workspace_label(row.kind)}"
-        buttons.append((title[:64], ("alias_edit", scope, row)))
+        buttons.append((title[:64], ("deadline" if deadlines else "alias_edit", scope, row)))
     if page:
-        buttons.append(("Anteriores", ("aliases", page - 1)))
+        buttons.append(("Anteriores", (action, page - 1)))
     if page < last:
-        buttons.append(("Próximas", ("aliases", page + 1)))
+        buttons.append(("Próximas", (action, page + 1)))
     buttons.extend([ACCOUNTS, HOME])
+    if deadlines:
+        return await panel(update, context, "🎯 Prazos de consumo\n\nEscolha uma conta. O prazo muda a prioridade, "
+                           "sem alterar a renovação real nem gerar consumo.", buttons)
     notice = ("Escolha uma conta para definir, alterar ou remover o nome curto." if rows
               else "Cadastre uma conta em /accounts para escolher um nome curto.")
     await panel(update, context, "✏️ Apelidos das contas\n\n" + notice, buttons)
@@ -84,3 +90,44 @@ async def finish_alias(update, context, panel, scope, row, text=None):
     status = f"✅ Apelido salvo\n\n👤 {alias}" if alias else "✅ Apelido removido\n\n👤 Nome padrão"
     await panel(update, context, f"{status} · {workspace_label(row.kind)}",
                 [("✏️ Outros apelidos", ("aliases",)), ACCOUNTS, HOME])
+
+
+async def deadline_menu(update, context, panel, scope, row, mode=None, expected=None):
+    gate = context.bot_data["desktop"].gate
+    owner = update.effective_user.id
+    rows = list_accounts(gate, owner, scope)
+    if row not in rows:
+        raise DesktopError("A conta mudou. Abra /accounts novamente.")
+    plan = current(gate, owner, scope, row.tag)
+    label = names(gate, owner).get(row.tag, f"Conta {rows.index(row)+1}")
+    header = f"🎯 {label} · {workspace_label(row.kind)}\nPrazo atual · {describe(plan)}\n\n"
+    if mode is None:
+        options = [("📅 Data fixa", ("deadline", scope, row, "fixed", plan)),
+                   ("🔁 Antecipação recorrente", ("deadline", scope, row, "lead", plan))]
+        if plan:
+            options.append(("Remover prazo", ("deadline", scope, row, "off", plan)))
+        return await panel(update, context, header + "Vale o prazo mais próximo entre sua meta e a renovação semanal.",
+                           options + [("Voltar", ("deadlines",)), ACCOUNTS])
+    if mode == "off":
+        return await finish_deadline(update, context, panel, scope, row, mode, expected, "")
+    if plan != expected:
+        raise DesktopError("O prazo mudou. Abra /accounts novamente.")
+    hint = ("Digite a data e a hora no formato DD/MM/AAAA HH:MM, no horário do PC. Vale para o ciclo atual."
+            if mode == "fixed" else "Digite o número de horas antes de cada renovação semanal (1 a 167). Exemplo: 24.")
+    await panel(update, context, header + hint + "\nResponda em até 5 minutos. Esse texto não será enviado ao Codex.",
+                [("Cancelar", ("deadlines",))])
+    context.user_data["editing_deadline"] = scope, row, mode, plan, time.monotonic() + EDIT_SECONDS
+
+
+async def finish_deadline(update, context, panel, scope, row, mode, expected, text):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    try:
+        plan = configure(service.gate, owner, scope, row, expected, mode, text)
+        rows = list_accounts(service.gate, owner, scope)
+        label = names(service.gate, owner).get(row.tag, f"Conta {rows.index(row)+1}" if row in rows else "Conta")
+        result = (f"✅ Prioridade atualizada\n\n👤 {label} · {workspace_label(row.kind)}\n"
+                  f"🎯 {describe(plan)}\n\nConfira a previsão em /usage.")
+    except DesktopError as exc:
+        result = "⚠️ Nada alterado\n\n" + str(exc)
+    await panel(update, context, result, [("🎯 Prazos de consumo", ("deadlines",)), ACCOUNTS, HOME])

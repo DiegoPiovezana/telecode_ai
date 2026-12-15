@@ -35,16 +35,26 @@ O painel resumido de `/accounts` segue estas regras.
 - 🎟️ Se houver resets bancados disponíveis, aparece o tempo até o primeiro vencimento ou um aviso de validade indisponível.
 - ⚪ Uma sessão inválida ou dados incompletos impedem confirmar a disponibilidade. A autorização de envio por projeto permanece separada do saldo.
 
-Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. O cálculo estima 48 horas para consumir 100% do saldo semanal. Subtrai das horas até a renovação o tempo necessário para usar o saldo. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
+Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. A margem é o tempo até a meta da conta menos o tempo estimado para consumir o saldo semanal. A previsão começa em 48 horas para 100%. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
 
 Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. A [troca automática](COMANDOS.md#troca-automática-por-limite) usa essa prioridade entre contas elegíveis. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
+
+### Prazo e ritmo por conta
+
+O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa termina no primeiro entre o horário escolhido e o fim do ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação. Uma meta recorrente já vencida mantém a urgência até o próximo ciclo. A data de renovação exibida é sempre a real.
+
+O cálculo usa até 48 horas de observações do ciclo atual, com intervalo mínimo de 15 minutos entre amostras. Após pelo menos 6 horas, três quedas e cinco pontos percentuais consumidos, divide as horas decorridas pela fração consumida. Por exemplo, 30 pontos em 6 horas sugerem 20 horas para 100%. Para consumo baixo ou esporádico, após 12 horas com média de duas amostras ou mais por hora, acrescenta seis horas fictícias no ritmo inicial para suavizar a previsão. O resultado fica entre 5 e 168 horas. Uma recarga ou mudança de ciclo reinicia as amostras.
+
+Se o tempo necessário ultrapassar o disponível, o painel sinaliza risco de sobrar saldo. A previsão inclui a espera conhecida pela renovação de 5h quando essa janela está zerada. O bônus do reset bancado só afeta a ordem. A projeção considera as pausas e todo o uso refletido no saldo, inclusive fora do Telegram. Mudanças de rotina e leituras esparsas podem reduzir a precisão.
+
+Com [alertas ativos](COMANDOS.md#alertas-do-desktop), o monitor aproveita as consultas periódicas, normalmente a cada cinco minutos. Envia o aviso protegido ao dono e guarda o último prazo avisado por conta para evitar repetições após reinício. A entrega depende do bot em execução e de uma leitura válida antes da renovação. O bot nunca cria tarefas para esgotar saldo.
 
 ## Dados consultados
 
 - O bot consulta `account/rateLimits/read` do [Codex App Server](https://learn.chatgpt.com/docs/app-server) com `excludeResetCreditDetails=false` nos painéis e usa o grupo `codex`. As janelas são identificadas pela duração de 300 e 10.080 minutos. O saldo é 100 menos o percentual utilizado, limitado a 0–100%.
 - O relógio do PC converte `resetsAt` para data e hora locais. O tempo restante arredonda para o próximo minuto. Um prazo vencido aguarda atualização do servidor.
 - A contagem vem de `rateLimitResetCredits.availableCount`. A validade é o menor `expiresAt` futuro dos créditos com estado `available`. O painel indica quando há saldo sem prazo informado. Os identificadores dos créditos ficam fora das mensagens. Zero é um valor informado. Dados ausentes aparecem como indisponíveis. O Desktop não oferece resgate de reset.
-- As consultas acontecem sob demanda, com até quatro perfis simultâneos e prazo de 25 segundos por consulta. Uma sessão inválida não esconde o resultado das demais. O bot não grava um histórico dos percentuais.
+- As consultas acontecem sob demanda e pelo monitor de alertas, com até quatro perfis simultâneos e prazo de 25 segundos por consulta. Uma sessão inválida não esconde o resultado das demais. O arquivo local assinado por registro em `%LOCALAPPDATA%\TeleCodeAI\usage\*.pace.sqlite` contém identificadores opacos, meta, horários, amostras de saldo semanal e controle do aviso. A janela é limpa nas próximas leituras. Não contém conversas, e-mails nem credenciais. A assinatura protege a integridade e não criptografa o arquivo.
 - Sem perfil exclusivo, apenas o espaço já autorizado e identificado no servidor local pode fornecer os próprios limites. Outros espaços pedem cadastro. Quando todos estão conectados, a consulta dispensa o proxy de conversas.
 
 **Sessão de limites** indica o login feito no navegador para este painel. **Servidor de conversas** indica que a leitura veio do proxy local. O horário no cabeçalho permite identificar uma consulta antiga. Se o aplicativo mostrar outro saldo, confira se o usuário e o espaço selecionados são os mesmos. Dois usuários podem acessar o mesmo espaço Business. O bot conserva a origem de cada leitura e não combina saldos.

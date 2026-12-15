@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from core.consumption import observed
 from core.limit_display import Availability, availability, format_limits, order_key
 from core.desktop_profiles import login, workspace_label
 from core.desktop_rpc import DesktopError, connect
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
-                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None):
+                        root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None, ranking=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
     now = time.time()
@@ -35,7 +36,7 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
                         if tag not in missing:
                             return
                     data = await checked_limits(rpc, gate, owner, scope, tag, identity, details=True)
-                    results[tag] = (identity.workspace_type, availability(data, now))
+                    results[tag] = (identity.workspace_type, observed(gate, owner, scope, tag, data, now, root=root))
         except LoginRequired:
             results[tag] = (None, "Sessão expirada. Reconecte este espaço no PC.")
         except TimeoutError:
@@ -63,7 +64,9 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
             balances[account.tag] = status.remaining if status else (None, None)
         body = status.text if status else "⚪ " + details
         block = f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{body}"
-        blocks.append((order_key(name, status, priority), block))
+        blocks.append((order_key(name, status, True if ranking is not None else priority), block))
+    if ranking is not None:
+        ranking.extend(sorted(range(len(blocks)), key=lambda i: blocks[i][0]))
     if priority is not None:
         blocks.sort(key=lambda x: x[0])
     blocks = [text for _, text in blocks]

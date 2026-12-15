@@ -10,6 +10,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
 from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, styled
+from core.consumption import risk_notice
+from core.limit_display import renewal
 from core.account_desktop import AccountDesktop
 from core.alert_signals import read_signals, turn_key
 from core.conversation_routes import project_key
@@ -101,6 +103,7 @@ async def open_alert(update, context, panel, token, cursor=None, index=0):
     if getattr(service, "route", None) and service.route.tag == tag:
         buttons.append(("📌 Selecionar conversa", ("read", tid, None, 0, view)))
     context.user_data.pop("target", None)
+    context.user_data.pop("editing_deadline", None)
     context.user_data.pop("editing_alias", None)
     context.user_data.pop("restored_at", None)
     await panel(update, context, f"💬 {' '.join(title.split())[:72]}\n👁 Somente leitura · {index + 1}/{len(pages)}"
@@ -125,6 +128,7 @@ class Alerts:
         self.turns = {}
         self.waiting = {}
         self.accounts = {}
+        self.risks = {}
         self.errors = {}
         self.pending = deque(maxlen=100)
         self.next_live = 0
@@ -261,6 +265,13 @@ class Alerts:
             if tag not in visible:
                 continue
             status = limits.get(tag)
+            if status and status.risk and (status.eligible or status.remaining[0] == 0):
+                if (tag not in self.blocked or status.remaining[0] == 0) and (not any(p[0] == tag and p[1] == "risk" for p in self.pending)
+                        and risk_notice(gate, owner, scope, tag, status)):
+                    self.pending.append((tag, "risk", None))
+                self.risks[tag] = status
+            else:
+                self.risks.pop(tag, None)
             short, week = status.remaining[:2] if status else (None, None)
             value = ("weekly" if week == 0 else "short" if short == 0 else
                      "error" if None in (short, week) else "ok")
@@ -290,6 +301,7 @@ class Alerts:
             if self.bind() != (owner, scope) or self.app.bot_data.get("alerts") is not self:
                 return
             service = self.service
+            notify = False
             if item:
                 if not permitted(service, owner, scope, tag) or service.outbox.pending(item.tid):
                     continue
@@ -301,16 +313,28 @@ class Alerts:
             else:
                 rows = list_accounts(service.gate, owner, scope)
                 match = next(((i, r) for i, r in enumerate(rows, 1) if r.tag == tag), None)
-                if not match or self.accounts.get(tag) != event:
+                if not match or (event != "risk" and self.accounts.get(tag) != event):
                     continue
                 number, row = match
                 label = names(service.gate, owner).get(tag, f"Conta {number}")
-                text = f"{BALANCE[event]}\n\n👤 {label} · {workspace_label(row.kind)}"
+                status = self.risks.get(tag)
+                notify = event in ("risk", "recovered") and risk_notice(service.gate, owner, scope, tag, status)
+                if event == "risk" and not notify:
+                    continue
+                heading = "🎯 Risco de sobrar saldo semanal" if event == "risk" else BALANCE[event]
+                text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
+                if notify:
+                    due = renewal(status.target, time.time()) if status.target > time.time() else "já vencido"
+                    text += f"\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n{status.risk}"
                 keyboard = quick_keys([[("👤 Contas", "accounts")]])
             try:
                 await self.app.bot.send_message(chat_id=owner, text=text, protect_content=True,
                                                 reply_markup=keyboard, **styled(text))
+                if notify:
+                    risk_notice(service.gate, owner, scope, tag, status, sent=True)
             except TelegramError as exc:
+                if event == "risk":
+                    self.risks.pop(tag, None)
                 logger.warning("Alerta não confirmado (%s)", type(exc).__name__)
             if self.pending:
                 await asyncio.sleep(1.2)

@@ -82,9 +82,11 @@ class Availability:
     relative: str
     eligible: bool
     retry_at: int | None = None
+    target: int | None = None
+    risk: str = ""
 
 
-def availability(data, now):
+def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False):
     bucket = codex_bucket(data)
     windows = {}
     for key in ("primary", "secondary"):
@@ -122,9 +124,9 @@ def availability(data, now):
             lines = ["🟢 Disponível"]
             # Antecipar saldos em risco de vencer. Um reset próximo conta
             # como até uma janela extra, com peso decrescente até 48 horas.
-            hours = (end - now) / 3600 if end else math.inf
+            hours = ((target or end) - now) / 3600 if end else math.inf
             bonus = max(0, WEEKLY_USE_HOURS - (expiries[0] - now) / 3600) if expiries else 0
-            margin = hours - WEEKLY_USE_HOURS * week / 100 - bonus
+            margin = hours - hours_full * week / 100 - bonus
             key = (0, margin, -short, -week)
     summary = [lines[0].split(" (")[0]]
     if exhausted and week != 0:
@@ -148,11 +150,32 @@ def availability(data, now):
     if count:
         summary.append("🎟️ " + credit.split(" (")[0])
     lines.append(credit)
+    risk = ""
+    if target and end and week is not None:
+        custom = target < end
+        if custom:
+            due = renewal(target, now) if target > now else "já vencido neste ciclo"
+            lines.append("🎯 Prazo de consumo " + due)
+            summary.append("🎯 Prazo " + due.split(" (")[0])
+        if week > 0:
+            wait_hours = max(0, (soon - now) / 3600) if short == 0 and soon else 0
+            required = hours_full * week / 100 + wait_hours
+            delta = required - (target - now) / 3600
+            source = "observado" if measured else "inicial"
+            lines.append(f"📈 Ritmo {source} · {hours_full:.1f}h para 100%".replace(".", ","))
+            if target <= now:
+                risk = "⚠️ Prazo vencido com saldo semanal"
+                lines.append(risk)
+            elif delta > 0:
+                delay = _countdown(now + delta * 3600, now)
+                risk = f"⚠️ Atraso estimado de {delay} · ritmo {source}"
+                lines.append(risk)
+                summary.append("⚠️ Risco de sobrar saldo")
     relative = "\n".join(line.split(" (")[0] for line in lines)
     wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None
     eligible = data.get("ordinaryUsageAllowed") is True and all(v is not None and v > 0 for v in (short, week))
     retry = max((stamp for balance, stamp in ((short, soon), (week, end)) if balance == 0 and stamp), default=None)
-    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry)
+    return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry, target, risk)
 
 
 def format_limits(data, now):

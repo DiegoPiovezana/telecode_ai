@@ -53,6 +53,16 @@ Em **/menu → 🔐 Permissões → ⏸ Desativar retomada**, o bot apaga a sele
 
 O PC guarda o ID da conversa e verificadores assinados da conta, sessão, projeto e origem da conversa. O registro não contém títulos, mensagens, credenciais, rascunhos ou confirmações. O bot confere o pareamento e o modo, valida a sessão e as permissões atuais, procura a conversa original no projeto e lê o turno mais recente. Em caso de falha, confira /accounts e /chats. O bot não escolhe outra conta de envio. Um novo pareamento não recupera a seleção anterior.
 
+## Prazo de consumo
+
+No chat privado do bot, acesse **/accounts → 🎯 Prazos de consumo → conta**. Todo o ajuste pode ser feito pelo Telegram com o bot em execução, sem abrir o painel do Windows ou confirmar no PC.
+
+- **📅 Data fixa** aceita uma data futura no horário do PC, por exemplo `21/12/2026 18:30`. Vale somente no ciclo atual.
+- **🔁 Antecipação recorrente** aceita de 1 a 167 horas. Envie `24` para antecipar a meta em um dia toda semana.
+- **Remover prazo** volta a usar a renovação real. Escolher outro modo substitui a meta. **Cancelar** preserva a anterior.
+
+Responda em até cinco minutos. A resposta durante a edição fica fora da conversa do Codex. Consulte a prioridade em /accounts e a [previsão de consumo](LIMITES.md#prazo-e-ritmo-por-conta) em /usage. Os avisos de risco seguem a preferência de alertas em Permissões.
+
 ## Troca automática por limite
 
 Em `/accounts`, o total e os contadores abrangem todas as páginas. **Disponíveis** têm saldo nas duas janelas. **Esgotadas** têm pelo menos uma janela zerada. **Não verificadas** aparecem quando faltam dados para classificar. O saldo inclui perfis **Só limites**, que não podem receber mensagens.

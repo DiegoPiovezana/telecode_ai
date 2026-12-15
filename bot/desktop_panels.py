@@ -124,6 +124,7 @@ async def take_action(update, context):
     if action != ("usage",):
         context.user_data.pop("panel", None)
         context.user_data.pop("target", None)
+    context.user_data.pop("editing_deadline", None)
     context.user_data.pop("editing_alias", None)
     await query.answer()
     return action

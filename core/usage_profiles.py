@@ -15,7 +15,8 @@ from core.access_key import WORKSPACE_TYPES, _valid_label
 from core.desktop_profiles import login, workspace_label, workspace_type
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS
-from core.limit_display import availability, codex_bucket
+from core.consumption import observed
+from core.limit_display import codex_bucket
 from core.usage_rpc import login_destinations, profile_connection, retire_profile, usage_root
 
 
@@ -110,7 +111,7 @@ def identify(gate, owner, identity):
 
 
 async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None):
-    """Consultar uma vez por sessão. Nunca persistir endereços ou limites."""
+    """Consultar uma vez por sessão. Nunca persistir endereços ou retornos brutos."""
     now = time.time()
     slots = asyncio.Semaphore(4)
     emails = {}
@@ -130,7 +131,7 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                         emails[row.tag] = email
                     if limits is not None:
                         data = await checked_limits(rpc, gate, owner, scope, row.tag, identity, details=True)
-                        limits[row.tag] = availability(data, now)
+                        limits[row.tag] = observed(gate, owner, scope, row.tag, data, now)
         except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
             # Uma sessão expirada não impede a seleção das outras.
             return

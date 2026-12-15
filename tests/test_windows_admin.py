@@ -31,6 +31,17 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             data.update(revision=panel["revision"], account=panel["rows"][0]["id"])
         return await admin.manage(dict(project=str(self.project), token="123456:TEST", input=True, options=data))
 
+    async def test_deadline_revision_and_remove(self):
+        panel = await self.call("panel")
+        ref = panel["rows"][0]["refId"]
+        await self.call("deadline", panel, "24", refId=ref, mode="lead")
+        with self.assertRaises(admin.PanelError):
+            await self.call("deadline", panel, refId=ref, mode="off")
+        updated = await self.call("panel")
+        self.assertEqual(updated["rows"][0]["deadline"], "24")
+        await self.call("deadline", updated, refId=ref, mode="off")
+        self.assertEqual((await self.call("panel"))["rows"][0]["mode"], "off")
+
     async def test_select_and_reject_changed_tree(self):
         self.records["c"*64]["projects"] = [admin.project_key(self.project)]
         write_catalog(self.gate, 42, self.scope, self.records)

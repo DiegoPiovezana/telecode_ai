@@ -9,6 +9,8 @@ from telegram import Bot
 from bot.forum import Forum, inspect_group, title_forum
 from bot.selection import account_proof, snapshot, forget_route
 from core.account_desktop import AccountDesktop
+from core.consumption import current as current_plan, configure, describe, INVALID
+from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
@@ -55,15 +57,21 @@ async def manage(req):
     auto = key in prefs.get("auto_switch", [])
     restoring = prefs.get("auto_restore", True)
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
+    plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, selected, prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group, list(local)])
+         [a.tag for a in accounts], group, list(local), plans])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
+    deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
     if action == "panel":
         rows = []
-        for i, a in enumerate(accounts, 1):
+        for i, (ref, a) in enumerate(deadline_ids.items(), 1):
+            plan = plans[a.tag]
+            mode = plan[0] if plan else "off"
+            deadline = (str(plan[1]) if mode == "lead" else describe(plan)) if plan else ""
             route = next((r for r in routes if r.tag == a.tag), None)
             rows.append(dict(id=account_proof(service, owner, scope, route) if route else "",
+                             refId=ref, mode=mode, deadline=deadline,
                              name=prefs["names"].get(a.tag, f"Conta {i}"),
                              kind=workspace_label(a.kind), label=a.label or "E-mail indisponível",
                              active=bool(route and route.granted and selected.get("account") ==
@@ -80,13 +88,24 @@ async def manage(req):
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
     if action == "limits":
-        blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"])
+        if not accounts:
+            return dict(ranking=[], limits=[])
+        ranking = []
+        blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"], ranking=ranking)
         require(accounts == list_accounts(gate, owner, scope))
         verify_scope(gate, owner, scope)
-        return dict(limits=["\n".join(b.splitlines()[2:]) for b in blocks])
+        return dict(ranking=ranking, limits=["\n".join(b.splitlines()[2:]) for b in blocks])
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
+    if action == "deadline":
+        account = deadline_ids.get(data.get("refId"))
+        require(account)
+        try:
+            plan = configure(gate, owner, scope, account, plans[account.tag], data.get("mode"), value)
+        except DesktopError as exc:
+            raise PanelError(INVALID if str(exc) == INVALID else "Atualize o painel para editar o prazo.") from None
+        return dict(message="Prazo atualizado · " + describe(plan))
     if action == "add":
         require(value in login_destinations())
         await enroll(gate, owner, scope, destination=value, confirm_local=True)

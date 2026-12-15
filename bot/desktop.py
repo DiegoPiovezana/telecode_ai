@@ -11,7 +11,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from bot.access import authorize
 from bot.forum import Forum, TOPICS
 from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
-from bot.account_names import account_tools, finish_alias, show_aliases, start_alias
+from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
@@ -431,6 +431,10 @@ async def dispatch(update, context):
             if action == "active_status":
                 return await show_status(update, context, tid)
             return await show_history(update, context, tid)
+        if action == "deadlines":
+            return await show_aliases(update, context, panel, *args, deadlines=True)
+        if action == "deadline":
+            return await deadline_menu(update, context, panel, *args)
         if action == "aliases":
             return await show_aliases(update, context, panel, *args)
         if action == "alias_edit":
@@ -533,6 +537,13 @@ async def dispatch(update, context):
     ready_at = context.bot_data.get("ready_at")
     if ready_at and not cmd.startswith("/") and update.message.date.timestamp() <= ready_at:
         return await panel(update, context, "🔄 Nada enviado\n\nMensagem anterior à inicialização. Confira /status.", [CHATS, HOME])
+    deadline = context.user_data.pop("editing_deadline", None)
+    if deadline and not cmd.startswith("/"):
+        context.user_data.pop("panel", None)
+        context.user_data.pop("target", None)
+        if time.monotonic() > deadline[-1]:
+            return await panel(update, context, "⌛ Prazo de edição expirado. Nada enviado ao Codex.", [ACCOUNTS])
+        return await finish_deadline(update, context, panel, *deadline[:-1], text)
     editing = context.user_data.pop("editing_alias", None)
     if editing and not cmd.startswith("/"):
         scope, row, expires = editing

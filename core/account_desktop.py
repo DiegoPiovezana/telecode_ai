@@ -15,7 +15,8 @@ from core.conversation_lock import ConversationBusy, writer_in_use
 from core.conversation_rpc import check_handoff, conversation_connection, original_file
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
-from core.limit_display import availability, order_key
+from core.consumption import observed
+from core.limit_display import order_key
 from core.usage_profiles import checked_limits, registration_lock
 from core.telegram_settings import switch_enabled
 from core.usage_rpc import profile_connection
@@ -99,7 +100,7 @@ class AccountDesktop(Desktop):
             identity = await verify_identity(rpc, self.gate, owner, route)
             data = await checked_limits(rpc, self.gate, owner, route.scope, route.tag, identity, details=True)
         verify_route(self.gate, owner, self.project, route)
-        return identity.session, availability(data, time.time())
+        return identity.session, observed(self.gate, owner, route.scope, route.tag, data, time.time())
 
     async def _candidates(self, owner, source):
         slots = asyncio.Semaphore(4)

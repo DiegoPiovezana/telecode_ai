@@ -10,6 +10,9 @@ namespace Telecode {
     public sealed class Choice {
         public string id { get; set; }
         public string name { get; set; }
+        public string refId { get; set; }
+        public string mode { get; set; }
+        public string deadline { get; set; }
         public string kind { get; set; }
         public string label { get; set; }
         public bool active { get; set; }
@@ -31,6 +34,7 @@ namespace Telecode {
         public Choice[] topics { get; set; }
         public Choice[] browsers { get; set; }
         public Choice[] chats { get; set; }
+        public int[] ranking { get; set; }
         public string[] limits { get; set; }
     }
     sealed partial class Shell {
@@ -45,14 +49,15 @@ namespace Telecode {
         async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null) {
 #if TEST
             await Task.CompletedTask;
-            var demo = new Choice { name="Trabalho", kind="Business", id="a", granted=true, label="t***@example.org" };
+            var demo = new Choice { name="Trabalho", mode="lead", deadline="24", kind="Business", id="a", granted=true, label="t***@example.org" };
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Grupo -1001234567890"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
-                limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0","Limites indisponíveis"} };
+                ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
 #else
-            var options = new { group=groupId, op=op, value=value, revision=panel == null ? null : panel.revision,
+            var options = new { group=groupId, refId=account == null ? null : account.refId,
+                mode=new []{"off","fixed","lead"}[Math.Max(0,ListBoxFor("DeadlineMode").SelectedIndex)], op=op, value=value, revision=panel == null ? null : panel.revision,
                 account=account == null ? null : account.id, thread=chat == null ? null : chat.id };
             using (var child = new Worker(profile, "admin", null, options)) {
                 string result = await child.Read(null);
@@ -120,6 +125,10 @@ namespace Telecode {
             Label("Details").Text = row == null ? "Conecte uma conta abaixo." : row.label + "   ·   " +
                 (!ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
             Find<TextBox>("Alias").Text = ok && !row.name.StartsWith("Conta ") ? row.name : "";
+            var mode = ListBoxFor("DeadlineMode");
+            mode.SelectedIndex = row == null ? 0 : row.mode == "fixed" ? 1 : row.mode == "lead" ? 2 : 0;
+            Find<TextBox>("Deadline").Text = row == null ? "" : row.deadline ?? "";
+            mode.IsEnabled = Btn("SaveDeadline").IsEnabled = row != null;
             Btn("Rename").IsEnabled = Btn("ForgetAccount").IsEnabled = ok;
             Btn("SelectPrivate").IsEnabled = ok && row.granted && panel.restoring && profile.Input;
             Btn("Grant").IsEnabled = ok && (profile.Input || row.granted);
@@ -141,7 +150,7 @@ namespace Telecode {
             }
             rows.Children.Clear();
             quotaRevision = panel.revision;
-            for (int i=0;i<panel.rows.Length;i++) {
+            foreach (int i in result.ranking) {
                 var body = new StackPanel();
                 body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
                 body.Children.Add(new TextBlock { Text=result.limits[i], TextWrapping=TextWrapping.Wrap,
@@ -149,7 +158,7 @@ namespace Telecode {
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=body });
             }
             Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :
-                "Disponibilidade atualizada às " + DateTime.Now.ToString("HH:mm:ss");
+                "Ordem de prioridade · Atualizado às " + DateTime.Now.ToString("HH:mm:ss");
         }
         void ClearChats() {
             cursor = "";
@@ -181,7 +190,7 @@ namespace Telecode {
                     if (op == "group") groupId = value;
                     if (op == "unlink") groupId = null;
                 }
-                await LoadAccounts();
+                if (result != null || op != "deadline") await LoadAccounts();
             } finally { if (resume && !closing) Start(); }
             if (feedback != null) {
                 Say(feedback);
@@ -189,6 +198,15 @@ namespace Telecode {
             }
         }
         void BindAdmin() {
+            ListBoxFor("DeadlineMode").SelectionChanged += (s,e)=>{
+                int mode = ListBoxFor("DeadlineMode").SelectedIndex;
+                var field = Find<TextBox>("Deadline");
+                field.Clear();
+                field.IsEnabled = mode > 0;
+                Label("DeadlineHint").Text = mode == 1 ? "DD/MM/AAAA HH:MM · horário local do PC" :
+                    mode == 2 ? "De 1 a 167 horas antes da renovação semanal" : "Sem antecipação. Salve para remover um prazo.";
+            };
+            Bind("SaveDeadline",()=>Change("deadline",Input("Deadline"),Selected("AccountList")));
             ListBoxFor("GroupList").SelectionChanged += async (s,e)=>{
                 var selected = Selected("GroupList");
                 if (loading || locked || selected == null || selected.id == groupId) return;
