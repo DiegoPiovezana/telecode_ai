@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.20.0 · Aviso de conversa disponível
+
+- Toque em 🔔 Avisar quando livre ou use /acompanhar no privado ou no tópico. O acompanhamento continua após reiniciar o aplicativo.
+- Quando o PC liberar a conversa, o bot verifica o histórico original, atualiza o fixado e avisa no Telegram. Nenhum pedido é reenviado.
+- Use /cancelar_aviso para parar de acompanhar a conversa.
+
 ## 1.19.1 · Liberação de conversas
 
 - Use /liberar no privado ou no tópico para conferir a sessão antes de arquivar.
