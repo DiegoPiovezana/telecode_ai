@@ -1,6 +1,8 @@
 """Visão transitória das origens de um tópico, sem copiar históricos."""
 import json
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from core.desktop_rpc import DesktopError, canonical_id
@@ -47,6 +49,46 @@ def find(root, uid):
     return path
 
 
+class Sources(list):
+    def __init__(self):
+        super().__init__()
+        self.predecessors = []
+
+
+def predecessor(root, project, path, uid, tid, session):
+    """A trava de outra conversa não identifica qual segmento ela escreve."""
+    if path.suffix != ".zst" or not canonical_id(session):
+        return False
+    try:
+        index = root / "state_5.sqlite"
+        if index.resolve(strict=True) != index or index.stat().st_nlink != 1:
+            return False
+        with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            row = db.execute("SELECT rollout_path, cwd FROM threads WHERE id=? AND archived=0",
+                             (tid,)).fetchone()
+        if not row or not project.samefile(row[1]):
+            return False
+        # Reconstruir sob sessions mesmo se o caminho vier com o prefixo longo do Windows.
+        indexed = Path(row[0])
+        if not indexed.is_absolute() or len(indexed.parts) < 5:
+            return False
+        current = root.joinpath("sessions", *indexed.parts[-4:])
+        stem = current.stem
+        if (current.suffix != ".jsonl" or not stem.startswith("rollout-")
+                or not stem.endswith("-" + tid + "_" + stem[-36:])
+                or not canonical_id(stem[-36:]) or stem[-36:] == uid
+                or current.resolve(strict=True) != current or not current.samefile(indexed)
+                or current.samefile(path) or current.stat().st_nlink != 1):
+            return False
+        active = header(current, project)
+        base = active.get("history_base") or {}
+        return (active["id"] == tid and active.get("session_id") == session
+                and (base.get("rollout_id") or base.get("thread_id")) == uid
+                and base.get("end_byte_offset", 0) > 0)
+    except (OSError, sqlite3.Error, KeyError, TypeError, ValueError, DesktopError):
+        return False
+
+
 def expose(stack, home, root, target, tid, project):
     # Um handle aberto sem FILE_SHARE_WRITE impede escrita por qualquer nome.
     # DELETE_ON_CLOSE remove apenas o nome temporário, inclusive se o bot cair.
@@ -62,7 +104,7 @@ def expose(stack, home, root, target, tid, project):
     current = stem[-36:]
     require(canonical_id(current) and (stem.endswith("-" + tid)
             or stem.endswith("-" + tid + "_" + current)))
-    seen, links = {current}, []
+    seen, links = {current}, Sources()
     while (base := data.get("history_base")) is not None:
         uid = base.get("rollout_id") or base["thread_id"]
         require(uid not in seen and len(seen) < 64 and base["end_byte_offset"] > 0)
@@ -80,7 +122,10 @@ def expose(stack, home, root, target, tid, project):
         # trava. O handle continua negando escrita e resume verifica o alvo.
         own_segment = (current != tid and data["id"] == tid and path.suffix == ".zst")
         if not own_segment and writer_in_use(data["id"]):
-            raise SourceError("O PC está usando uma origem do histórico. Aguarde a liberação ou use /acompanhar.")
+            proof = (root, project, path, uid, data["id"], data.get("session_id"))
+            if data["id"] == tid or not predecessor(*proof):
+                raise SourceError("O PC está usando uma origem do histórico. Aguarde a liberação ou use /acompanhar.")
+            links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
         for folder in (home / "sessions", home / "archived_sessions"):
             require(folder.resolve() == folder and not any(folder.rglob("*" + uid + ".jsonl*")))
@@ -102,6 +147,8 @@ def expose(stack, home, root, target, tid, project):
 
 
 def verify(links):
+    for proof in links.predecessors:
+        require(predecessor(*proof))
     for path, link, info in links:
         current = path.stat()
         require(path.resolve() == path and link.resolve() == link and link.samefile(path)

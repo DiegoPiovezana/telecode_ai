@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.21.2 · Verificação de conversas derivadas
+
+- A leitura pode prosseguir quando o PC usa outro segmento da conversa de origem e o índice confirma a ligação direta com o arquivo compactado.
+- O arquivo ativo da origem continua livre para o PC. A conversa do tópico precisa estar livre e verificada antes do envio.
+
 ## 1.21.1 · Histórico de conversas longas
 
 - O bot reconhece segmentos compactados da própria conversa e distingue arquivos antigos de ciclos reais.

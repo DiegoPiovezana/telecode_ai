@@ -82,6 +82,52 @@ class Sources(unittest.TestCase):
         with self.assertRaises(DesktopError), ExitStack() as stack:
             self.open(stack)
 
+    def test_busy_parent_requires_proven_immediate_compressed_predecessor(self):
+        import sqlite3
+        from compression import zstd
+        from core.history_sources import verify
+
+        segment = self.folder / f"rollout-2026-{self.uid}_{uuid4()}.jsonl"
+        compressed = self.source.with_suffix(".jsonl.zst")
+
+        def write(path, base, session):
+            self.write(path, self.uid, self.project, dict(thread_id=base, end_byte_offset=1) if base else None)
+            value = json.loads(path.read_text())
+            value["payload"]["session_id"] = session
+            path.write_text(json.dumps(value) + "\n", encoding="utf8")
+
+        write(self.source, None, self.uid)
+        compressed.write_bytes(zstd.compress(self.source.read_bytes()))
+        self.source.unlink()
+        self.busy.return_value = True
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
+        db = sqlite3.connect(self.root / "state_5.sqlite")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE threads(id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, archived INT)")
+        db.execute("INSERT INTO threads VALUES (?,?,?,0)", (self.uid, str(segment), str(self.project)))
+        db.commit()
+        for base, session in [(str(uuid4()), self.uid), (self.uid, str(uuid4()))]:
+            write(segment, base, session)
+            with self.assertRaises(DesktopError), ExitStack() as stack:
+                self.open(stack)
+        write(segment, self.uid, self.uid)
+        with ExitStack() as stack:
+            links = self.open(stack)
+            source, link, _ = links[0]
+            self.assertTrue(source.samefile(compressed))
+            with self.assertRaises(PermissionError), link.open("ab"):
+                pass
+            with segment.open("ab") as stream:
+                stream.write(b"\n")
+            verify(links)
+            db.execute("UPDATE threads SET archived=1")
+            db.commit()
+            with self.assertRaises(DesktopError):
+                verify(links)
+        self.assertFalse(link.exists())
+        self.assertEqual(compressed.stat().st_nlink, 1)
+
     def test_archived_compressed_read_only(self):
         from compression import zstd
         archived = self.root / "archived_sessions" / (self.source.name + ".zst")
