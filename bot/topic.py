@@ -10,6 +10,8 @@ from telegram.error import BadRequest
 
 from bot.conversation_accounts import track
 from bot.desktop_panels import PAGE_TTL
+from bot.limit_cards import limit_card
+from bot.telegram_rich import content as rich_content, send_rich
 from bot.desktop_ui import body_pages, quick_keys, styled
 from bot.private_menu import AUTO_INTERVAL, can_release, pin_state, pin_text, selected_limits
 from bot.selection import restore_snapshot, snapshot
@@ -67,13 +69,18 @@ class Topic:
         self.use(self.service.route, self.service.session, view, title)
         return body, older
 
-    async def post(self, text, *, keyboard=None, body=None, reply=None, silent=False):
+    async def post(self, text, *, keyboard=None, body=None, reply=None, silent=False, limits=False):
         await self.guard()
-        msg = await self.bot.send_message(
-            chat_id=self.chat, message_thread_id=self.destination, text=check_visible(text),
-            reply_markup=keyboard, protect_content=True, disable_notification=silent,
-            reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None,
-            **styled(text, body=body))
+        check_visible(text)
+        options = dict(chat_id=self.chat, message_thread_id=self.destination, reply_markup=keyboard,
+                       protect_content=True, disable_notification=silent,
+                       reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None)
+        msg = await send_rich(self.bot, rich_content(text, body, limits=limits), **options)
+        if msg is None:
+            if limits or (body and body.html):
+                await self.guard()
+                options["protect_content"] = True
+            msg = await self.bot.send_message(text=text, **options, **styled(text, body=body))
         if msg.chat_id != self.chat or (self.destination is not None and msg.message_thread_id != self.destination):
             raise DesktopError("Destino do Telegram não confirmado.")
         return msg.message_id
@@ -182,10 +189,10 @@ class Topic:
             await self.read()
         state, answer = await self.service.status(self.owner, self.tid)
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
-        details = limits.relative if limits else "⚪ Limites indisponíveis"
+        details = limit_card(limits, dates=False) if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
         from core.prompt_usage import pin_detail
-        await self.post(text + "\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag))
+        await self.post(text + "\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
         await self.pin(limits.remaining if limits else (None, None))
@@ -376,8 +383,8 @@ class Topic:
                 return await self.post("⏳ Aguarde um minuto entre consultas de limites deste vínculo.")
             self.usage_due = now + 60
             limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
-            details = limits.text if limits else "⚪ Limites indisponíveis. Confira a sessão no privado."
-            await self.post(f"🔋 {self.service.route.title}\n\n{details}")
+            details = limit_card(limits) if limits else "⚪ Limites indisponíveis. Confira a sessão no privado."
+            await self.post(f"🔋 {self.service.route.title}\n\n{details}", limits=True)
             return await self.pin(limits.remaining if limits else (None, None))
         if command == "/status":
             return await self.status()

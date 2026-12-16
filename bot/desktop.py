@@ -13,6 +13,8 @@ from bot.forum import Forum, TOPICS
 from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
+from bot.limit_cards import limit_card
+from bot.telegram_rich import content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
@@ -330,7 +332,7 @@ async def show_status(update, context, tid):
             names(service.gate, owner).get(view.stamp[0], f"Conta {view.number}") +
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
-        details = limits.relative if limits else "⚪ Limites indisponíveis"
+        details = limit_card(limits, dates=False) if limits else "⚪ Limites indisponíveis"
         header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
@@ -343,10 +345,12 @@ async def show_status(update, context, tid):
         else:
             header += "\n\n📊 Saldo geral · consulte /usage"
         balances = limits.remaining if limits else (None, None)
-    text, body = result_text(state, answer, limit=2900 if header else 3300)
+    # Reservar espaço para o cabeçalho e a navegação de uma resposta longa.
+    room = 4000 - len(header.encode("utf-16-le")) // 2
+    text, body = result_text(state, answer, limit=min(2900, room) if header else 3300)
     if header:
         text = header + ("\n\n" + text if body else "")
-    await panel(update, context, text, buttons + [CHATS, HOME], body=body)
+    await panel(update, context, text, buttons + [CHATS, HOME], body=body, limits=bool(header))
     if target:
         await recheck_pin(context, owner, target)
         await refresh_pin(context, owner, target=target, started=started, balances=balances)
@@ -379,7 +383,8 @@ async def receive_reply(service, user_id, tid, client_id, message):
                         if summary:
                             text = summary.strip() + "\n\n" + text
                         if body is not None and copy_allowed(service.gate, user_id):
-                            await message.reply_text(text, protect_content=False, **styled(text, body=body))
+                            if not await reply_rich(message, rich_content(text, body), False):
+                                await message.reply_text(text, protect_content=False, **styled(text, body=body))
                             if not getattr(message, "has_protected_content", None):
                                 await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo." + summary,
                                            gate=service.gate, owner=user_id)

@@ -4,6 +4,8 @@ import asyncio
 import logging
 import time
 
+from bot.limit_cards import limit_card
+from bot.telegram_rich import limits_html, reply_rich
 from bot.private_menu import pin_target, refresh_pin
 from bot.desktop_ui import ACCOUNTS, HOME, order_button, ordering, quick_keys, styled
 from core.conversation_routes import project_key
@@ -19,8 +21,11 @@ logger = logging.getLogger(__name__)
 PROMPT_INTERVAL = 30
 
 
-async def respond(message, gate, owner, text, keyboard=None):
-    await message.reply_text(text, protect_content=not copy_allowed(gate, owner), reply_markup=keyboard, **styled(text))
+async def respond(message, gate, owner, text, keyboard=None, *, limits=False):
+    protect = not copy_allowed(gate, owner)
+    if limits and await reply_rich(message, limits_html(text), protect, keyboard):
+        return
+    await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
 
 
 def pages(blocks, priority=True, summary=""):
@@ -29,16 +34,15 @@ def pages(blocks, priority=True, summary=""):
     if summary:
         body += "\n\n" + summary
     for block in blocks:
-        lines = block.splitlines()
-        if len(lines) > 1:
-            lines[0] = "👤 " + lines[0]
-            block = "\n".join(lines).replace("\n5h · ", "\n⏳ 5h · ").replace(
-                "\nSemanal · ", "\n📆 Semanal · ").replace("\nResets bancados · ", "\n🎟 Resets bancados · ")
-            block = block.replace(" · renova em ", "\nRenova em ")
-        if len((body + "\n\n" + block).encode("utf-16-le")) > 7600:
+        title, sep, rest = block.partition("\n")
+        if sep:
+            origin, sep, details = rest.partition("\n")
+            block = f"👤 {title}\n{origin}" + ("\n\n" + details if sep else "")
+        divider = "\n\n━━━━━━━━━━━━━━\n\n"
+        if len((body + divider + block).encode("utf-16-le")) > 7600:
             yield body
             body = "📊 Limites do Codex · continuação"
-        body += "\n\n" + block
+        body += divider + block
     yield body
 
 
@@ -87,7 +91,8 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         started = time.monotonic()
         balances, overview = {}, {}
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
-                                     nicknames=names(gate, owner), priority=priority, balances=balances, overview_data=overview)
+                                     nicknames=names(gate, owner), priority=priority, balances=balances, overview_data=overview,
+                                     render_limits=limit_card)
         if overview:
             data["capacity"] = (scope, service.project, time.monotonic(), overview["compact"])
         else:
@@ -95,12 +100,12 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         parts = list(pages(blocks, priority, overview.get("text", "")))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
-            await respond(message, gate, owner, part)
+            await respond(message, gate, owner, part, limits=True)
         verify_scope(gate, owner, scope)
         keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("📈 Gráficos de consumo", "charts"), ("🔔 Alerta geral", "capacity")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
-        await respond(message, gate, owner, parts[-1], keyboard)
+        await respond(message, gate, owner, parts[-1], keyboard, limits=True)
         if target and target[2] in balances:
             verify_scope(gate, owner, scope)
             await refresh_pin(context, owner, target=target, started=started, balances=balances[target[2]])

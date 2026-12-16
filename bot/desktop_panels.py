@@ -8,6 +8,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message
 from telegram.error import BadRequest, TelegramError
 
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, NAV, USAGE, quick_keys, styled
+from bot.telegram_rich import content, edit_rich, reply_rich
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import copy_allowed
 from core.usage_profiles import scope_for
@@ -60,12 +61,13 @@ def _keyboard(buttons, nonce):
     return InlineKeyboardMarkup(rows) if rows else None
 
 
-async def panel(update, context, text, buttons=(), *, body=None):
+async def panel(update, context, text, buttons=(), *, body=None, limits=False):
     nonce, now = secrets.token_urlsafe(9), time.monotonic()
     actions = [value for _, value in buttons]
     context.user_data["panel"] = nonce, now, actions
     _remember(update, context, nonce, now, actions)
     options = dict(reply_markup=_keyboard(buttons, nonce), **styled(text, body=body))
+    html = content(text, body, limits=limits)
     query = update.callback_query
     protect = not copy_allowed(context.bot_data["desktop"].gate, update.effective_user.id)
     # Um toque no fixado abre um painel separado. Não converter o fixado
@@ -75,7 +77,8 @@ async def panel(update, context, text, buttons=(), *, body=None):
             and getattr(query, "message", None) is not None
             and bool(getattr(query.message, "has_protected_content", None)) == protect):
         try:
-            await query.edit_message_text(text, **options)
+            if not await edit_rich(query.message, html, options["reply_markup"]):
+                await query.edit_message_text(text, **options)
             return query.message
         except BadRequest as exc:
             reason = str(exc).lower()
@@ -83,6 +86,8 @@ async def panel(update, context, text, buttons=(), *, body=None):
                 return query.message
             if "message to edit not found" not in reason and "message can't be edited" not in reason:
                 raise
+    if sent := await reply_rich(update.effective_message, html, protect, options["reply_markup"]):
+        return sent
     return await update.effective_message.reply_text(text, protect_content=protect, **options)
 
 

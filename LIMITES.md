@@ -39,6 +39,10 @@ Resets bancados · 0
 
 ## Disponibilidade e prioridade
 
+No Telegram, abra **Metas e previsão de consumo** para comparar o ritmo real com a meta. Alertas de atraso continuam visíveis com os detalhes recolhidos. Se a API recusar a formatação avançada, o bot apresenta os mesmos dados em texto.
+
+No Telegram, cada conta tem um bloco com o saldo disponível, a renovação de cada janela e os resets bancados. Se um limite zerar, a renovação que libera esse limite aparece primeiro. As metas de 1h, 5h, 24h e 48h indicam o consumo acumulado desejado desde a consulta, em pontos percentuais da cota semanal. Compare cada prazo separadamente, sem somar os valores.
+
 Em `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
 
 O painel resumido de `/accounts` segue estas regras.
