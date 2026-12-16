@@ -134,7 +134,7 @@ def _answer(value):
                 yield line + "".join(lines[start:]), MessageEntity.PRE
             continue
         if heading := re.match(r"^(#{1,6}) (.+)", line):
-            level = len(heading[1])
+            level = min(6, len(heading[1]) + 1)
             yield Block([(line.split(" ", 1)[1], MessageEntity.BOLD)],
                         f"<h{level}>{inline(_inline(heading[2]))}</h{level}>")
             continue

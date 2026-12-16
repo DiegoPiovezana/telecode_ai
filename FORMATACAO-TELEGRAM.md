@@ -8,7 +8,7 @@ Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima aç
 
 | Elemento | Como apresentar |
 | --- | --- |
-| Título | Uma linha curta com o assunto. Use um emoji que ajude a identificar a seção. |
+| Título | Use uma linha curta. Nos painéis e alertas, use H3 para o título e H4 para as seções. Evite H1 em todas as mensagens. |
 | Campos do mesmo assunto | Uma quebra (`\n`) entre linhas. Mantenha rótulo, valor e unidade juntos. |
 | Mudança de assunto | Uma linha vazia (`\n\n`) entre blocos. Faça o mesmo antes de avisos, instruções e ações. |
 | Entidades independentes | Separe contas ou seções extensas com `"\n\n" + DIVIDER + "\n\n"`. Reserve a divisória para mudanças reais de contexto. |
@@ -91,6 +91,7 @@ Os três serviços passaram nos testes.
 - [ ] Validar no Telegram
 ```
 
+- Nas respostas do Codex, o Telegram exibe `#` como H2 e `##` como H3. Os demais níveis descem um nível até H6. Escreva Markdown normalmente e deixe o ajuste para o formatador.
 - O interpretador de respostas reconhece títulos com um a seis `#`, `**negrito**`, código entre crases, blocos cercados por três crases ou tils, citações com `> `, listas, numeração e tarefas com `- [ ]` ou `- [x]`. Use poucos níveis e um item por linha. Uma caixa marcada representa estado visual, sem executar ações.
 - Para tabelas, inclua cabeçalho, linha de separação e o mesmo número de células por linha. Escape uma barra vertical literal com `\|`. Prefira duas ou três colunas curtas. Divida comparações largas em blocos ao redigir uma resposta nova.
 - O bot gera `<table bordered striped>`, sem `compact`. Ao paginar, repita os títulos das colunas e mantenha cada linha inteira quando couber. Acima de 20 colunas, o formatador local usa a apresentação em campos. Preserve todos os dados na alternativa textual.

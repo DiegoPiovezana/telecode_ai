@@ -117,10 +117,18 @@ class Native(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("<table", body.html)
         self.assertIn("H20 · A", body.text)
 
+    def test_compact_heading_levels(self):
+        text = "\n\n".join("#" * n + f" Título {n}" for n in range(1, 7))
+        body, = body_pages([("Codex", text)])
+        self.assertNotIn("<h1>", body.html)
+        for n, level in enumerate((2, 3, 4, 5, 6, 6), 1):
+            self.assertIn(f"<h{level}>Título {n}</h{level}>", body.html)
+            self.assertIn(f"Título {n}", body.text)
+
     def test_headings_quotes_lists_and_code(self):
         text = "## Teste\n> **Nota**\n> linha\n- [x] feito\n- [ ] falta\n2. segundo\n~~~\n<h2>\n~~~\n"
         body, = body_pages([("Codex", text)])
-        self.assertIn("<h2>Teste</h2>", body.html)
+        self.assertIn("<h3>Teste</h3>", body.html)
         self.assertIn("<blockquote><b>Nota</b><br>linha", body.html)
         self.assertIn('<ul><li><input type="checkbox" checked>feito</li>', body.html)
         self.assertIn('<ol><li value="2">segundo</li></ol>', body.html)
