@@ -38,6 +38,7 @@ class Topic:
         self.latest = self.next_auto = 0
         self.navigation = {}
         self.watching = False
+        self.stop_short_watch = False
         self.interaction = 0
 
     def use(self, route, session, view, name):
@@ -183,6 +184,8 @@ class Topic:
         for key, item in actions.items():
             buttons.append([(item[0], nonce + ":" + key)])
         buttons.append([("🔄 Último turno", nonce + ":latest"), ("📨 Status", nonce + ":status")])
+        if not cursor and self.view.availability == "busy":
+            buttons.append([("🔔 Avisar quando livre", "notify:" + self.version)])
         mid = await self.post(header + "\n\n" + body.text, keyboard=quick_keys(buttons, "topic"), body=body)
         self.navigation[mid] = nonce, actions
         if len(self.navigation) > 16:
@@ -256,7 +259,10 @@ class Topic:
             return await self.post("⏳ O Codex ainda está preparando a conversa. Aguarde a liberação, "
                                    "confira /refresh e envie novamente. Nada foi enviado.")
         if self.view.method != "turn/start" or self.service.outbox.busy():
-            return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.")
+            keyboard = (quick_keys([[("🔔 Avisar quando livre", "notify:" + self.version)]], "topic")
+                        if self.view.availability == "busy" else None)
+            return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.",
+                                   keyboard=keyboard)
         selected = await self.prioritize()
         await selected.confirm(text, message.message_id, changed=selected is not self)
 
@@ -358,15 +364,17 @@ class Topic:
                                     keyboard=assist_keys(self.version))
                     end = time.monotonic() + WATCH_SECONDS
                     while time.monotonic() < end and await asyncio.to_thread(still_locked, check):
-                        if self.topic in self.forum.release_requests:
+                        if self.stop_short_watch or self.topic in self.forum.release_requests:
                             return
                         await asyncio.sleep(POLL_SECONDS)
                         self.validate()
-                    if self.topic in self.forum.release_requests:
+                    if self.stop_short_watch or self.topic in self.forum.release_requests:
                         return
                     await self.guard()
                     await check_release(self.service, self.owner, view, check)
                 await self.read()
+            if self.stop_short_watch:
+                return
             await self.pin()
             if self.view.method == "turn/start" and not self.service.outbox.busy():
                 await self.post("🟢 Conversa livre no PC. Confira o saldo no fixado antes de enviar.")
@@ -403,6 +411,7 @@ class Topic:
                 return await self.pin()
             await query.answer("Conferindo a trava do PC…")
             self.clear()
+            self.stop_short_watch = False
             self.watching = True
             track(context, self.watch_release())
             return

@@ -226,6 +226,8 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
             if can_release(service, revision):
                 mode = "🔒 Em uso no PC\nO último turno terminou. Toque em Liberar conversa do PC para conferir a trava."
                 buttons.append(("🔓 Liberar conversa do PC", ("free_pc", revision)))
+            if service.route:
+                buttons.append(("🔔 Avisar quando livre", ("notify_pc", revision)))
         elif revision.availability != "available":
             mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
         elif choose_account:
@@ -663,6 +665,9 @@ async def dispatch(update, context):
             return await show_chats(update, context, *args)
         if action == "read":
             return await show_history(update, context, *args)
+        if action in ("notify_pc", "cancel_notify"):
+            from bot.release_watch import private
+            return await private(update, context, panel, *args)
         if action in ("free_pc", "confirm_pc", "check_pc", "assist_pc", "restore_pc"):
             return await handle_release(update, context, action, args, panel)
         if action == "lifecycle" and isinstance(service, AccountDesktop):
@@ -812,6 +817,10 @@ async def dispatch(update, context):
     if cmd == "/chats":
         return await show_chats(update, context)
     tid = context.user_data.get("selected")
+    if cmd in ("/acompanhar", "/cancelar_aviso") and tid and "forum" in context.bot_data:
+        from bot.release_watch import private
+        return await private(update, context, panel, context.user_data.get("link"),
+                             cancel=cmd == "/cancelar_aviso")
     if cmd == "/liberar" and tid:
         return await show_history(update, context, tid, release=True)
     if cmd == "/status" and tid:
@@ -872,7 +881,8 @@ def build_desktop_application(token, desktop):
     app.add_handler(TypeHandler(Update, screen), group=-3)
     app.bot_data["desktop"] = desktop
     app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
-                                        if c.command not in ("topicos", "model") or isinstance(desktop, AccountDesktop)]
+                                        if c.command not in ("topicos", "model", "acompanhar", "cancelar_aviso", "liberar")
+                                        or isinstance(desktop, AccountDesktop)]
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if isinstance(desktop, AccountDesktop) and desktop.allow_input:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
@@ -880,6 +890,8 @@ def build_desktop_application(token, desktop):
         schedule(app, forum)
         from bot.history_audit import schedule as schedule_history
         schedule_history(app, forum)
+        from bot.release_watch import schedule as schedule_watches
+        schedule_watches(app, forum)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler("topicos", safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
@@ -888,7 +900,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "liberar", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "liberar", "acompanhar", "cancelar_aviso", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         history = application.bot_data.pop("history_task", None)

@@ -225,6 +225,7 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         values["auto_restore"] = enabled
         if not enabled:
             values.pop("priority_threads", None)
+            values.pop("release_watches", None)
             for group in forums(values).values():
                 group["topics"] = {}
                 for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):
@@ -338,6 +339,20 @@ def set_alerts(gate, owner, scope, enabled):
     if type(enabled) is not bool or values.get("alerts", True) == enabled:
         raise DesktopError("Permissão alterada. Abra o menu novamente.")
     values["alerts"] = enabled
+    _save(gate, owner, scope, values)
+
+
+def save_watch(gate, owner, scope, key, previous, watch):
+    values = preferences(gate, owner, scope)
+    watches = values.setdefault("release_watches", {})
+    if not values.get("auto_restore", True):
+        raise DesktopError("Ative a retomada em Permissões no privado antes de acompanhar.")
+    if watches.get(key) != previous:
+        raise DesktopError("O acompanhamento mudou. Use /refresh.")
+    if watch is None:
+        watches.pop(key, None)
+    else:
+        watches[key] = watch
     _save(gate, owner, scope, values)
 
 

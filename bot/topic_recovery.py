@@ -181,7 +181,7 @@ async def verify(service, owner, scope, saved, marker):
     return view, name
 
 
-async def recover(forum, owner, key, topic, version, *, restoration=None):
+async def recover(forum, owner, key, topic, version, *, restoration=None, watch=None):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
     saved = row["saved"]
@@ -198,6 +198,9 @@ async def recover(forum, owner, key, topic, version, *, restoration=None):
                 except WaitingAccount:
                     return f"👤 Selecione {service.route.title} no Codex Desktop e tente novamente. Nada enviado."
                 except Changed:
+                    if watch:
+                        from bot.release_watch import require_current
+                        require_current(forum, owner, watch)
                     from bot.history_audit import restart
                     return await restart(forum, owner, key, topic, row)
                 service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
@@ -216,7 +219,18 @@ async def recover(forum, owner, key, topic, version, *, restoration=None):
     if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.busy()
             or snapshot(service, owner, forum.scope, view) != saved):
         raise DesktopError(STALE)
-    current = dict(row, version=secrets.token_hex(12))
+    if watch:
+        # O pedido pode ter sido cancelado enquanto o Codex conferia o histórico.
+        from bot.release_watch import require_current
+        require_current(forum, owner, watch)
+        if await asyncio.to_thread(writer_in_use, saved["thread_id"]):
+            return FAILED
+        group = await forum.check(owner, key)
+        require_current(forum, owner, watch)
+        if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.busy()
+                or snapshot(service, owner, forum.scope, view) != saved or group.get("audit_pause")):
+            raise DesktopError(STALE)
+    current = dict(row, version=watch["nonce"] if watch else secrets.token_hex(12))
     if row.get("audit", {}).get("done"):
         current["native_topic"] = service.native_topic
     del current["recovery"]

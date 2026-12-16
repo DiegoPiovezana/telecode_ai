@@ -245,6 +245,212 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Reverificação pendente", self.sent[max(self.sent)]["text"])
         self.b.start_turn.assert_not_called()
 
+    async def poll_watch(self, locked=False, due=None):
+        from bot.release_watch import poll
+        app = NS(user_data={42: self.ctx.user_data}, bot_data=self.data, bot=self.bot)
+        with patch("bot.release_watch.writer_in_use", return_value=locked):
+            await poll(app, self.forum, {} if due is None else due)
+
+    def watches(self):
+        return preferences(self.gate, 42, self.scope).get("release_watches", {})
+
+    async def test_watch_tick_restarts_after_error(self):
+        from bot.release_watch import schedule, WatchTick
+        handlers = []
+        app = NS(running=True, update_queue=asyncio.Queue(), add_handler=lambda h, group: handlers.append(h))
+        schedule(app, self.forum)
+        first = app.update_queue.get_nowait()
+        self.assertIsInstance(first, WatchTick)
+        with patch("bot.release_watch.poll", side_effect=DesktopError("temporary")) as poll:
+            with self.assertRaises(ApplicationHandlerStop):
+                await handlers[0].callback(first, self.ctx)
+            await self.drain()
+            poll.assert_awaited_once()
+        self.assertIsInstance(await asyncio.wait_for(app.update_queue.get(), 9), WatchTick)
+
+    async def test_watch_private_restart_and_single_notice(self):
+        self.writer.return_value = True
+        page = await self.enter()
+        page = await self.click(self.keys(page)["🔔 Avisar quando livre"])
+        self.assertIn("Cancelar acompanhamento", str(self.keys(page)))
+        self.assertEqual(len(self.watches()), 1)
+        self.assertNotIn("Mensagem original", str(self.watches()))
+        self.forum = Forum(self.bot, self.service)
+        await self.poll_watch(True)
+        self.writer.return_value = False
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        self.assertEqual(self.sent[max(self.sent)]["chat_id"], 42)
+        self.assertIn("Conversa disponível", self.sent[max(self.sent)]["text"])
+        count = len(self.sent)
+        await self.poll_watch()
+        self.assertEqual(count, len(self.sent))
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_watch_group_restart_busy_then_free(self):
+        topic = await self.create()
+        await self.group("/acompanhar")
+        await self.group("/acompanhar")
+        self.assertEqual(len(self.watches()), 1)
+        self.forum = Forum(self.bot, self.service)
+        size = len(self.sent)
+        due = {}
+        await self.poll_watch(True, due)
+        await self.poll_watch(False, due)
+        self.assertEqual(size, len(self.sent))
+        self.writer.return_value = True
+        await self.poll_watch()
+        self.assertEqual(size, len(self.sent))
+        self.writer.return_value = False
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        msg = self.sent[max(self.sent)]
+        self.assertEqual((msg["chat_id"], msg["message_thread_id"]), (topic.chat, 12))
+        self.assertIn("Conversa disponível", msg["text"])
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_watch_rebind_cancel_and_old_button(self):
+        topic = await self.create()
+        await self.group("/acompanhar")
+        mid = max(self.sent)
+        key = self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data
+        await self.callback(mid, key, uid=7)
+        self.assertTrue(self.watches())
+        await self.callback(mid, key)
+        self.assertFalse(self.watches())
+        await self.group("/acompanhar")
+        await self.callback(mid, key)
+        self.assertTrue(self.watches())
+        self.forum.set_priority(42, topic.key, topic.topic, topic.version, True)
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        self.b.start_turn.assert_not_called()
+
+    async def test_watch_recovery_waits_for_audit_and_cancellation(self):
+        from bot.history_audit import update
+        await self.reserve_pending()
+        await self.group("/acompanhar")
+        with patch("bot.topic_recovery.recover", return_value="pending") as recover:
+            await self.poll_watch()
+            recover.assert_not_awaited()
+            row = self.forum.group["topics"]["12"]
+            update(self.forum, 42, 12, row, dict(done=True, count=1, total=1))
+            await self.poll_watch()
+            recover.assert_awaited_once()
+            self.assertIn("watch", recover.await_args.kwargs)
+            self.assertTrue(self.watches())
+        await self.group("/cancelar_aviso")
+        self.assertFalse(self.watches())
+        self.b.start_turn.assert_not_called()
+
+    async def test_watch_unavailable_group_never_receives_notice(self):
+        await self.create()
+        await self.group("/acompanhar")
+        baseline = len(self.sent)
+        self.bot.get_chat.side_effect = NetworkError("offline")
+        with self.assertRaises(NetworkError):
+            await self.poll_watch()
+        self.assertTrue(self.watches())
+        self.bot.get_chat.side_effect = None
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await self.poll_watch()
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        self.assertEqual(baseline, len(self.sent))
+
+    async def test_watch_failed_delivery_retries_only_notice(self):
+        await self.create()
+        await self.group("/acompanhar")
+        original = self.bot.send_message.side_effect
+        self.bot.send_message.side_effect = NetworkError("offline")
+        with self.assertRaises(NetworkError):
+            await self.poll_watch()
+        self.assertTrue(self.watches())
+        self.bot.send_message.side_effect = original
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        self.assertIn("Conversa disponível", self.sent[max(self.sent)]["text"])
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_watch_outbox_pauses_without_loading_history(self):
+        await self.create()
+        await self.group("/acompanhar")
+        receipt = self.service.outbox.reserve("another", "tag")
+        with patch("bot.release_watch.restore_snapshot") as history:
+            await self.poll_watch()
+            history.assert_not_called()
+        self.assertTrue(self.watches())
+        self.service.outbox.finish(receipt)
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+
+    async def test_watch_cancel_while_checking(self):
+        from bot.selection import restore_snapshot
+        await self.create()
+        await self.group("/acompanhar")
+
+        async def cancel(*args, **kwargs):
+            result = await restore_snapshot(*args, **kwargs)
+            await self.group("/cancelar_aviso")
+            return result
+
+        with patch("bot.release_watch.restore_snapshot", side_effect=cancel), self.assertRaises(DesktopError):
+            await self.poll_watch()
+        self.assertFalse(self.watches())
+        self.assertIn("encerrado", self.sent[max(self.sent)]["text"])
+        self.b.start_turn.assert_not_called()
+
+    async def test_watch_verified_topic_auto_activation(self):
+        from bot.history_audit import update
+        from core.account_desktop import AccountDesktop
+        from dataclasses import replace
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        self.broken = False
+        await self.group("/acompanhar")
+        history = AccountDesktop.history
+
+        async def read(service, *args, **kwargs):
+            service.native_topic, marker = None, service.native_topic
+            try:
+                view, name, body, older = await history(service, *args, **kwargs)
+                return replace(view, native_revision=("session", "file")), name, body, older
+            finally:
+                service.native_topic = marker
+
+        with (patch("bot.history_audit.inspect_page", return_value=(self.b.turn["id"], ("session", "file"))),
+              patch("bot.topic_recovery.writer_in_use", return_value=False),
+              patch.object(AccountDesktop, "history", read)):
+            await self.poll_watch()
+        self.assertFalse(self.watches())
+        active = self.forum.group["topics"]["12"]
+        self.assertNotIn("recovery", active)
+        self.assertEqual(active["saved"], row["saved"])
+        self.assertEqual(active["native_topic"]["tid"], row["saved"]["thread_id"])
+        self.assertIn("Conversa disponível", self.sent[max(self.sent)]["text"])
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_watch_private_commands_after_restart(self):
+        await self.enter()
+        await self.command("/acompanhar")
+        self.assertTrue(self.watches())
+        self.ctx.user_data.pop("panel")
+        await self.command("/cancelar_aviso")
+        self.assertFalse(self.watches())
+
+    async def test_watch_stops_when_restore_disabled(self):
+        from core.telegram_settings import save_selection
+        await self.create()
+        await self.group("/acompanhar")
+        save_selection(self.gate, 42, self.scope, None, enabled=False)
+        self.assertFalse(self.watches())
+
     async def test_release_command_never_skips_pending_history(self):
         await self.reserve_pending()
         with patch("bot.topic_release.prepare_restore") as prepare:
@@ -902,7 +1108,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         args = self.bot.set_my_commands.await_args
         self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar"})
+                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)

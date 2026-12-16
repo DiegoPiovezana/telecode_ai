@@ -23,6 +23,18 @@ O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele l
 
 ## Liberar conversa do PC
 
+### Acompanhar sem arquivar
+
+No privado, selecione a conta autorizada e abra a conversa. No grupo, entre no tópico vinculado. Envie **/acompanhar** ou toque em **🔔 Avisar quando livre**. Se estiver no painel de arquivamento, escolha **🔔 Aguardar sem arquivar** antes de arquivar. Mantenha a retomada automática habilitada em Permissões.
+
+- Pode mudar de conversa no Telegram e reiniciar o Telecode AI. O pedido fica nas preferências assinadas do pareamento, sem textos, rascunhos, títulos ou autorização de envio. Cada tópico é independente do privado.
+- Com o bot em execução, o Windows é consultado periodicamente. Com a trava ativa, a nova consulta ocorre em cerca de 12 segundos, sem abrir uma sessão do Codex por tentativa. Com mais conversas, envios ou indisponibilidade do servidor, a espera pode ser maior.
+- Quando a trava desaparece, o bot confere a conta, a sessão, o projeto, a árvore original, o turno mais recente e a fila. Em tópicos recuperados, também exige a verificação do histórico pelo conector nativo. Mantenha o espaço correto selecionado no Desktop. Uma mudança no histórico pode exigir nova auditoria.
+- A confirmação de disponibilidade atualiza o fixado da conversa ativa e envia o aviso no destino que pediu o acompanhamento. Se estiver em outra conversa no privado, abra a original em **/chats**. Revise o saldo e o último turno. O bot nunca envia o texto anterior automaticamente. A disponibilidade é momentânea e o envio continua exigindo confirmação.
+- Use **/refresh** para consultar, **/cancelar_aviso** na mesma conversa para parar ou desative a retomada para remover todos os pedidos. Se trocar o vínculo ou a conta no tópico, peça o acompanhamento novamente.
+
+O acompanhamento continua enquanto o Desktop mantém a trava. Não há prazo para o PC liberar a sessão. O bot não interrompe tarefas nem arquiva, desarquiva ou remove travas nesse modo. Para a alternativa com intervenção no PC, siga as instruções abaixo.
+
 ### No tópico ou grupo vinculado
 
 Envie `/liberar` no próprio tópico ou grupo. Se o fixado mostrar **🔓 Liberar**, você também pode tocar nele para acompanhar a liberação natural por até 2 minutos. A opção **📦 Preparar liberação pelo PC** abre a conferência sem esperar o prazo. Um histórico ainda pendente mostra o progresso. Para conversas recuperadas, mantenha a conta e o espaço do tópico ativos no Codex Desktop.

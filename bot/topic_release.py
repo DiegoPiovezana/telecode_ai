@@ -24,7 +24,8 @@ class Pending:
 
 
 def assist_keys(version, rows=None):
-    return quick_keys([*(rows or []), [("📦 Preparar liberação pelo PC", "release:prepare:" + version)]], "topic")
+    return quick_keys([*(rows or []), [("🔔 Avisar quando livre", "notify:" + version)],
+                       [("📦 Preparar liberação pelo PC", "release:prepare:" + version)]], "topic")
 
 
 async def handle_release(forum, owner, group, topic, query, message):
@@ -103,7 +104,8 @@ async def handle_release(forum, owner, group, topic, query, message):
                     request = await prepare_restore(service, owner, check)
                     nonce = secrets.token_hex(12)
                     keyboard = quick_keys([[("✅ Já arquivei · restaurar", "release:ok:" + nonce)],
-                                           [("Cancelar", "release:cancel:" + nonce)]], "topic")
+                                           [("Cancelar", "release:cancel:" + nonce)],
+                                           [("🔔 Aguardar sem arquivar", "notify:" + version)]], "topic")
                     name = " ".join(check.name.split())
                     text = (f"📦 Liberação pelo PC\n\n💬 {name}\n📁 {service.project.name}\n👤 {service.route.title}\n\n"
                             "1. No Codex Desktop, confira a conversa e o projeto. Se houver dúvida, tarefa, "

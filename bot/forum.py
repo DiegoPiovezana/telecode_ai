@@ -873,7 +873,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
-        if group and command in ("/account", "/usage", "/model", "/liberar") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/liberar", "/acompanhar", "/cancelar_aviso") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
@@ -885,6 +885,10 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
+        if ((not query and command in ("/acompanhar", "/cancelar_aviso")) or
+                (query and (query.data or "").startswith(("topic:notify:", "topic:unwatch:")))):
+            from bot.release_watch import group_request
+            return await group_request(self, owner, group, topic, query, command)
         pending = self.release_requests.get(topic)
         if pending and (time.monotonic() > pending.request.expires or pending.key != group["key"]
                         or pending.row != group["topics"][str(topic)]):
