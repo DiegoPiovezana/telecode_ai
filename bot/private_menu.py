@@ -21,6 +21,8 @@ DESKTOP_COMMANDS = [
     BotCommand("menu", "🏠 Menu principal"),
     BotCommand("topicos", "🗂 Grupo privado e tópicos das conversas"),
     BotCommand("chats", "💬 Escolher uma conversa do PC"),
+    BotCommand("acompanhar", "🔔 Avisar quando a conversa ficar livre"),
+    BotCommand("cancelar_aviso", "🔕 Parar de acompanhar esta conversa"),
     BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
     BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
     BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),

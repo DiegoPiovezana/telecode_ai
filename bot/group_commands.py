@@ -16,6 +16,8 @@ from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
 COMMANDS = (
+    BotCommand("acompanhar", "🔔 Avisar quando a conversa ficar livre"),
+    BotCommand("cancelar_aviso", "🔕 Parar de acompanhar esta conversa"),
     BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
     BotCommand("refresh", "🔄 Atualizar conversa e fixado"),
     BotCommand("history", "💬 Consultar histórico"),
