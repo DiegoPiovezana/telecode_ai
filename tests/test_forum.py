@@ -119,7 +119,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.group("/refresh")
         call = self.bot.edit_message_text.await_args
         self.assertIn("🟢🔒", call.kwargs["text"])
-        self.assertEqual(self.keys(call), {"🔓 Acompanhar liberação": "topic:watch"})
+        self.assertEqual(self.keys(call), {"🔓 Monitorar": "topic:watch"})
         async def inspect(service, owner, view, previous=None):
             self.assertEqual(view.thread_id, topic.tid)
             self.writer.return_value = False
@@ -1475,6 +1475,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(msg["protect_content"])
         self.assertIn("envio bloqueado", msg["text"])
         self.assertNotIn("Mensagem original", str(msg))
+        self.assertEqual(msg["reply_markup"].inline_keyboard[0][0].text, "🔄 Recuperar")
         return mid, msg["reply_markup"].inline_keyboard[0][0].callback_data
 
     async def test_background_history_requires_live_read_and_never_unlocks(self):

@@ -111,7 +111,7 @@ Mantenha o [fixado de conversa](COMANDOS.md#menu-e-mensagem-fixada) com até dua
 🟢🔒 45% / 25% · Planejamento
 ```
 
-O círculo representa o saldo. O cadeado representa ocupação ou envio pendente. Reutilize `pin_text` e `pin_state` de [private_menu.py](bot/private_menu.py) e `pin_detail` de [prompt_usage.py](core/prompt_usage.py). Use um único botão contextual. Abra histórico e confirmações em outro painel. Em tópicos, preserve `pin=True` na criação do fixado. Nunca inclua e-mail, trecho da conversa ou botão que execute um envio no fixado.
+O círculo representa o saldo. O cadeado representa ocupação ou envio pendente. Reutilize `pin_text` e `pin_state` de [private_menu.py](bot/private_menu.py) e `pin_detail` de [prompt_usage.py](core/prompt_usage.py). Use um único botão contextual com um emoji e até nove caracteres de texto, como **💬 Abrir**, **🔄 Verificar** ou **🔓 Monitorar**. Evite repetir o estado no botão, pois o cabeçalho do Telegram pode cortar o rótulo. Abra histórico e confirmações em outro painel. Em tópicos, preserve `pin=True` na criação do fixado. Nunca inclua e-mail, trecho da conversa ou botão que execute um envio no fixado.
 
 ## Onde implementar
 

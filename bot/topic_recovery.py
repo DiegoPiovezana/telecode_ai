@@ -21,7 +21,7 @@ from core.telegram_settings import preferences, forums
 
 LOCKED = "🔒 Histórico pendente · envio bloqueado"
 FAILED = "O Codex ainda não confirmou o histórico original. O envio continua bloqueado."
-NOTICE = LOCKED + "\n\nUse Recuperar histórico quando a conversa original estiver acessível no Codex."
+NOTICE = LOCKED + "\n\nToque em 🔄 Recuperar quando a conversa original estiver acessível no Codex."
 
 
 def digest(value):
@@ -58,9 +58,9 @@ def binding(forum, owner, key, topic, version):
 async def refresh_notice(forum, owner, key, topic, version):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
-    text = ("📖 Histórico verificado · /history\n🔒 Selecione a conta do tópico no Desktop e toque em Liberar envio."
+    text = ("📖 Histórico verificado · /history\n🔒 Selecione a conta do tópico no Desktop e toque em 🔓 Liberar."
             if row.get("audit", {}).get("done") else NOTICE)
-    label = "🔓 Liberar envio" if row.get("audit", {}).get("done") else "🔄 Recuperar histórico"
+    label = "🔓 Liberar" if row.get("audit", {}).get("done") else "🔄 Recuperar"
     markup = quick_keys([[(label, "recover:" + version)]], "topic")
     try:
         await forum.bot.edit_message_text(chat_id=forum.chat, message_id=row["pin"],
@@ -75,7 +75,7 @@ async def pin(forum, owner, key, topic, version):
     row = binding(forum, owner, key, topic, version)
     mid = row["pin"]
     if not mid:
-        markup = quick_keys([[("🔄 Recuperar histórico", "recover:" + version)]], "topic")
+        markup = quick_keys([[("🔄 Recuperar", "recover:" + version)]], "topic")
         msg = await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=NOTICE,
                     protect_content=forum.protect(owner), disable_notification=True, reply_markup=markup, **styled(NOTICE))
         if msg.chat_id != forum.chat or msg.message_thread_id != topic:
@@ -341,7 +341,7 @@ async def handle(forum, owner, group, topic, query, message, command, context):
                 if verified:
                     await refresh_notice(*args)
                 return
-        text = ("📖 Histórico verificado · /history para ler. Use /refresh e toque em 🔓 Liberar envio no fixado." if verified else NOTICE) + "\nNenhuma mensagem foi enviada ao Codex."
+        text = ("📖 Histórico verificado · /history para ler. Use /refresh e toque em 🔓 Liberar no fixado." if verified else NOTICE) + "\nNenhuma mensagem foi enviada ao Codex."
     await report(forum, owner, group["key"], topic, row, text)
 
 

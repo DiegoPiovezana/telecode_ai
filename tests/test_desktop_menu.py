@@ -546,7 +546,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await self.enter()
         pin = self.bot.send_message.await_args
         self.assertIn("🟢🔒", pin.kwargs["text"])
-        self.assertEqual(self.keys(pin), {"🔓 Liberar conversa do PC": "pin:release"})
+        self.assertEqual(self.keys(pin), {"🔓 Liberar": "pin:release"})
         view = self.ctx.user_data["link"]
         check = SimpleNamespace(view=view, name="Original", locked=True)
         with patch("bot.conversation_release.check_release", return_value=check) as verify:
@@ -557,7 +557,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Confirmar e acompanhar", self.keys(self.message.reply_text.await_args))
             self.writer.return_value = False
             await self.command("/refresh")
-            self.assertIn("Disponível", next(iter(self.keys(self.bot.edit_message_text.await_args))))
+            self.assertEqual(self.keys(self.bot.edit_message_text.await_args), {"💬 Abrir": "pin:current"})
             await self.click("pin:release", mid=700)
             verify.assert_awaited_once()
         self.b.start_turn.assert_not_called()
@@ -576,6 +576,22 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ctx.user_data["link"].availability, "available")
         self.assertNotIn("target", self.ctx.user_data)
         self.b.start_turn.assert_not_called()
+
+    def test_short_pin_buttons_keep_actions(self):
+        from bot.private_menu import pin_state
+        service = SimpleNamespace(route=True, outbox=SimpleNamespace(pending=lambda tid: False))
+        view = SimpleNamespace(thread_id="id", method="turn/start", availability="available")
+        for topic in (False, True):
+            check = "open" if topic else "current"
+            for current, balances, action in (
+                (None, (None, None), ("💬 Conversas", "chats")),
+                (view, (70, 65), ("💬 Abrir", check)),
+                (view, (None, 65), ("⚪ Verificar", check)),
+                (view, (0, 65), ("👤 Conta", "account") if topic else ("👤 Contas", "accounts")),
+            ):
+                self.assertEqual(pin_state(service, current, True, balances, topic=topic), (False, action))
+        service.outbox.pending = lambda tid: True
+        self.assertEqual(pin_state(service, view, True, (70, 65)), (True, ("📨 Ver envio", "status")))
 
     def test_dynamic_pin(self):
         from bot.private_menu import pin_text
@@ -729,7 +745,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await pin.update(42, replace(view, availability="busy"), "Original")
         options = self.bot.edit_message_text.await_args.kwargs
         self.assertEqual(options["text"], self.bot.send_message.await_args.kwargs["text"].replace("🟢", "🟢🔒"))
-        self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args)), ["🔄 Conferir disponibilidade"])
+        self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args)), ["🔄 Verificar"])
         with patch.object(self.service.outbox, "pending", return_value=True):
             await pin.update(42, view, "Original")
         self.assertEqual(list(self.keys(self.bot.edit_message_text.await_args).values()), ["pin:status"])

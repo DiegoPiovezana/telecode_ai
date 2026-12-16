@@ -66,7 +66,7 @@ async def manage(forum, update, context, action, key, *args):
             raise DesktopError(STALE)
         return await show(f"🔒 Criar até {len(job['pending'])} tópicos bloqueados?\n\n"
                           "Os títulos ficarão visíveis no grupo. Nenhuma mensagem será copiada. "
-                          "Cada tópico terá o botão Recuperar histórico. O envio continuará bloqueado "
+                          "Cada tópico terá o botão 🔄 Recuperar. O envio continuará bloqueado "
                           "até a conferência do histórico original pelo Codex.", [
                               ("✅ Criar tópicos bloqueados", ("topics_import_control", key, job["token"], "reserve")),
                               ("Voltar", ("topics_import_refresh", key, job["token"]))])

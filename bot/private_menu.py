@@ -93,19 +93,19 @@ def can_release(service, view):
 
 def pin_state(service, view, route, balances, *, topic=False):
     if not view:
-        return False, ("💬 Escolher conversa", "chats")
+        return False, ("💬 Conversas", "chats")
     if service.outbox.pending(view.thread_id):
-        return True, ("📨 Acompanhar envio", "status")
+        return True, ("📨 Ver envio", "status")
     check = "open" if topic else "current"
     if view.availability == "busy":
         if can_release(service, view):
-            return True, (("🔓 Acompanhar liberação", "watch") if topic else ("🔓 Liberar conversa do PC", "release"))
-        return True, ("🔄 Conferir disponibilidade", check)
+            return True, (("🔓 Monitorar", "watch") if topic else ("🔓 Liberar", "release"))
+        return True, ("🔄 Verificar", check)
     if hasattr(service, "route") and (not route or 0 in balances[:2]):
-        return False, (("👤 Conferir conta", "account") if topic else ("👤 Escolher conta", "accounts"))
+        return False, (("👤 Conta", "account") if topic else ("👤 Contas", "accounts"))
     if not view.method or view.availability == "unknown" or None in balances[:2]:
-        return False, ("⚪ Conferir disponibilidade", check)
-    return False, ("💬 Disponível · Abrir conversa", check)
+        return False, ("⚪ Verificar", check)
+    return False, ("💬 Abrir", check)
 
 
 def _percent(value):
