@@ -40,13 +40,14 @@ namespace Telecode {
         }
         void Info(string text) { MessageBox.Show(window, text, "Telecode AI", MessageBoxButton.OK, MessageBoxImage.Information); }
 
-        static readonly string[] Tabs = { "Home", "Accounts", "Charts", "Versions" };
+        static readonly string[] Tabs = { "Home", "Accounts", "Charts", "Security", "Versions" };
         bool Dashboard { get { return Array.IndexOf(Tabs, page) >= 0; } }
         void Navigation() {
             foreach (string tab in Tabs) {
                 Btn("Go" + tab).Click += async (s,e) => {
                     if (!Dashboard || locked || closing) return;
                     Show(tab);
+                    if (tab == "Security") await Run(ReadHistory);
                     if (tab == "Charts") await Run(LoadChart);
                     if (tab == "Accounts") await Run(LoadAccounts);
                 };
@@ -86,6 +87,7 @@ namespace Telecode {
                 Say("A leitura é o padrão. A conta ativa do Codex Desktop será preservada.");
             }
             if (page == "Accounts") Say("As alterações aguardam o bot ficar livre e pausam a conexão temporariamente.");
+            if (page == "Security") ShowSecurity();
             if (page == "Versions") {
                 var releases = Updates.Resource("changes").Replace("\r","").Split(new [] {"\n## "}, StringSplitOptions.None);
                 var past = Find<StackPanel>("PastVersions");
@@ -117,8 +119,11 @@ namespace Telecode {
         void Refresh() {
             string state = worker == null ? (retry ? "Aguardando reconexão" : "Bot parado") :
                             (ready ? "Bot conectado" : "Conectando…");
+            if (Blocked) state = worker == null ? "Acesso bloqueado" : "Sessão expirada";
+            if (page == "Security") RefreshSecurity();
             Label("State").Text = state;
             string text = worker == null ? "Iniciar bot" : "Parar bot";
+            if (Blocked) text = "Abrir Segurança";
             Btn("Toggle").Content = toggle.Text = text;
             toggle.Enabled = Dashboard && !locked;
             tray.Text = "Telecode AI · " + state;
@@ -272,7 +277,11 @@ namespace Telecode {
             if (worker != null || !Dashboard) return;
             retry = false;
             ready = false;
-            worker = new Worker(profile, "run");
+            if (Blocked) { Refresh(); Say("Telegram bloqueado. Abra Segurança para liberar o acesso."); return; }
+            worker = new Worker(profile, "run", null, new {
+                level = profile.Protection, until = sessionEnd, pause = profile.PauseUntil,
+                discard = profile.DiscardPending
+            });
             Refresh();
             Say("Aguardando a conexão com o Telegram…");
             Watch(worker);
@@ -295,6 +304,10 @@ namespace Telecode {
                         tray.ShowBalloonTip(5000, "Telecode AI", "Capacidade baixa. Confira os limites das contas.", Forms.ToolTipIcon.Warning);
                     if (line == "READY") {
                         ready = true;
+                        if (profile.DiscardPending) {
+                            profile.DiscardPending = false;
+                            try { profile.Save(); } catch { profile.DiscardPending = true; }
+                        }
                         Say("Bot ativo. Feche a janela para continuar usando a bandeja.");
                         Refresh();
                     }
@@ -316,7 +329,7 @@ namespace Telecode {
             Refresh();
         }
 
-        async Task<bool> Stop() {
+        async Task<bool> Stop(bool quiet = false) {
             retry = false;
             if (worker == null) return true;
             if (!ready) { Open(); Say("Aguarde o fim da conexão para parar o bot."); return false; }
@@ -325,13 +338,16 @@ namespace Telecode {
                 worker.Write("STOP");
                 var completed = await Task.WhenAny(stopping.Task, Task.Delay(20000));
                 if (completed == stopping.Task && await stopping.Task) return true;
-                Explain("BUSY");
-                Open();
+                if (!quiet) { Explain("BUSY"); Open(); }
                 return false;
             } finally { stopping = null; }
         }
 
-        async Task Toggle() { if (worker == null) Start(); else await Stop(); }
+        async Task Toggle() {
+            if (Blocked) { Open(); Show("Security"); await ReadHistory(); }
+            else if (worker == null) Start();
+            else await Stop();
+        }
         async Task Revoke() {
             if (!Confirm("Desvincular este Telegram, revogar o acesso e remover o token salvo neste computador?")) return;
             if (!await Stop()) return;
@@ -340,6 +356,7 @@ namespace Telecode {
             var r = await Worker.Request(profile, "unpair");
             if (r != "REMOVED" && r != "UNPAIRED") { Explain(r); return; }
             Profile.Startup = false;
+            sessionEnd = 0;
             Profile.Forget();
             profile = new Profile { Auto = true };
             Show("Bot");
@@ -400,10 +417,10 @@ namespace Telecode {
             Application.Current.Shutdown();
         }
 #if TEST
-        internal Shell(Profile demo) { LoadIcon(); Navigation(); BindAdmin(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
+        internal Shell(Profile demo) { LoadIcon(); Navigation(); BindAdmin(); BindSecurity(); profile = demo; Label("Version").Text = "Versão " + Updates.Current; }
         internal void TestNavigation() {
             Show("Home");
-            foreach (var tab in new [] { "Accounts", "Versions", "Home" }) {
+            foreach (var tab in new [] { "Accounts", "Security", "Versions", "Home" }) {
                 Btn("Go" + tab).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (page != tab || !Dashboard || Find<StackPanel>(tab).Visibility != Visibility.Visible)
                     throw new InvalidDataException();
@@ -414,6 +431,7 @@ namespace Telecode {
                 Show("Accounts");
                 Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : target == "Models" ? 3 : 2;
             } else Show(target);
+            if (target == "Security") ReadHistory().GetAwaiter().GetResult();
             if (target == "Topics") {
                 Chats(false).GetAwaiter().GetResult();
                 ChatBox.SelectAll();
@@ -491,6 +509,7 @@ namespace Telecode {
             Bind("Revoke", Revoke);
             Navigation();
             BindAdmin();
+            BindSecurity();
             Bind("CheckNow", () => Update(true));
             Bind("SaveAuto", () => {
                 bool previous = profile.Auto;
@@ -502,9 +521,18 @@ namespace Telecode {
             });
             Bind("Update", () => { Show("Versions"); return Update(true); });
             Bind("Settings", async () => { if (await Stop()) Show("Project"); });
-            timer.Interval = TimeSpan.FromSeconds(30);
+            timer.Interval = TimeSpan.FromSeconds(5);
             timer.Tick += async (s,e) => {
                 if (!Dashboard || locked) return;
+                if (page == "Security") RefreshSecurity();
+                if (profile.PauseUntil > 0 && profile.PauseUntil <= Now) {
+                    await Run(() => Resume(true));
+                    return;
+                }
+                if (profile.Protection == 2 && sessionEnd > 0 && sessionEnd <= Now) {
+                    await Run(EndSession);
+                    return;
+                }
                 if (retry && DateTime.UtcNow >= retryAt) await Run(() => { Start(); return Task.CompletedTask; });
                 if (profile.Auto && ready && DateTime.UtcNow >= checkAt) await Run(() => Update(false));
             };

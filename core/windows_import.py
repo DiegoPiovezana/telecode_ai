@@ -1,5 +1,7 @@
 """Transferência local do modo Desktop. Nunca importe código nem variáveis do clone."""
 import json
+import ctypes
+import hmac
 import os
 from pathlib import Path
 import re
@@ -56,6 +58,61 @@ def token_from(root):
     if len(values) != 1 or not re.fullmatch(r"\d{5,18}:[a-zA-Z0-9_-]{25,128}", values[0]):
         raise ValueError("Token inválido")
     return values[0]
+
+
+def clean_legacy(root, dest=DATA_DIR, *, apply=False):
+    """Valida o destino instalado sem importar nem executar o clone."""
+    if dest == DATA_DIR and os.environ.get("TELECODEAI_INSTALLED") != "1":
+        raise ValueError("Use o aplicativo Windows")
+    root = local(root)
+    source = local(root / "data")
+    active = source / "access_key.json"
+    marker = source / "access_key.json.migrating"
+    profile = local(dest.parent / "profile.bin", file=True)
+    target = local(dest, file=False) / active.name
+    env = local(root / ".env", file=True)
+    with registration_lock():
+        sealed = profile.read_bytes()
+        saved = json.loads(_protect(sealed, decrypt=True).decode("utf-8-sig"))
+        if (saved.get("Migrated") is not True or source == dest or active.exists()
+                or local(marker, file=True).read_bytes() != b'{"active":false,"migrated":true}'
+                or not hmac.compare_digest(saved["Token"], Config.TELEGRAM_BOT_TOKEN)):
+            raise ValueError("Migração não confirmada")
+        owner, scope, _ = validate(target, Path(saved["Project"]), None, False)
+        raw = env.read_bytes()
+        token = token_from(root)
+        lines = raw.splitlines(keepends=True)
+        kept = [line for line in lines if line.partition(b"=")[0].strip() != b"TELEGRAM_BOT_TOKEN"]
+        payload = b"".join(kept)
+        if (not hmac.compare_digest(saved["Token"], token) or len(kept) + 1 != len(lines)
+                or raw.count(token.encode()) != 1 or b"TELEGRAM_BOT_TOKEN" in payload
+                or token.encode() in payload or not idle(source)):
+            raise ValueError("Arquivo divergente")
+        if not apply:
+            return "VERIFIED"
+        # ReplaceFileW preserva as permissões do arquivo de destino. Sem backup com chave.
+        temp = root / (".telecode-" + uuid4().hex + ".tmp")
+        create_key(temp)  # restringir a ACL antes de copiar as demais configurações
+        try:
+            with local(temp, file=True).open("wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if (local(env, file=True).read_bytes() != raw or active.exists()
+                    or local(temp, file=True).read_bytes() != payload
+                    or local(profile, file=True).read_bytes() != sealed
+                    or validate(target, Path(saved["Project"]), scope, False)[0] != owner):
+                raise ValueError("A configuração mudou")
+            replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+            replace.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+            replace.restype = ctypes.c_int
+            if not replace(str(env), str(temp), None, 0, None, None):
+                raise OSError("Falha na substituição")
+            if env.read_bytes() != payload:
+                raise OSError("Confira o arquivo local")
+        finally:
+            temp.unlink(missing_ok=True)
+        return "CLEANED"
 
 
 def idle(folder):

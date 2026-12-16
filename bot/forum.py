@@ -15,6 +15,7 @@ from bot.selection import account_proof, snapshot
 from bot.telegram_rich import content, send_rich
 from bot.topic import Topic
 from bot.group_commands import COMMANDS, HELP, register, unregister
+from core import security
 from core.conversation_routes import project_key
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
@@ -198,11 +199,13 @@ class Forum:
                 await notify(self, owner)
             raise FormatChanged(PAUSED) from None
         except MissingPermissions as exc:
+            security.policy.record("deny_group")
             if self.group and self.group["key"] == key:
                 await self.unlink(owner)
                 await self.private(owner, f"{exc}\n\nGrupo desvinculado por segurança. Após corrigir, use /vincular no grupo.")
             raise
         except DesktopError:
+            security.policy.record("deny_group")
             if self.group and self.group["key"] == key:
                 await self.unlink(owner)
             raise
@@ -214,7 +217,7 @@ class Forum:
     def protect(self, owner):
         group = self.load(owner)
         current = forums(preferences(self.gate, owner, self.scope)).get(self.chat)
-        return not (group and group == current and group.get("allow_group_copy") is True)
+        return bool(security.policy.level) or not (group and group == current and group.get("allow_group_copy") is True)
 
     async def private(self, owner, text):
         verify_scope(self.gate, owner, self.scope)
@@ -473,6 +476,8 @@ class Forum:
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
         if action in ("topics_copy", "topics_copy_apply"):
+            if security.policy.level:
+                raise DesktopError("Cópia protegida pela Central de Segurança no Windows.")
             expected, revision, enable = args
             self.binding(owner, expected)
             if revision != group.get("copy_revision") or enable == bool(group.get("allow_group_copy")):
@@ -562,8 +567,11 @@ class Forum:
                             ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
                              ("topics_import", key))])
         copying = group.get("allow_group_copy") is True
-        buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
-                        ("topics_copy", key, group.get("copy_revision"), not copying)))
+        if security.policy.level:
+            lines.append("🔒 Cópia protegida pelo Windows")
+        else:
+            buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
+                            ("topics_copy", key, group.get("copy_revision"), not copying)))
         items = list(group["topics"].items())
         found = any(row["saved"]["thread_id"] == tid for _, row in items)
         page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
@@ -737,6 +745,10 @@ class Forum:
                     linking = (user and user.id == owner and update.message and message
                                and (message.text or "").strip().lower() in
                                ("/vincular", "/vincular@" + self.bot.username.lower()))
+                    if (user and user.id == owner and not user.is_bot and message and (update.message or update.callback_query)):
+                        known = (chat.id in groups or linking) and not (
+                            message.sender_chat or message.via_bot or message.forward_origin or message.is_automatic_forward)
+                        security.policy.record("group" if known else "deny_group")
                     if chat.id not in groups and not linking and not (
                             chat.id == self.chat or chat.id in self.children):
                         raise ApplicationHandlerStop

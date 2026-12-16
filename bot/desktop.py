@@ -18,6 +18,7 @@ from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
+from core import security
 from core.telegram_settings import copy_allowed, names, preferences, set_alert_previews, set_alerts, set_copy
 from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
@@ -66,9 +67,9 @@ async def show_privacy(update, context):
     owner = update.effective_user.id
     scope = scope_for(service.gate, owner)
     settings = preferences(service.gate, owner, scope)
-    enabled = settings.get("allow_copy", False)
+    enabled = not security.policy.level and settings.get("allow_copy", False)
     alerts = settings.get("alerts", True)
-    previews = settings.get("alert_previews", False)
+    previews = not security.policy.level and settings.get("alert_previews", False)
     preview_status = "👁 Prévias ativadas" if previews else "🙈 Prévias desativadas"
     preview_action = "🙈 Desativar prévias" if previews else "👁 Ativar prévias"
     alert_status = "🔔 Alertas ativos" if alerts else "🔕 Alertas desativados"
@@ -82,6 +83,10 @@ async def show_privacy(update, context):
                (preview_action, ("set_alert_previews", scope, not previews)),
                (resume_action, ("set_restore", scope, not restore)),
                (action, ("set_copy", scope, not enabled))]
+    if security.policy.level:
+        buttons = [b for b in buttons if b[1][0] not in ("set_copy", "set_alert_previews")]
+        status += " pela Central de Segurança"
+    buttons.insert(0, ("🛡 Central de Segurança", ("security",)))
     if isinstance(service, AccountDesktop):
         buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
         monitor = settings.get("monitor", True)
@@ -476,6 +481,8 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "security" or (security.policy.level and action in ("set_copy", "set_alert_previews")):
+            return await panel(update, context, security.policy.describe(), [PRIVACY, HOME])
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
@@ -684,6 +691,8 @@ async def dispatch(update, context):
     if cmd == "/model":
         from bot.prompt_panel import selector
         return await selector(context, user_id, update=update)
+    if cmd == "/seguranca":
+        return await panel(update, context, security.policy.describe(), [PRIVACY, HOME])
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
@@ -753,7 +762,9 @@ async def safe_dispatch(update, context):
 
 def build_desktop_application(token, desktop):
     # Atualizações em série evitam que dois toques consumam a mesma confirmação.
-    app = Application.builder().token(token).concurrent_updates(False).build()
+    from bot.security import SecureBot, screen
+    app = Application.builder().bot(SecureBot(token)).concurrent_updates(False).build()
+    app.add_handler(TypeHandler(Update, screen), group=-3)
     app.bot_data["desktop"] = desktop
     app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
                                         if c.command not in ("topicos", "model") or isinstance(desktop, AccountDesktop)]
@@ -770,7 +781,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "resets", "model"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         history = application.bot_data.pop("history_task", None)

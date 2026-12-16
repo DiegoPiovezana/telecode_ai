@@ -76,6 +76,8 @@ class LocalRPC:
         if method == "accountSession/list" and params != {"refreshWorkspaceMetadata": False}:
             raise DesktopError("Somente as sessões locais podem ser consultadas.")
         if method == "thread/queue/add":
+            from core.security import policy
+            policy.require()
             parts = params.get("input")
             if (set(params) != {"threadId", "clientUserMessageId", "input"} or not params["threadId"]
                     or not params["clientUserMessageId"] or not isinstance(parts, list) or len(parts) != 1
@@ -89,6 +91,8 @@ class LocalRPC:
         if (not self.allow_input or getattr(self, "_created", False) or not project.is_dir()
                 or not isinstance(name, str) or not name.strip() or len(name.encode("utf-16-le")) > 256):
             raise DesktopError("Criação não autorizada.")
+        from core.security import policy
+        policy.require()
         self._created = True
         result = await self._request("thread/start", {
             "cwd": str(project), "ephemeral": False, "approvalPolicy": "on-request", "sandbox": "read-only",
@@ -111,6 +115,8 @@ class LocalRPC:
         """Apenas no perfil nativo. Não há operação de arquivamento no bot."""
         if not self.allow_input or self._restored or not canonical_id(tid):
             raise DesktopError("Restauração não autorizada.")
+        from core.security import policy
+        policy.require()
         self._restored = True
         result = await self._request("thread/unarchive", {"threadId": tid})
         if result["thread"]["id"] != tid:

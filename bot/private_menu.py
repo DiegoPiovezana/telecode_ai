@@ -9,6 +9,7 @@ from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, Me
 from telegram.error import BadRequest, TelegramError
 
 from bot.desktop_ui import quick_keys, styled
+from core import security
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import preferences, save_pin
 from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
@@ -28,6 +29,7 @@ DESKTOP_COMMANDS = [
     BotCommand("usage", "📊 Limites, renovações e resets"),
     BotCommand("help", "❔ Como usar o bot"),
     BotCommand("id", "🪪 Consultar meu ID do Telegram"),
+    BotCommand("seguranca", "🛡 Ver nível de proteção e bloqueio"),
     BotCommand("lock", "🔐 Revogar meu acesso a este bot"),
     BotCommand("start", "Abrir o menu inicial"),
     BotCommand("history", "Último turno da conversa ativa"),
@@ -280,7 +282,7 @@ class ActivePin:
             settings = preferences(gate, owner, scope)
             if settings["pin"] != mid:
                 return
-            copyable = settings.get("allow_copy", False)
+            copyable = not security.policy.level and settings.get("allow_copy", False)
             old = None
             if view and mid and settings.get("pin_copy", False) != copyable:
                 old, mid = mid, None

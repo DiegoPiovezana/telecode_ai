@@ -34,6 +34,28 @@ Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o m
 
 Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hooks complementares são opcionais. A instalação solicita confirmação e preserva configurações de hooks preexistentes. Se já existir outra definição em `~/.codex/hooks.json`, o assistente não a substitui. Revise o comando no Codex antes de confiar. Para remover os hooks do aplicativo, desmarque a opção antes de excluir a pasta do projeto. O aplicativo só remove uma configuração que corresponde integralmente à que ele gerou.
 
+## Central de Segurança
+
+Abra **Segurança** no Windows para controlar o bot instalado, inclusive grupos e tópicos. No privado, **/seguranca** mostra o nível ativo. Somente o PC permite mudar o nível e liberar sessões.
+
+| Nível | Comportamento |
+| --- | --- |
+| Padrão | Nível inicial, inclusive na atualização. Mantém as preferências privadas e de cada grupo. |
+| Protegido | Solicita proteção contra cópia e encaminhamento nas novas mensagens, omite prévias de respostas nos alertas e recusa mensagens privadas encaminhadas ou enviadas por outros bots. |
+| Restrito | Inclui as proteções anteriores. Clique em **Liberar por 15 min** no PC. Encerrar o aplicativo cancela essa autorização. |
+
+Selecione o nível, clique em **Aplicar nível** e confirme. As preferências voltam a valer no Padrão. Mensagens existentes e fixados antigos conservam a proteção original. A opção de cópia não impede fotografias nem torna a conversa um chat secreto. Consulte a [explicação do Telegram sobre chats na nuvem](https://telegram.org/faq#q-how-do-you-encrypt-data).
+
+**Pausar 15 min** e **Pausar 1 hora** suspendem o bot e seus alertas com retomada automática no Padrão e no Protegido. **Bloquear até liberar** aguarda a liberação no PC. O bloqueio é salvo no perfil do Windows e preserva contas, pareamento e conversas. Se o bot estiver ocupado, a pausa ou troca será recusada. Aguarde a conclusão e tente novamente.
+
+Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot descarta as atualizações pendentes do Telegram, inclusive cliques e comandos. Confira os vínculos se fez mudanças no grupo durante a pausa. Ao expirar a sessão restrita, o bot bloqueia novos pedidos e publicações e tenta parar quando estiver livre. Pedidos já transmitidos podem ser concluídos. Confira **/status** após liberar novamente. Para revogar o pareamento, desvincule no PC ou envie **/lock** no privado enquanto o bot estiver ativo.
+
+### Auditoria de acessos
+
+Em **Segurança → Auditoria de acessos → Atualizar**, confira horário local, origem e resultado da verificação de identidade. Uma identidade confirmada ainda precisa passar pelas verificações de projeto, grupo, tópico, sessão e envio. Uma recusa pode indicar uma falha de permissão do grupo.
+
+O arquivo local **security.sqlite** guarda até 500 eventos de até 30 dias. A limpeza acontece a cada leitura ou registro. Não são incluídos nomes, IDs, mensagens, comandos, credenciais ou caminhos. A auditoria cobre os eventos recebidos pelo bot e as ações da Central. Ela não registra o período com o bot parado, não detecta o uso externo do token e pode ter lacunas se o disco estiver indisponível. Proteja sua sessão do Windows.
+
 ## Dados e migração
 
 - Instalação por usuário em `%LOCALAPPDATA%\Programs\Telecode AI`. O token, o projeto e as opções ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\profile.bin`, protegidos com DPAPI do usuário atual. Essa proteção não isola programas que já executam com a mesma identidade do Windows. Use perfis do Windows separados.
@@ -46,9 +68,15 @@ Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hook
 2. Abra o aplicativo sem perfil prévio e clique em **Configuração encontrada · Migrar para o aplicativo**. O script atualizado guarda automaticamente a localização, o projeto, o modo e o identificador do escopo em `%LOCALAPPDATA%\TeleCodeAI\desktop-import.bin` protegido por DPAPI ao iniciar com projeto pareado. Sem essa indicação, clique em **Migrar do script neste PC**, escolha a pasta confiável que contém `run.py`, escolha o projeto original e confirme se usava `--allow-input`.
 3. Confira o usuário do bot, o seu ID do Telegram, as pastas, a quantidade de contas e o modo. Cancele se algum dado for inesperado. A transferência lê apenas o token do `.env`, valida o pareamento e os registros assinados, verifica as filas e consulta o Telegram sem consumir mensagens. O código do clone não é executado. Um perfil de destino já configurado bloqueia a operação.
 4. Confirme no PC. O aplicativo preserva o vínculo, abre o painel e conecta o bot. Verifique `/accounts`, `/status` e `/topicos`. As contas continuam sujeitas à validade das sessões. A seleção só volta se a retomada estava habilitada e as validações ainda passam. O histórico, o cofre e os hooks existentes ficam no lugar. Mantenha o interpretador e os scripts usados pelos hooks externos. A opção de instalar hooks no painel gerencia apenas os criados pelo aplicativo.
-5. A origem perde o pareamento ativo e recebe um marcador em `data/access_key.json.migrating`. O `.env` continua contendo o token. Proteja esse arquivo. Não reative o script antigo, não remova o marcador e não compartilhe a pasta. O instalador distribuído não contém seus dados.
+5. A origem perde o pareamento ativo e recebe um marcador em `data/access_key.json.migrating`. O `.env` continua contendo o token. Depois de conferir o funcionamento do aplicativo, use **Segurança → Verificar pasta antiga** e escolha a pasta do script. Não reative o script antigo, não remova o marcador e não compartilhe a pasta. O instalador distribuído não contém seus dados.
 
 Em caso de falha antes da publicação do perfil, o aplicativo tenta restaurar a chave original. Após interrupção abrupta, repita a migração a partir da mesma origem se o aplicativo ainda não tiver perfil. Não tente parear novamente nem mesclar perfis. Caso o aplicativo já abra o painel, confira a conexão e proteja eventuais arquivos residuais na origem. A transferência vale para o modo Desktop local. Não há importação do modo isolado ou de outro usuário do Windows.
+
+### Remover a chave do script antigo
+
+A Central verifica o perfil migrado com DPAPI, a correspondência do token, o pareamento, a origem desativada e as preferências. Confira o caminho antes de confirmar. O aplicativo revalida a operação e substitui o arquivo preservando os outros bytes. Arquivo ambíguo, chave diferente, pasta redirecionada ou migração incompleta impedem a remoção.
+
+O processo não revoga o token e não apaga versões anteriores, backups ou cópias sincronizadas. Em caso de exposição, revogue a chave pelo [BotFather](https://core.telegram.org/bots/tutorial#obtain-your-bot-token) e refaça a configuração.
 
 ## Atualizações automáticas
 

@@ -233,6 +233,23 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.b.start_turn.assert_not_called()
         self.b.resume.assert_not_called()
 
+    async def test_access_expires_during_resume_without_pending_receipt(self):
+        import time
+        from core import security
+        view = await self.prepare()
+        session = security.Policy(2, int(time.time()) + 900)
+
+        def expire(*args):
+            self.b.load(*args)
+            session.deadline = time.monotonic() - 1
+
+        self.b.resume.side_effect = expire
+        with patch.object(security, "policy", session), self.assertRaisesRegex(DesktopError, "expirada"):
+            await self.service.send(42, view, "recusar")
+        self.b.resume.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+        self.assertFalse(self.service.outbox.busy())
+
     async def test_change_between_resume_and_send_is_rejected(self):
         view = await self.prepare()
 

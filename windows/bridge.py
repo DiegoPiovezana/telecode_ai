@@ -221,6 +221,26 @@ def main():
     if not re.fullmatch(r"\d{5,18}:[a-zA-Z0-9_-]{25,128}", token):
         return emit("INVALID")
     Config.TELEGRAM_BOT_TOKEN = token
+    if action == "security":
+        from core.security import Audit, LOCAL_EVENTS
+        from core.windows_import import clean_legacy
+        options = req["options"]
+        op = options["op"]
+        audit = Audit()
+        if op == "history":
+            return emit("AUDIT|" + json.dumps(audit.summary(), ensure_ascii=True))
+        if op in ("check", "clean"):
+            try:
+                result = clean_legacy(Path(options["root"]), apply=op == "clean")
+            except Exception:
+                return emit("REFUSED")
+            if result == "CLEANED":
+                audit.history("cleanup")
+            return emit(result)
+        if op in LOCAL_EVENTS - {"cleanup"}:
+            audit.history(op)
+            return emit("RECORDED")
+        return emit("INVALID")
     if action == "admin":
         from bot.windows_admin import manage, PanelError
         from core.desktop_rpc import DesktopError
@@ -252,7 +272,13 @@ def main():
             project = Path(req["project"])
             if not project.is_absolute() or project.resolve(strict=True) != project or not project.is_dir():
                 return emit("PROJECT")
-            run_desktop(token, project, req.get("input") is True, supervise=supervise)
+            from core import security
+            options = req["options"]
+            if options["pause"] or type(options["discard"]) is not bool:
+                return emit("BLOCKED")
+            security.policy = security.Policy(options["level"], options["until"], security.Audit())
+            run_desktop(token, project, req.get("input") is True, supervise=supervise,
+                        discard_pending=options["discard"] or security.policy.level == 2)
         elif action == "unpair":
             from core.desktop_outbox import Outbox
             if not AccessGate().paired_user_id():

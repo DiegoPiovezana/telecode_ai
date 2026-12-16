@@ -116,7 +116,7 @@ def run_isolated(token):
         logger.info("Servidor do Codex encerrado.")
 
 
-def run_desktop(token, project, allow_input, *, supervise=None):
+def run_desktop(token, project, allow_input, *, supervise=None, discard_pending=False):
     from bot.desktop import build_desktop_application
     from bot.private_menu import register_private
     from core.account_desktop import AccountDesktop
@@ -154,7 +154,7 @@ def run_desktop(token, project, allow_input, *, supervise=None):
 
     app.post_init = ready
     app.add_error_handler(on_error)
-    app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"])
+    app.run_polling(drop_pending_updates=discard_pending, allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"])
 
 
 async def unpair_local():

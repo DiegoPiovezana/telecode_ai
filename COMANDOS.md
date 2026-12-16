@@ -17,6 +17,7 @@
 | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
 | `/consumo` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
+| `/seguranca` | Mostra o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
 Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
@@ -119,6 +120,8 @@ O bot verifica a conta ao preparar e confirmar um envio. Também verifica após 
 Só entram contas autorizadas no projeto, com sessão verificada, uso permitido, saldo nas duas janelas e acesso à mesma conversa livre e ao mesmo turno. O bot informa a troca e exige confirmação para enviar ao novo destino. Sem alternativa válida, a seleção é mantida. Confira `/usage` e `/accounts`. Nenhum pedido é repetido, nenhum reset é consumido e a seleção do Desktop permanece intacta.
 
 ## Cópia de mensagens
+
+Em **/menu → Permissões → Central de Segurança**, confira o nível ativo. Protegido e Restrito bloqueiam a cópia das novas mensagens e as prévias dos alertas. As opções individuais abaixo voltam a valer no Padrão.
 
 Por padrão, as mensagens do Desktop ficam protegidas. Para copiar, abra `/menu` → **🔐 Permissões** → **📋 Permitir cópia e encaminhamento**. Toque em **🔄 Reabrir conversa**, use `/refresh` ou consulte `/usage` novamente. A seleção e a cópia do texto são feitas no aplicativo do Telegram.
 

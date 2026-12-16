@@ -54,6 +54,7 @@
             <Button Name="GoHome" Content="Meu bot"/>
             <Button Name="GoAccounts" Content="Contas e tópicos"/>
             <Button Name="GoCharts" Content="Consumo"/>
+            <Button Name="GoSecurity" Content="Segurança"/>
             <Button Name="GoVersions" Content="Atualizações"/>
           </StackPanel>
           <TextBlock Name="Nav" Foreground="#EAF2FF" FontSize="15" LineHeight="34"/>
@@ -326,6 +327,53 @@
               <Button Name="SaveChart" Content="Salvar PNG" IsEnabled="False"/>
             </WrapPanel>
             <Image Name="ChartImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,8,0,0"/>
+          </StackPanel>
+          <StackPanel Name="Security">
+            <TextBlock Style="{StaticResource Heading}" Text="Central de Segurança"/>
+            <Border Background="#102C46" CornerRadius="10" Padding="18,13" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock Text="ACESSO PELO TELEGRAM" Foreground="#74DDD2" FontSize="12" FontWeight="Bold"/>
+                <TextBlock Name="SecurityState" Foreground="White" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,9"/>
+                <WrapPanel>
+                  <Button Name="Pause15" Content="Pausar 15 min"/>
+                  <Button Name="Pause60" Content="Pausar 1 hora"/>
+                  <Button Name="PauseManual" Content="Bloquear até liberar"/>
+                  <Button Name="ResumeAccess" Style="{StaticResource Primary}" Content="Liberar no PC"/>
+                </WrapPanel>
+                <TextBlock Foreground="#CEE3F4" FontSize="13" Margin="0,5,0,0" Text="A pausa preserva o pareamento. Ao voltar, o bot descarta atualizações pendentes do Telegram."/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Nível de proteção" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para o privado e todos os grupos. Mensagens antigas mantêm a proteção original."/>
+                <RadioButton Name="Standard" GroupName="Protection" FontWeight="SemiBold" Content="Padrão"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Usa suas preferências de cópia e prévias."/>
+                <RadioButton Name="Protected" GroupName="Protection" FontWeight="SemiBold" Content="Protegido"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Protege novas mensagens contra cópia e encaminhamento e oculta prévias dos alertas."/>
+                <RadioButton Name="Strict" GroupName="Protection" FontWeight="SemiBold" Content="Restrito"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Inclui o nível Protegido. Cada sessão exige liberação no PC e dura até 15 minutos."/>
+                <Button Name="ApplyProtection" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Aplicar nível"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <DockPanel>
+                  <Button Name="ReadAudit" DockPanel.Dock="Right" Content="Atualizar"/>
+                  <TextBlock Text="Auditoria de acessos" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Note}" Text="Últimos 500 eventos em até 30 dias. A identidade confirmada não garante que a ação foi executada."/>
+                <TextBlock Name="AuditTotals" Foreground="#126A69" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                <ListBox Name="Events" Height="200" BorderThickness="0" Background="#F5F8FC" Padding="6"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Credencial da instalação anterior" FontWeight="SemiBold" FontSize="17"/>
+                <TextBlock Style="{StaticResource Note}" Text="Selecione a pasta do script antigo para comparar o .env com o perfil protegido deste Windows. A remoção exige confirmação."/>
+                <Button Name="CleanLegacy" HorizontalAlignment="Left" Content="Verificar pasta antiga…"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
           <StackPanel Name="Home">
             <TextBlock Style="{StaticResource Heading}" Text="Seu Telecode AI"/>

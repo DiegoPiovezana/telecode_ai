@@ -16,6 +16,9 @@ namespace Telecode {
         public bool Auto { get; set; }
         public bool Hooks { get; set; }
         public bool Migrated { get; set; }
+        public int Protection { get; set; }
+        public long PauseUntil { get; set; }
+        public bool DiscardPending { get; set; }
         public string Source { get; set; }
         public string Scope { get; set; }
 

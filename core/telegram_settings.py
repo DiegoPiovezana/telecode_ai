@@ -6,6 +6,7 @@ import re
 import unicodedata
 from uuid import uuid4
 
+from core import security
 from core.desktop_rpc import DesktopError
 from core.usage_profiles import catalog_path, list_accounts, scope_for, verify_scope
 
@@ -132,6 +133,8 @@ def save_pin(gate, owner, scope, message_id, *, copyable=False):
 
 
 def copy_allowed(gate, owner):
+    if security.policy.level:
+        return False
     try:
         return preferences(gate, owner, scope_for(gate, owner)).get("allow_copy", False)
     except (DesktopError, OSError, ValueError, TypeError):

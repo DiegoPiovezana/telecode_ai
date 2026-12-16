@@ -28,7 +28,7 @@ namespace Telecode {
             MustFail(() => item.Check(key, Updates.Repo, "0.0.0"));
             Console.WriteLine("OK signed release, installer, rollback and tampering");
             var demo = new Profile { Name = "exemplo_bot", Project = @"C:\Projetos\Exemplo", Auto = true,
-                                     Input = true, Token = "123456:synthetic_secret_only" };
+                                     Input = true, Token = "123456:" + new string('x',32) };
             demo.Save();
             if (Profile.Load().Token != demo.Token ||
                 Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(Profile.Root,"profile.bin"))).Contains(demo.Token))
@@ -48,6 +48,16 @@ namespace Telecode {
                 if (worker.Read(null).GetAwaiter().GetResult() != "SMOKE") return 4;
             }
             Console.WriteLine("OK local pipe and packaged Python");
+            string auditRoot = Path.Combine(root, "SecurityProbe");
+            using (var worker = new Worker(demo, "security", auditRoot, new { op = "pause" })) {
+                if (worker.Read(null).GetAwaiter().GetResult() != "RECORDED") return 10;
+            }
+            using (var worker = new Worker(demo, "security", auditRoot, new { op = "history" })) {
+                string output = worker.Read(null).GetAwaiter().GetResult();
+                if (!output.StartsWith("AUDIT|") || output.Contains(demo.Token) ||
+                    !output.Contains("Bloqueio tempor")) return 11;
+            }
+            Console.WriteLine("OK anonymous security audit through packaged bridge");
             var isolated = Path.Combine(root, "MigrationProbe");
             var legacy = Path.Combine(isolated, "clone ã");
             var data = Path.Combine(legacy, "data");
@@ -77,6 +87,8 @@ namespace Telecode {
             Console.WriteLine("OK embedded Python to Windows DPAPI migration");
             var app = new Application();
             var shell = new Shell(demo);
+            shell.TestProtection();
+            Console.WriteLine("OK pause persistence, manual lock and restricted session expiry");
             var icon = (BitmapSource)shell.Preview("Bot").DataContext;
             if (icon.PixelWidth != 256 || icon.PixelHeight != 256) return 8;
             var iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TelecodeAI.ico");
@@ -121,7 +133,7 @@ namespace Telecode {
                 if (dot.Fill.ToString() != expected[i] || label.Text != "Estado") return 9;
             }
             Console.WriteLine("OK quota indicator colors and labels");
-            foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Models", "Charts", "Versions" }) {
+            foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Models", "Charts", "Security", "Versions" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));
                 frame.Arrange(new Rect(0,0,834,571));
@@ -132,7 +144,7 @@ namespace Telecode {
                 png.Frames.Add(BitmapFrame.Create(img));
                 using (var output = File.Create(Path.Combine(root, page + ".png"))) png.Save(output);
             }
-            Console.WriteLine("OK WPF navigation and 10 screens");
+            Console.WriteLine("OK WPF navigation and 11 screens");
             return 0;
         }
     }

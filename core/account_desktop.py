@@ -384,6 +384,10 @@ class AccountDesktop(Desktop):
                         if self.native_topic:
                             await self._check_native(rpc, owner, route)
                         rpc.verify_writer(tid)
+                        # A sessão pode vencer durante a retomada. Uma recusa local
+                        # ainda não é tentativa de envio e deve liberar o recibo.
+                        from core.security import policy
+                        policy.require()
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         self.outbox.mark(receipt, "running")

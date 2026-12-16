@@ -202,11 +202,26 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("example · Alto", (await self.command("teste")).args[0])
         self.b.start_turn.assert_not_called()
 
+    async def test_security_panel_and_policy_override_do_not_rewrite_preferences(self):
+        from core import security
+        set_copy(self.gate, 42, self.scope, True)
+        with patch.object(security, "policy", security.Policy(1)):
+            page = await self.command("/seguranca")
+            self.assertIn("Protegido", page.args[0])
+            self.assertIn("\n\n", page.args[0])
+            self.assertTrue(page.kwargs["protect_content"])
+            privacy = await self.click(self.keys(page)["🔐 Permissões"])
+            self.assertIn("🛡 Central de Segurança", self.keys(privacy))
+            self.assertNotIn("📋 Permitir cópia e encaminhamento", self.keys(privacy))
+            self.assertNotIn("👁 Ativar prévias", self.keys(privacy))
+            self.assertFalse(copy_allowed(self.gate, 42))
+        self.assertTrue(copy_allowed(self.gate, 42))
+
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.13.0", page.args[0])
-        self.assertIn("1.12.4", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.14.0", page.args[0])
+        self.assertIn("1.13.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)

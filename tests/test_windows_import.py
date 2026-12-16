@@ -85,6 +85,39 @@ class Migration(unittest.IsolatedAsyncioTestCase):
         self.bot.get_updates.assert_not_called()
         self.release.assert_called_once()
 
+    async def test_cleanup_checks_installed_pair_and_preserves_bytes(self):
+        env = self.root / ".env"
+        rest = "# opção\r\nOUTRA=ç\n".encode()
+        env.write_bytes(rest + env.read_bytes())
+        self.assertEqual(await self.move(), "IMPORTED")
+        original = env.read_bytes()
+        self.assertEqual(m.clean_legacy(self.root, self.dest), "VERIFIED")
+        self.assertEqual(env.read_bytes(), original)
+        self.assertEqual(m.clean_legacy(self.root, self.dest, apply=True), "CLEANED")
+        self.assertEqual(env.read_bytes(), original.split(b"TELEGRAM_BOT_TOKEN=")[0])
+        self.assertFalse(list(self.root.glob(".telecode-*.tmp")))
+        self.assertTrue(m.AccessGate(self.target).paired_user_id())
+
+    async def test_cleanup_refuses_divergence_and_ambiguous_source(self):
+        self.assertEqual(await self.move(), "IMPORTED")
+        env = self.root / ".env"
+        original = env.read_bytes()
+        for raw in [original+b"x", original+b"\n"+original, original+b"\nOTHER="+self.token.encode()]:
+            env.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                m.clean_legacy(self.root, self.dest, apply=True)
+            self.assertEqual(env.read_bytes(), raw)
+        env.write_bytes(original)
+        self.active.write_text("{}")
+        with self.assertRaises(ValueError):
+            m.clean_legacy(self.root, self.dest, apply=True)
+        self.active.unlink()
+        from core.desktop_rpc import DesktopError
+        m.AccessGate(self.target).unpair()
+        with self.assertRaises(DesktopError):
+            m.clean_legacy(self.root, self.dest, apply=True)
+        self.assertEqual(env.read_bytes(), original)
+
     async def test_blocked_live_bot_pending_webhook_and_cancel(self):
         self.acquire.return_value = False
         self.assertEqual(await self.move(), "DUPLICATE")

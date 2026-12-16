@@ -10,6 +10,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
 from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel
+from core import security
 from core.consumption import risk_notice
 from core.limit_display import renewal
 from core.account_desktop import AccountDesktop
@@ -379,7 +380,7 @@ class Alerts:
 
     async def preview(self, owner, scope, item):
         service = self.service
-        if not preferences(service.gate, owner, scope).get("alert_previews", False):
+        if security.policy.level or not preferences(service.gate, owner, scope).get("alert_previews", False):
             return ""
         try:
             async with asyncio.timeout(4):

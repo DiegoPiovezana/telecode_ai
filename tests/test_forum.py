@@ -144,6 +144,11 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.click(self.keys(ask)["✅ Confirmar cópia"])
         await self.group("/help")
         self.assertFalse(list(self.sent.values())[-1]["protect_content"])
+        from core import security
+        with patch.object(security, "policy", security.Policy(1)):
+            await self.group("/help")
+            self.assertTrue(list(self.sent.values())[-1]["protect_content"])
+        self.assertFalse(self.forum.protect(42))
         self.assertNotIn("allow_copy", preferences(self.service.gate, 42, self.forum.scope))
         ask = await self.click(self.keys(page)["📋 Cópia no grupo · Permitida"])
         await self.click(self.keys(ask)["🔒 Confirmar proteção"])

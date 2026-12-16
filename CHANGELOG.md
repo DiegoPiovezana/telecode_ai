@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.14.0 · Central de Segurança
+
+- Em Segurança no Windows, pause o Telegram por 15 minutos, uma hora ou até liberar no PC. O pareamento é preservado.
+- Escolha Padrão, Protegido ou Restrito. Consulte o nível no privado com /seguranca. A sessão restrita exige liberação local por 15 minutos.
+- Consulte acessos e recusas sem conteúdo das mensagens. Confira a migração e remova a chave antiga do arquivo .env.
+
 ## 1.13.0 · Resets e evolução do saldo
 
 - Abra /resets no privado para consultar até 90 dias de eventos por conta e ajustar os avisos por tipo.

@@ -26,6 +26,10 @@ Reutilize `bot/telegram_rich.py` e `bot/desktop_ui.py`. Preserve o texto origina
 - O modo isolado tem outros handlers em `bot/tg_bot.py` e `bot/handlers/`. Não reutilize o gerenciador de logins isolado no Desktop.
 - O servidor local, a janela do Codex e o perfil escolhido no Telegram podem indicar espaços diferentes. Preserve a autorização local por projeto e a [exclusividade por conversa](CONVERSAS.md#bloqueio-por-conversa) de `core/conversation_lock.py`. Uma fila sem conta vinculada não serve como alternativa quando uma seleção falha. Valide usuário e espaço antes e depois das consultas. E-mail e tipo são rótulos de exibição.
 
+## Central de Segurança
+
+Consulte [Segurança no Windows](WINDOWS.md#central-de-segurança), windows/Security.cs, windows/bridge.py, core/security.py e bot/security.py. Preserve a parada segura, o descarte ao desbloquear, o controle local da sessão restrita e a verificação antes do envio ao Codex. A auditoria só aceita eventos enumerados. Valide em perfis fictícios com os testes de segurança e migração. Nunca use credenciais reais como dados de teste.
+
 ## Cuidados
 
 - Preserve o filtro de projeto, as listas de operações autorizadas, o pareamento, a proteção de mensagens e a invalidação por `/lock`. Não resuma nem copie históricos entre perfis.
