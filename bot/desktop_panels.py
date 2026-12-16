@@ -19,7 +19,9 @@ MAX_READ_PANELS = 32
 _STATIC = {v: "nav:" + k for k, v in NAV.items()}
 _PAIRS = {(CHATS[0], ACCOUNTS[0]), (USAGE[0], HELP[0]), (CHATS[0], HOME[0]),
           (ACCOUNTS[0], HOME[0]), ("➕ Adicionar conta", "✏️ Apelidos"),
-          ("🔎 Pesquisar", "🎛 Filtros"), ("↗️ Abrir tópico", "🛠 Gerenciar vínculos"), ("⬅️ Anteriores", "➡️ Próximos"),
+          ("➕ Adicionar conta", "⚙️ Opções de contas"), ("✏️ Apelidos", "🎯 Prazos de consumo"),
+          ("🔄 Atualizar contas", USAGE[0]), ("🔔 Alertas do Desktop", "🧠 Acompanhamento"),
+          ("➕ Novo tópico", "⚙️ Administrar grupo"), ("🔎 Pesquisar", "🎛 Filtros"), ("↗️ Abrir tópico", "🛠 Gerenciar vínculos"), ("⬅️ Anteriores", "➡️ Próximos"),
           ("Parte anterior", "Próxima parte"), ("Anteriores", "Próximas")}
 
 

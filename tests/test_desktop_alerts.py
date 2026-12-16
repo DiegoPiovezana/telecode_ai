@@ -103,6 +103,8 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         ])
         await self.tick()
         page = await self.click("nav:privacy")
+        self.assertNotIn("👁 Ativar prévias", self.keys(page))
+        page = await self.click(self.keys(page)["🔔 Alertas do Desktop"])
         self.assertIn("tela bloqueada", page.args[0])
         page = await self.click(self.keys(page)["👁 Ativar prévias"])
         self.assertTrue(preferences(self.gate, 42, self.scope)["alert_previews"])
@@ -298,6 +300,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
     async def test_default_on_can_disable_and_reenable(self):
         self.assertTrue(alerts_enabled(self.gate, 42, self.scope))
         page = await self.click("nav:privacy")
+        page = await self.click(self.keys(page)["🔔 Alertas do Desktop"])
         page = await self.click(self.keys(page)["🔕 Desativar alertas"])
         self.assertFalse(alerts_enabled(self.gate, 42, self.scope))
         self.assertIsNone(self.monitor.bind())

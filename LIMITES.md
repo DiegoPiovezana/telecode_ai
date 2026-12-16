@@ -117,7 +117,7 @@ O índice de limites contém identificadores opacos, e-mails mascarados e tipos.
 
 ## Histórico de resets
 
-No privado, abra **/resets** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Avisos de resets**. Os alertas gerais precisam estar ativos. Os avisos de 5h e semanal começam ativos, respeitando escolhas já salvas. Cada renovação informa os dois saldos e a disponibilidade, mesmo com o outro limite esgotado. Renovações simultâneas geram duas mensagens. Se nenhum aviso específico for enviado, a recuperação da conta ainda pode gerar o aviso geral.
+No privado, abra **/resets** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Alertas do Desktop → Avisos de resets**. Os alertas gerais precisam estar ativos. Os avisos de 5h e semanal começam ativos, respeitando escolhas já salvas. Cada renovação informa os dois saldos e a disponibilidade, mesmo com o outro limite esgotado. Renovações simultâneas geram duas mensagens. Se nenhum aviso específico for enviado, a recuperação da conta ainda pode gerar o aviso geral.
 
 No Telegram em **/consumo** e no Windows em **Consumo**, escolha **Resets · 90 dias** ou **Evolução do saldo** e filtre pela conta. Os gráficos diários de tokens por modelo e esforço marcam em laranja os dias com recarga. As cotas podem incluir outros projetos. O PNG pode ser exportado.
 

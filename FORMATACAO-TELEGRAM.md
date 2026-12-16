@@ -15,7 +15,7 @@ Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima aç
 | Renovação e expiração | Comece outra linha com o verbo. Mantenha tempo restante e data juntos quando a tela mostrar ambos. |
 | Ênfase | Destaque o estado ou rótulo. Use itálico para contexto secundário e código para conteúdo técnico. Evite parágrafos inteiros em negrito. |
 | Estado | Combine ícone e texto. Diferencie saldo zerado, saldo desconhecido e conversa ocupada. |
-| Botões | Nomeie a ação com um verbo. Se houver várias ações, coloque a principal primeiro. |
+| Botões | Nomeie a ação com um verbo. Se houver várias ações, coloque a principal primeiro. Agrupe configurações em submenus e mostre ações destrutivas apenas após a escolha do destino. Ao voltar de uma lista filtrada, preserve a pesquisa e a página. Combine na mesma linha apenas botões curtos e relacionados. |
 
 Use o ponto médio (`·`) para relacionar valores curtos. Se a linha acumular assunto, estado, porcentagem, prazo e horário, divida-a. Evite alinhar colunas com espaços ou tabulações. Confira se nenhuma data, unidade ou porcentagem ficou solta na linha seguinte.
 

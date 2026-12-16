@@ -63,7 +63,7 @@ async def show_home(update, context):
     await panel(update, context, "\n".join(lines), buttons)
 
 
-async def show_privacy(update, context):
+async def show_privacy(update, context, section=None):
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     scope = scope_for(service.gate, owner)
@@ -80,38 +80,49 @@ async def show_privacy(update, context):
     resume_action = "⏸ Desativar retomada" if restore else "▶️ Ativar retomada"
     status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
     action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
-    buttons = [(alert_action, ("set_alerts", scope, not alerts)),
-               (preview_action, ("set_alert_previews", scope, not previews)),
-               (resume_action, ("set_restore", scope, not restore)),
-               (action, ("set_copy", scope, not enabled))]
-    if security.policy.level:
-        buttons = [b for b in buttons if b[1][0] not in ("set_copy", "set_alert_previews")]
-        status += " pela Central de Segurança"
-    buttons.insert(0, ("🛡 Central de Segurança", ("security",)))
-    live_info = ""
-    if isinstance(service, AccountDesktop):
-        buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
-        monitor = settings.get("monitor", True)
-        buttons.append(("⏸ Desativar acompanhamento" if monitor else "▶️ Ativar acompanhamento",
-                        ("monitor", scope, not monitor)))
-        summaries = not security.policy.level and settings.get("live_summaries", True)
-        live_info = "🧠 Acompanhamento em tempo real · " + ("ativo" if monitor else "desativado")
+    desktop = isinstance(service, AccountDesktop)
+    if section == "alerts":
+        buttons = [(alert_action, ("set_alerts", scope, not alerts))]
+        if not security.policy.level:
+            buttons.append((preview_action, ("set_alert_previews", scope, not previews)))
+        if desktop:
+            buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
+        return await panel(update, context,
+            f"🔔 Alertas do Desktop\n\n{alert_status}\n"
+            "Avisos de contas e conversas do projeto, mesmo com outra conversa aberta. "
+            "Responda às perguntas e aprove ações no PC.\n\n"
+            f"{preview_status}\n"
+            "Permite incluir até 180 caracteres da resposta final nos alertas privados de conversas "
+            "autorizadas. O trecho pode aparecer na tela bloqueada.",
+            buttons + [PRIVACY, HOME])
+    monitor = settings.get("monitor", True)
+    live_info = "🧠 Acompanhamento em tempo real · " + ("ativo" if monitor else "desativado")
+    if section == "monitor" and desktop:
+        buttons = [("⏸ Desativar acompanhamento" if monitor else "▶️ Ativar acompanhamento",
+                    ("monitor", scope, not monitor))]
+        live_info += "\n\nAtividade, duração e tokens no privado e nos tópicos."
         if monitor:
-            live_info += "\nAtividade, duração e tokens no privado e nos tópicos."
-            live_info += "\nResumos do Codex · " + ("quando disponíveis" if summaries else "ocultos")
+            summaries = not security.policy.level and settings.get("live_summaries", True)
+            live_info += "\n\nResumos do Codex · " + ("quando disponíveis" if summaries else "ocultos")
             if not security.policy.level:
                 buttons.append(("🙈 Ocultar resumos" if summaries else "💭 Mostrar resumos",
                                 ("live_summaries", scope, not summaries)))
-        live_info += "\n\n"
-        buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
+        return await panel(update, context, live_info, buttons + [PRIVACY, HOME])
+    buttons = [("🛡 Central de Segurança", ("security",)),
+               ("🔔 Alertas do Desktop", ("privacy_alerts",))]
+    if desktop:
+        buttons.extend([("🧠 Acompanhamento", ("privacy_monitor",)),
+                        ("🔐 Permissões do projeto", ("permissions", None))])
+    else:
+        live_info = ""
+    buttons.append((resume_action, ("set_restore", scope, not restore)))
+    if security.policy.level:
+        status += " pela Central de Segurança"
+    else:
+        buttons.append((action, ("set_copy", scope, not enabled)))
     await panel(update, context,
-                f"🔐 Permissões do Telegram\n\n{alert_status}\n"
-                "Avisos de contas e conversas do projeto, mesmo com outra conversa aberta. "
-                "Responda às perguntas e aprove ações no PC.\n\n"
-                f"{preview_status}\n"
-                "Permite incluir até 180 caracteres da resposta final nos alertas privados de conversas "
-                "autorizadas. O trecho pode aparecer na tela bloqueada.\n\n"
-                f"{live_info}{resume_status}\n"
+                f"🔐 Permissões do Telegram\n\n{alert_status}\n{preview_status}\n"
+                f"{live_info}\n\n{resume_status}\n"
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
@@ -123,10 +134,10 @@ async def show_privacy(update, context):
 
 
 async def show_help(update, context):
-    topics = "🗂 /topicos · Vincule um grupo privado e crie tópicos por conversa.\n\n" if "forum" in context.bot_data else ""
+    topics = "🗂 /topicos · Use Novo tópico para criar e Gerenciar vínculos para alterar uma conta ou desvincular.\n\n" if "forum" in context.bot_data else ""
     await panel(update, context,
                 "❔ Como continuar no Telegram\n\n"
-                "👤 1. Escolha a conta\n/accounts · Adicione o login no PC, defina um apelido e autorize o projeto.\n\n"
+                "👤 1. Escolha a conta\n/accounts · Adicione o login no PC. Em Opções de contas, defina o apelido e autorize o projeto.\n\n"
                 "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n\n"
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
@@ -135,7 +146,7 @@ async def show_help(update, context):
                 "🔄 /resets · Recargas e créditos dos últimos 90 dias.\n\n"
                 "📈 /consumo · Gráficos, ranking e comparação semanal.\n\n"
                 "📊 /usage · Consulte limites e renovações.\n\n"
-                f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n\n"
+                f"{topics}📋 Permissões · Configure cópia, alertas e acompanhamento.\n\n"
                 "🔐 /lock · Revogue o pareamento.\n\n🏠 /menu · Volte ao início.",
                 [CHATS, ACCOUNTS, PRIVACY, HOME])
 
@@ -558,14 +569,16 @@ async def dispatch(update, context):
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
+        if action in ("privacy_alerts", "privacy_monitor"):
+            return await show_privacy(update, context, action.removeprefix("privacy_"))
         if action == "live_summaries":
             from core.telegram_settings import set_live_summaries
             set_live_summaries(service.gate, user_id, *args)
-            return await show_privacy(update, context)
+            return await show_privacy(update, context, "monitor")
         if action == "monitor":
             from core.telegram_settings import set_monitor
             set_monitor(service.gate, user_id, *args)
-            return await show_privacy(update, context)
+            return await show_privacy(update, context, "monitor")
         if action == "capacity_set":
             from core.telegram_settings import capacity_threshold
             value = capacity_threshold(service.gate, user_id, *args)
@@ -599,7 +612,7 @@ async def dispatch(update, context):
             return await open_alert(update, context, panel, *args)
         if action == "set_alert_previews":
             set_alert_previews(service.gate, user_id, *args)
-            return await show_privacy(update, context)
+            return await show_privacy(update, context, "alerts")
         if action in ("privacy", "set_copy", "set_restore", "set_alerts"):
             if action == "set_alerts":
                 set_alerts(service.gate, user_id, *args)
@@ -611,7 +624,7 @@ async def dispatch(update, context):
             if action == "set_copy":
                 set_copy(service.gate, user_id, *args)
                 await refresh_pin(context, user_id)
-            return await show_privacy(update, context)
+            return await show_privacy(update, context, "alerts" if action == "set_alerts" else None)
         if action == "help":
             return await show_help(update, context)
         if action in ("current", "active_status"):
@@ -653,6 +666,9 @@ async def dispatch(update, context):
         if action == "lifecycle" and isinstance(service, AccountDesktop):
             from bot.account_lifecycle import manage_accounts
             return await manage_accounts(update, context, panel, *args)
+        if action == "account_options" and isinstance(service, AccountDesktop):
+            from bot.conversation_accounts import account_options
+            return await account_options(update, context, panel, *args)
         if action == "accounts":
             return await show_accounts(update, context, *args)
         if action in ("charts", "chart"):

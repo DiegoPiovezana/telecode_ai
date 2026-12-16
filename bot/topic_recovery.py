@@ -66,7 +66,7 @@ def progress_text(forum, owner, group, row):
         lines += ["", numbers, "▰" * filled + "▱" * (10 - filled)]
     retry = max(0, state.get("retry", 0) - time.time())
     if group.get("audit_pause"):
-        detail = "⏸ Leitura pausada. No privado do bot, abra /topicos → Administrar grupo → Retomar leitura."
+        detail = "⏸ Leitura pausada. No privado do bot, abra /topicos → Administrar grupo → Históricos e nomes → Retomar leitura."
     elif not preferences(forum.gate, owner, forum.scope).get("auto_restore", True):
         detail = "⏸ Ative a retomada automática em Permissões no privado do bot."
     elif (group.get("job") or {}).get("queue"):

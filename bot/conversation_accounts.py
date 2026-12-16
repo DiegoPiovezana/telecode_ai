@@ -161,8 +161,6 @@ async def show_routes(update, context, page, panel, *, permissions=False):
                      "A conta do Desktop continua a mesma.")
     else:
         lines.append("\nToque em Adicionar conta e conclua o login no PC.")
-    from bot.exclusive import PRIVATE
-    buttons.append(PRIVATE)
     if previous and selected:
         if service.exclusive(owner, previous.thread_id):
             lines.extend(["", "🔒 Conversa exclusiva · a conta não pode ser alterada."])
@@ -172,21 +170,39 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     toggle = "⏸ Desativar troca automática" if enabled else "🔁 Ativar troca automática"
     buttons.append((toggle, ("switch", scope, project, not enabled)))
-    buttons.extend(account_tools(service, owner))
     from bot.account_lifecycle import archived_routes
     archived = archived_routes(service, owner)
+    if archived:
+        lines.insert(2, f"📦 Arquivadas · {len(archived)}")
+    if rows and not previous:
+        label, key = order_button(priority, "accounts")
+        buttons.append((label, NAV[key]))
+    buttons.extend([("➕ Adicionar conta", ("login_options", scope)),
+                    ("⚙️ Opções de contas", ("account_options", page))])
+    buttons.extend([("🔄 Atualizar contas", ("accounts",)), USAGE, HOME])
+    await panel(update, context, "\n".join(lines), buttons)
+
+
+async def account_options(update, context, panel, page):
+    from bot.account_lifecycle import archived_routes
+    from bot.exclusive import PRIVATE
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    rows = service.routes(owner)
+    archived = archived_routes(service, owner)
+    buttons = [button for button in account_tools(service, owner) if button[1][0] != "login_options"]
+    if rows:
+        buttons.extend([PRIVATE, ("🔐 Permissões do projeto", ("permissions", 0))])
     if rows or archived:
         buttons.append(("🗃 Gerenciar contas", ("lifecycle",)))
     if archived:
-        lines.insert(2, f"📦 Arquivadas · {len(archived)}")
         buttons.append(("📦 Arquivadas", ("lifecycle", "list", True)))
-    if rows:
-        if not previous:
-            label, key = order_button(priority, "accounts")
-            buttons.append((label, NAV[key]))
-        buttons.append(("🔐 Permissões do projeto", ("permissions", 0)))
-    buttons.extend([("🔄 Atualizar contas", ("accounts",)), USAGE, HOME])
-    await panel(update, context, "\n".join(lines), buttons)
+    return await panel(update, context,
+        f"⚙️ Opções de contas\n📁 {service.project.name[:60]}\n\n"
+        f"👤 Ativas · {len(rows)}\n📦 Arquivadas · {len(archived)}\n\n"
+        "Em Gerenciar contas, escolha o perfil para arquivar ou remover." if rows or archived else
+        "⚙️ Opções de contas\n\nAdicione uma conta em /accounts para começar.",
+        buttons + [("↩️ Voltar às contas", ("accounts", page)), HOME])
 
 
 async def switch_setting(update, context, panel, action, scope, key, enabled):

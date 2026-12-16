@@ -100,7 +100,6 @@ class Browse:
     account: str = ""
     state: str = ""
     page: int = 0
-    manage: bool = False
 
 
 def state_of(forum, number, row, labels, check_pending):
@@ -138,6 +137,31 @@ def browse(forum, items, labels, selection, active, active_name):
         if selection.state and state_of(forum, num, row, labels, check_pending) != selection.state:
             continue
         yield topic, row, label, name
+
+
+async def manage_link(forum, update, context, key, selection, topic, version, labels, heading):
+    owner = update.effective_user.id
+    row = forum.binding(owner, key, topic, version)
+    saved = row["saved"]
+    tid = saved["thread_id"]
+    current = context.user_data.get("selected") == tid
+    title = forum.topic_name(topic, context.user_data.get("active_name") if current else None)
+    account = labels.get(saved["account"], "Revogada")
+    lines = [heading, "", "💬 " + title, "👤 " + account, ""]
+    buttons = []
+    if row.get("recovery"):
+        lines.append("🔒 Envio bloqueado até a liberação do histórico.")
+    elif forum.desktop.exclusive(owner, tid):
+        lines.append("🔒 Conversa exclusiva desta conta.")
+    elif current:
+        lines.append("Para mudar a conta, confira o destino na próxima tela.")
+        buttons.append(("👤 Atualizar conta", ("topics_preview", key, topic, version)))
+    else:
+        lines.append("Para atualizar a conta, escolha o perfil em /accounts e abra esta conversa em /chats.")
+    buttons += [("🔓 Desvincular tópico", ("topics_remove", key, topic, version)),
+                ("↩️ Voltar aos vínculos", ("topics_dir_manage", key, selection)),
+                ("↩️ Voltar à lista", ("topics_dir_list", key, selection))]
+    return await panel(update, context, "\n".join(lines), buttons)
 
 
 async def controls(update, context, key, action, args, labels, items, heading):

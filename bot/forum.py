@@ -559,7 +559,7 @@ class Forum:
                 raise DesktopError(STALE)
             group = dict(group, audit_pause=pause, audit_epoch=secrets.token_hex(12))
             self.save(owner, group)
-        if action.startswith("topics_dir_") or action in ("topics_admin", "topics_names"):
+        if action.startswith("topics_dir_") or action in ("topics_admin", "topics_names", "topics_safety", "topics_history", "topics_new", "topics_groups"):
             self.binding(owner, args[0])
         if action == "topics_dir_open":
             group = await self.check(owner, key)
@@ -624,7 +624,12 @@ class Forum:
         from bot.topic_directory import PAGE, STATES, browse, controls
         from bot.topic_sync import MODES
         from bot.history_audit import progress as audit_progress
-        admin = action in ("topics_admin", "topics_copy_apply", "topics_audit")
+        admin = action == "topics_admin"
+        history = action in ("topics_history", "topics_audit")
+        safety = action in ("topics_safety", "topics_copy_apply")
+        back_admin = ("↩️ Administração", ("topics_admin", key))
+        if action == "topics_groups":
+            return await panel(update, context, "🗂 Trocar de grupo\n\nEscolha outro grupo do projeto.", links + [TOPICS])
         mode = group.get("sync", "assist")
         tid = context.user_data.get("selected")
         items = list(group["topics"].items())
@@ -642,11 +647,14 @@ class Forum:
             status = audit_progress(group)
             if status:
                 lines += status
-                if admin:
+                if history:
                     pause = not group.get("audit_pause")
                     buttons.append(("⏸ Pausar leitura" if pause else "▶️ Retomar leitura",
                                     ("topics_audit", key, group.get("audit_epoch"), pause)))
-                    buttons.append(("🔄 Atualizar progresso", ("topics_admin", key)))
+                    buttons.append(("🔄 Atualizar progresso", ("topics_history", key)))
+            if history:
+                buttons.append(("🔄 Buscar nomes no Codex", ("topics_names", key)))
+                return await panel(update, context, "\n".join(lines), buttons + [back_admin, TOPICS])
             if group.get("job"):
                 from bot.topic_import import progress
                 job = group["job"]
@@ -657,36 +665,53 @@ class Forum:
                               f"🕓 Pendências · {len(job.get('pending', {}))}"]
                     if job.get("reason"):
                         lines.append(job["reason"])
-        if admin or plain:
-            if not plain:
-                lines.extend(["", "⚙️ Administração do grupo"])
-                buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
-                                ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
-                                ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
-                                 ("topics_import", key)),
-                                ("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key)))])
+        if admin and not plain:
+            buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
+                            ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
+                            ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
+                             ("topics_import", key)),
+                            ("📚 Históricos e nomes", ("topics_history", key)),
+                            ("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key))),
+                            ("🛡 Segurança do grupo", ("topics_safety", key))])
+            return await panel(update, context, "\n".join(lines), buttons + [TOPICS, HOME])
+        if safety:
+            lines = [lines[0], "", "🛡 Segurança do grupo"]
+            if notice:
+                lines.extend(["", notice])
             if security.policy.level:
                 lines.append("🔒 Cópia protegida pelo Windows")
             else:
                 copying = group.get("allow_group_copy") is True
                 buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
                                 ("topics_copy", key, group.get("copy_revision"), not copying)))
+            if plain and items:
+                number, row = items[0]
+                buttons.append(("🔓 Desvincular conversa", ("topics_remove", key, int(number), row["version"])))
             buttons.append(("🔓 Desvincular grupo", ("topics_remove", key)))
-            if not plain:
-                return await panel(update, context, "\n".join(lines), buttons + [TOPICS, HOME])
+            return await panel(update, context, "\n".join(lines), buttons + ([TOPICS] if plain else [back_admin, TOPICS]))
+        if action == "topics_dir_item":
+            from bot.topic_directory import manage_link
+            return await manage_link(self, update, context, key, *args[1:], labels, lines[0])
         selection = await controls(update, context, key, action, args, labels, items, lines[0])
         if selection is None:
             return
         matches = list(browse(self, items, labels, selection, tid, context.user_data.get("active_name")))
         page = min(selection.page, max(0, (len(matches)-1)//PAGE))
-        manage = selection.manage or plain
+        selection = replace(selection, page=page)
         visible = matches[page*PAGE:page*PAGE+PAGE]
-        if action == "topics_dir_open" and not plain:
-            buttons = [(f"💬 {label[:38]} · {labels.get(row['saved']['account'], 'Revogada')[:20]}",
-                        ("topic_url", group["chat"], topic)) for topic, row, label, _ in visible]
+        if action in ("topics_dir_open", "topics_dir_manage") and not plain:
+            opening = action == "topics_dir_open"
+            for topic, row, label, _ in visible:
+                account = labels.get(row["saved"]["account"], "Revogada")
+                target = (("topic_url", group["chat"], topic) if opening else
+                          ("topics_dir_item", key, selection, topic, row["version"]))
+                buttons.append((f"💬 {label[:38]} · {account[:20]}", target))
+            prompt = ("💬 Abrir no Telegram\nA seleção do privado será mantida." if opening else
+                      "🛠 Gerenciar vínculos\nEscolha um tópico para atualizar a conta ou desvincular.")
+            if not buttons:
+                prompt = "Nenhum tópico corresponde aos filtros atuais."
             buttons.append(("↩️ Voltar à lista", ("topics_dir_list", key, selection)))
-            return await panel(update, context, lines[0] + "\n\n💬 Abrir no Telegram\n"
-                               "A seleção do privado será mantida.", buttons)
+            return await panel(update, context, lines[0] + "\n\n" + prompt, buttons)
         if not plain and size:
             buttons.extend([("🔎 Pesquisar", ("topics_dir_find", key, selection)),
                             ("🎛 Filtros", ("topics_dir_filters", key, selection))])
@@ -703,24 +728,22 @@ class Forum:
             if not matches:
                 lines.extend(["", "Nenhum tópico encontrado."])
             else:
-                if not manage and group["chat"] < -10**12:
+                if group["chat"] < -10**12:
                     buttons.append(("↗️ Abrir tópico", ("topics_dir_open", key, selection)))
-                buttons.append(("↩️ Voltar à lista" if manage else "🛠 Gerenciar vínculos",
-                                ("topics_dir_list", key, replace(selection, page=page, manage=not manage))))
+                buttons.append(("🛠 Gerenciar vínculos", ("topics_dir_manage", key, selection)))
         from core.telegram_settings import exclusive_chats
         exclusive = set(exclusive_chats(self.gate, owner, self.scope).values())
         for topic, row, label, name in visible:
             saved = row["saved"]
             label = label or "Conversa do grupo"
-            short = label[:26] + ("…" if len(label) > 26 else "")
             lines.extend(["", "💬 " + label[:64]])
             if row.get("recovery"):
                 lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
                              else "🔒 Histórico pendente · envio bloqueado")
             elif saved["thread_id"] in exclusive:
                 lines.append("🔒 Exclusiva desta conta")
-            elif manage and tid == saved["thread_id"]:
-                buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
+            elif plain and tid == saved["thread_id"]:
+                buttons.append(("👤 Atualizar conta",
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
             if row.get("priority"):
@@ -728,26 +751,34 @@ class Forum:
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])
-            if manage:
-                buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))
         if not plain:
             missing = sum(int(num) not in self.topic_names and int(num) not in self.linked_titles
                           for num, _ in items)
             if missing:
-                lines += ["", f"🏷 Nomes a confirmar · {missing}"]
-                buttons.append(("🔄 Buscar nomes no Codex", ("topics_names", key)))
-            buttons.append(("⚙️ Administrar grupo", ("topics_admin", key)))
-        if not plain or not size:
-            buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
-                            ("topics_pick_search", key)))
+                lines += ["", f"🏷 Nomes a confirmar · {missing}", "Administrar grupo → Históricos e nomes"]
+            buttons.extend([("➕ Novo tópico", ("topics_new", key)), ("⚙️ Administrar grupo", ("topics_admin", key))])
+        else:
+            if not size:
+                buttons.append(("🔎 Pesquisar e vincular", ("topics_pick_search", key)))
+            buttons.append(("🛡 Segurança do grupo", ("topics_safety", key)))
         found = any(row["saved"]["thread_id"] == tid for _, row in items)
-        if tid and not found and not (group.get("plain") and group["topics"]):
+        if tid and not found and not (plain and size):
             if request and request[2] and str(request[2]) not in group["topics"]:
                 buttons.insert(0, ("🔗 " + self.link_label(request[2]), ("topics_preview", key, request[2], request[4])))
-            buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
+            if plain:
+                buttons.insert(0, ("🔗 Vincular conversa ao grupo", ("topics_preview", key, None, None)))
+        if action == "topics_new" and not plain:
+            options = [("🔎 Buscar conversa", ("topics_pick_search", key))]
+            if tid and not found:
+                options.insert(0, ("➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
+            return await panel(update, context, lines[0] + "\n\n➕ Novo tópico\n"
+                               "Escolha uma conversa do projeto. Para vincular um tópico existente, "
+                               "envie /vincular dentro dele.", options + [CHATS, TOPICS])
         if not plain and not size:
             lines.extend(["", "Para usar uma conversa existente, envie /vincular no tópico livre."])
-        buttons += links + [CHATS, HOME]
+        if links:
+            buttons.append(("🗂 Trocar de grupo", ("topics_groups", key)))
+        buttons += [CHATS, HOME]
         await panel(update, context, "\n".join(lines), buttons)
 
     async def refresh_usage(self, owner, scope, balances, started):

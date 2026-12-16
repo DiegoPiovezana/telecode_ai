@@ -62,6 +62,26 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await dispatch(self.update, self.ctx)
         return query.edit_message_text.await_args
 
+    async def account_options(self, page=None):
+        page = page or await self.command("/accounts")
+        return await self.click(self.keys(page)["⚙️ Opções de contas"])
+
+    async def test_account_options_separate_tools_without_changing_selection(self):
+        await self.enter()
+        route = self.service.route
+        page = await self.command("/accounts")
+        self.assertIn("➕ Adicionar conta", self.keys(page))
+        self.assertNotIn("🗃 Gerenciar contas", self.keys(page))
+        self.assertNotIn("✏️ Apelidos", self.keys(page))
+        options = await self.account_options(page)
+        self.assertNotIn("@", options.args[0])
+        self.assertIn("🎯 Prazos de consumo", self.keys(options))
+        self.assertIn("🔒 Conversas exclusivas", self.keys(options))
+        back = await self.click(self.keys(options)["↩️ Voltar às contas"])
+        self.assertIn("👤 Minhas contas", back.args[0])
+        self.assertEqual(self.service.route, route)
+        self.b.start_turn.assert_not_called()
+
     async def enter(self):
         return await self.click(self.keys(await self.command("/chats"))["Original"])
 
@@ -70,7 +90,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         from core.usage_profiles import read_catalog
         await self.enter()
         active = self.service.route
-        page = await self.click(self.keys(await self.command("/accounts"))["🗃 Gerenciar contas"])
+        page = await self.click(self.keys(await self.account_options())["🗃 Gerenciar contas"])
         page = await self.click(self.keys(page)[active.title])
         page = await self.click(self.keys(page)["📦 Arquivar"])
         confirm = self.keys(page)["Confirmar"]
@@ -84,7 +104,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await self.service.choose(42, active)
         archived, = archived_routes(self.service, 42)
         self.assertEqual(archived.profile_id, active.profile_id)
-        page = await self.click(self.keys(await self.command("/accounts"))["📦 Arquivadas"])
+        page = await self.click(self.keys(await self.account_options())["📦 Arquivadas"])
         page = await self.click(self.keys(page)[archived.title])
         page = await self.click(self.keys(page)["↩️ Restaurar"])
         await self.click(self.keys(page)["Confirmar"])
@@ -94,7 +114,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_remove_requires_confirmation_and_warns_on_logout_failure(self):
         from bot.account_lifecycle import change
         route = next(r for r in self.service.routes(42) if not r.granted)
-        page = await self.click(self.keys(await self.command("/accounts"))["🗃 Gerenciar contas"])
+        page = await self.click(self.keys(await self.account_options())["🗃 Gerenciar contas"])
         page = await self.click(self.keys(page)[route.title])
         page = await self.click(self.keys(page)["🗑 Remover"])
         self.assertIn(route, self.service.routes(42))
@@ -213,14 +233,18 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             privacy = await self.click(self.keys(page)["🔐 Permissões"])
             self.assertIn("🛡 Central de Segurança", self.keys(privacy))
             self.assertNotIn("📋 Permitir cópia e encaminhamento", self.keys(privacy))
-            self.assertNotIn("👁 Ativar prévias", self.keys(privacy))
+            alerts = await self.click(self.keys(privacy)["🔔 Alertas do Desktop"])
+            self.assertNotIn("👁 Ativar prévias", self.keys(alerts))
+            self.assertIn("🔔 Avisos de resets", self.keys(alerts))
             self.assertFalse(copy_allowed(self.gate, 42))
         self.assertTrue(copy_allowed(self.gate, 42))
 
     async def test_monitor_and_public_summary_controls(self):
         menu = self.keys(await self.command("/menu"))
         privacy = await self.click(menu["🔐 Permissões"])
-        hidden = await self.click(self.keys(privacy)["🙈 Ocultar resumos"])
+        self.assertNotIn("🙈 Ocultar resumos", self.keys(privacy))
+        monitor = await self.click(self.keys(privacy)["🧠 Acompanhamento"])
+        hidden = await self.click(self.keys(monitor)["🙈 Ocultar resumos"])
         self.assertIn("💭 Mostrar resumos", self.keys(hidden))
         off = await self.click(self.keys(hidden)["⏸ Desativar acompanhamento"])
         self.assertNotIn("💭 Mostrar resumos", self.keys(off))
@@ -262,7 +286,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.b.user = "usr"
         self.a.email = self.b.email
         for page in (await self.click("nav:aliases"), await self.click("nav:privacy"),
-                     await self.click(self.keys(await self.command("/accounts"))["🔐 Permissões do projeto"]),
+                     await self.click(self.keys(await self.account_options())["🔐 Permissões do projeto"]),
                      await self.command("/menu"), await self.enter(), await self.command("envio")):
             self.assertNotIn("@", page.args[0])
             self.assertNotIn("@", str(self.keys(page)))
@@ -415,7 +439,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
 
     async def test_alias_prompt_never_sends_text_and_follows_account(self):
         accounts = await self.command("/accounts")
-        aliases = await self.click(self.keys(accounts)["✏️ Apelidos"])
+        aliases = await self.click(self.keys(await self.account_options(accounts))["✏️ Apelidos"])
         cb = next(v for k, v in self.keys(aliases).items() if "Business" in k)
         self.assertNotIn("@", cb)
         prompt = await self.click(cb)

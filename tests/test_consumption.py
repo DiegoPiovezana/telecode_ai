@@ -26,7 +26,8 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.row = self.accounts[1]
 
     async def options(self):
-        page = await self.click(self.keys(await self.command("/accounts"))["🎯 Prazos de consumo"])
+        options = await self.click(self.keys(await self.command("/accounts"))["⚙️ Opções de contas"])
+        page = await self.click(self.keys(options)["🎯 Prazos de consumo"])
         return self.keys(await self.click(next(v for k, v in self.keys(page).items() if "Business" in k)))
 
     async def test_only_telegram(self):

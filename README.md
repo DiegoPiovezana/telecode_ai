@@ -55,7 +55,7 @@ O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens lon
 
 ## Limites de várias contas
 
-No Telegram privado, abra `/accounts` → **➕ Adicionar conta** e [escolha o navegador ou a cópia do link no PC](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Autorize no computador, escolha o espaço no login oficial e confirme a máscara e o tipo no Windows. Repita para cada espaço. Confira os endereços completos em `/accounts` e defina nomes curtos em **✏️ Apelidos**. Você também pode abrir [configurar_uso.cmd](configurar_uso.cmd) no PC. Use `/usage` ou `/quota` para consultar o saldo disponível de 5h e semanal, os horários de renovação e os resets bancados. A consulta preserva a conta do Desktop e a conversa aberta.
+No Telegram privado, abra `/accounts` → **➕ Adicionar conta** e [escolha o navegador ou a cópia do link no PC](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Autorize no computador, escolha o espaço no login oficial e confirme a máscara e o tipo no Windows. Repita para cada espaço. Confira os endereços completos em `/accounts` e defina nomes curtos em **✏️ Apelidos**, dentro de **Opções de contas** quando o envio estiver habilitado. Você também pode abrir [configurar_uso.cmd](configurar_uso.cmd) no PC. Use `/usage` ou `/quota` para consultar o saldo disponível de 5h e semanal, os horários de renovação e os resets bancados. A consulta preserva a conta do Desktop e a conversa aberta.
 
 As sessões de limites usam perfis separados do Codex com o cofre do Windows. O botão não concede acesso a conversas. Para conferir localmente execute `.\.venv\Scripts\python.exe run.py --usage-check`. Veja os [comandos e as etapas de login](COMANDOS.md) e as [proteções e limitações](LIMITES.md).
 
