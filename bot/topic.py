@@ -90,6 +90,7 @@ class Topic:
 
     def _remember_title(self, digest):
         row = self.validate()
+        self.forum.topic_names[self.topic] = self.name
         group = self.forum.group
         topics = {**group["topics"], str(self.topic): dict(row, title_hash=digest)}
         self.forum.save(self.owner, dict(group, topics=topics))
@@ -273,7 +274,7 @@ class Topic:
             logger.warning("Envio do tópico interrompido (%s)", type(exc).__name__)
             if self.scope == self.forum.scope:
                 await self.forum.private(self.owner,
-                    f"⚠️ Confira o tópico {self.topic}\n\nUse /status e /refresh antes de repetir o pedido.")
+                    f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e /refresh antes de repetir o pedido.")
 
     async def watch_release(self):
         # Somente leitura. Nenhuma autorização de restauração sai do privado.

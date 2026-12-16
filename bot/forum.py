@@ -111,6 +111,7 @@ class Forum:
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
         self.sessions = {}
+        self.topic_names = {}
         self.recovery_due = {}
         self.release_watches = {}
         self.recovery_panels = {}
@@ -127,6 +128,7 @@ class Forum:
         self.recovery_panels.clear()
         self.release_watches.clear()
         self.offers.clear()
+        self.topic_names.clear()
         self.focus = None
         self.group = self.scope = self.request = None
         for session in self.sessions.values():
@@ -174,7 +176,22 @@ class Forum:
         self.sessions.clear()
         self.request = None
         self.offers.clear()
+        self.topic_names.clear()
         self.save(owner, None)
+
+    def topic_name(self, topic, fallback=None):
+        session = self.sessions.get(topic)
+        name = self.topic_names.get(topic) or fallback or (session and session.name)
+        if name:
+            return title_forum(name)
+        row = (self.group or {}).get("topics", {}).get(str(topic))
+        if row and not self.group.get("plain"):
+            return "Conversa · " + row["saved"]["thread_id"][-8:]
+        return ""
+
+    def link_label(self, topic):
+        name = self.topic_name(topic)
+        return "Vincular ao tópico · " + name[:36] if name else "Vincular ao tópico solicitado"
 
     def binding(self, owner, key, topic=None, version=None):
         group = self.load(owner)
@@ -358,6 +375,8 @@ class Forum:
         self.save(owner, dict(group, topics={**topics, str(topic): row}, origins=reservations,
                               uncertain=[tid for tid in group.get("uncertain", []) if tid != view.thread_id]))
         self.offers.pop(topic, None)
+        if created_here and not group.get("plain"):
+            self.topic_names[topic] = title
         if recovery:
             from bot.topic_recovery import pin
             try:
@@ -376,7 +395,7 @@ class Forum:
             return "⚠️ Tópico vinculado. Use /refresh nele para tentar fixar novamente."
         if group.get("plain"):
             return f"✅ Conversa vinculada ao grupo · {title}"
-        return f"✅ Tópico {topic} vinculado · {title}\nAbra o fixado no grupo para continuar."
+        return f"✅ Tópico vinculado · {self.topic_name(topic, title)}\nAbra o fixado no grupo para continuar."
 
     def pause_sync(self):
         for child in self.children.values():
@@ -507,10 +526,9 @@ class Forum:
             self.binding(owner, *args)
             dest = "grupo e todos os vínculos"
             if len(args) > 1:
-                dest = "conversa do grupo" if group.get("plain") else f"tópico #{args[1]}"
-                session = self.sessions.get(args[1])
-                if session and session.name:
-                    dest += " · " + title_forum(session.name)
+                dest = "conversa do grupo" if group.get("plain") else "tópico"
+                if name := self.topic_name(args[1]):
+                    dest += " · " + name
             return await panel(update, context,
                                f"🔓 Desvincular {dest}?\n\nAs mensagens e os fixados já publicados permanecem no Telegram.",
                                [("Desvincular", ("topics_drop", *args)), TOPICS])
@@ -537,7 +555,7 @@ class Forum:
                 raise DesktopError(STALE)
             title = title_forum(context.user_data["active_name"])
             verb = ("Vincular conversa ao grupo" if group.get("plain") else
-                    "Criar tópico" if not topic else f"Vincular ao tópico {topic}")
+                    "Criar tópico" if not topic else self.link_label(topic))
             await self.check(owner, key)
             return await panel(update, context,
                 f"🗂 {verb}?\n\n💬 {title}\n👤 {self.desktop.route.title}\n🗂 {self.group_name}\n\n"
@@ -609,7 +627,7 @@ class Forum:
             name = session.name if session else None
             if tid == saved["thread_id"]:
                 name = context.user_data.get("active_name") or name
-            label = title_forum(name) if name else "Tópico #" + number if not plain else "Conversa do grupo"
+            label = self.topic_name(topic, name) or ("Conversa do grupo" if plain else "Tópico vinculado")
             short = label[:26] + ("…" if len(label) > 26 else "")
             if row.get("recovery"):
                 lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
@@ -619,12 +637,12 @@ class Forum:
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
             lines.extend(["", "💬 " + label[:64], "👤 " + account])
-            if not plain and name:
-                lines.append("ID do tópico · " + number)
+            if not plain and name and title_forum(name) != label:
+                lines.append("Conversa · " + title_forum(name)[:64])
             buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))
         if tid and not found and not (group.get("plain") and group["topics"]):
             if request and request[2] and str(request[2]) not in group["topics"]:
-                buttons.insert(0, (f"🔗 Vincular ao tópico {request[2]}", ("topics_preview", key, request[2], request[4])))
+                buttons.insert(0, ("🔗 " + self.link_label(request[2]), ("topics_preview", key, request[2], request[4])))
             buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
         if not plain:
             lines.extend(["", "Para usar uma conversa existente, envie /vincular no tópico livre."])
@@ -676,7 +694,15 @@ class Forum:
         if not query and group and not group.get("plain"):
             created = getattr(message, "forum_topic_created", None)
             edited = getattr(message, "forum_topic_edited", None)
+            reply = getattr(message, "reply_to_message", None)
+            origin = getattr(reply, "forum_topic_created", None)
+            if (topic and origin and reply.message_id == topic and reply.chat_id == chat
+                    and topic not in self.topic_names):
+                self.topic_names[topic] = title_forum(origin.name)
+            if edited and topic and getattr(edited, "name", None):
+                self.topic_names[topic] = title_forum(edited.name)
             if created and message.from_user and message.from_user.id == owner:
+                self.topic_names[topic or message.message_id] = title_forum(created.name)
                 from bot.topic_origin import incoming
                 return await incoming(self, owner, topic or message.message_id, created.name)
             if edited or getattr(message, "forum_topic_closed", None):

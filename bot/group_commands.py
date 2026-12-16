@@ -76,7 +76,7 @@ async def account(topic):
     forum.binding(owner, topic.key, topic.topic, topic.version)
     code = f"ga:{topic.chat}:{topic.topic}:{topic.version}"
     button = InlineKeyboardButton("👤 Escolher conta", callback_data=code)
-    where = "" if group.get("plain") else f"Tópico {topic.topic} · "
+    where = "" if group.get("plain") else f"💬 {forum.topic_name(topic.topic) or 'Tópico vinculado'}\n"
     text = (f"👤 {name}\n📁 {forum.desktop.project.name}\n\n{where}🗂 {forum.group_name}\n\n"
             "A troca vale só para esta conversa.")
     await send_panel(forum.bot, text, chat_id=owner, protect_content=not copy_allowed(forum.gate, owner),
@@ -105,7 +105,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     current = routes.get(old["account"])
     available = [r for r in routes.values() if r != current]
     heading = (f"📁 {forum.desktop.project.name} · 🗂 {forum.group_name}" +
-               ("" if group.get("plain") else f" · Tópico {topic}") +
+               ("" if group.get("plain") else f"\n💬 {forum.topic_name(topic) or 'Tópico vinculado'}") +
                "\n👤 Atual · " + (current.title if current else "Indisponível"))
 
     def action(*args):

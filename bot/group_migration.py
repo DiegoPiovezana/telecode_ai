@@ -170,9 +170,8 @@ async def menu(forum, update, context, links, action, *args):
         for num, row in list(rows.items())[page*8:page*8+8]:
             saved = row["saved"]
             label = labels.get(saved["account"], "Verificar conta")
-            session = forum.sessions.get(int(num))
-            text = (session.name if session else None) or "Conversa " + saved["thread_id"][-8:]
-            buttons.append((f"💬 {num} · {text[:25]} · {label}", ("topics_m_review", token, num)))
+            text = forum.topic_name(int(num)) or "Conversa · " + saved["thread_id"][-8:]
+            buttons.append((f"💬 {text[:25]} · {label}", ("topics_m_review", token, num)))
         if page:
             buttons.append(("Anteriores", ("topics_m_page", token, page-1)))
         if len(rows) > (page+1)*8:
@@ -257,6 +256,7 @@ async def apply(forum, owner, context, number, expected, saved, title):
             root.children[dest] = forum
     root.focus = dest
     forum.sessions.clear()
+    forum.topic_names.clear()
     forum.group, forum.chat, forum.request = new, dest, None
     from bot.group_commands import register, unregister
     if dest != group["chat"]:

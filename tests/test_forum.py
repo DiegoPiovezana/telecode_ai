@@ -264,8 +264,8 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.prepare_other()
         await self.group("/vincular", topic=33)
         page = await self.command("/topicos")
-        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico 33"])
-        await self.click(self.keys(preview)["Vincular ao tópico 33"])
+        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico solicitado"])
+        await self.click(self.keys(preview)["Vincular ao tópico solicitado"])
         second = self.forum.sessions[33]
         self.assertIsNot(first.service, second.service)
         self.assertIs(first.service._lock, second.service._lock)
@@ -361,7 +361,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.command("/refresh")
         page = await self.command("/topicos")
         preview = await self.click(self.keys(page)["👤 Atualizar conta · Original"])
-        await self.click(self.keys(preview)["Vincular ao tópico 12"])
+        await self.click(self.keys(preview)["Vincular ao tópico · Original"])
         second = self.forum.sessions[12]
         self.assertIsNot(first, second)
         self.assertEqual(second.pinned, first.pinned)
@@ -648,7 +648,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
     async def migration_confirmation(self, number):
         page = await self.command("/topicos")
         buttons = self.keys(page)
-        pick = next(value for label, value in buttons.items() if label.startswith(f"💬 {number} ·"))
+        actions = self.ctx.user_data["panel"][2]
+        pick = next(value for label, value in buttons.items()
+                    if label.startswith("💬 ") and actions[int(value.split(":")[-1])][-1] == str(number))
         review = await self.click(pick)
         return self.keys(review)["✅ Confirmar migração"]
 
@@ -682,8 +684,8 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.prepare_other()
         await self.group("/vincular", topic=33)
         page = await self.command("/topicos")
-        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico 33"])
-        await self.click(self.keys(preview)["Vincular ao tópico 33"])
+        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico solicitado"])
+        await self.click(self.keys(preview)["Vincular ao tópico solicitado"])
         saved = self.forum.group["topics"]["33"]["saved"]
         self.info.is_forum = False
         await self.click(await self.migration_confirmation(33))
@@ -801,6 +803,32 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             get.assert_awaited_once_with(session.service, 42, self.scope, session.view, session.service.route)
             self.assertIn("Aguarde", list(self.sent.values())[-1]["text"])
 
+    async def test_request_uses_topic_creation_message(self):
+        await self.authorize()
+        await self.enter()
+        update = self.incoming("/vincular", topic=33)
+        update.message.reply_to_message = NS(message_id=33, chat_id=self.info.id,
+                                             forum_topic_created=NS(name="Equipe Azul"))
+        await self.dispatch_group(update)
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["🔗 Vincular ao tópico · Equipe Azul"])
+        self.assertIn("Vincular ao tópico · Equipe Azul", self.keys(preview))
+
+    async def test_renamed_topic_across_panels(self):
+        await self.create()
+        update = self.incoming(None)
+        update.message.forum_topic_edited = NS(name="Equipe   Azul")
+        await self.dispatch_group(update)
+        page = await self.command("/topicos")
+        self.assertIn("💬 Equipe Azul", page.args[0])
+        self.assertIn("Conversa · Original", page.args[0])
+        await self.group("/account")
+        private = list(self.sent.values())[-2]
+        self.assertIn("💬 Equipe Azul", private["text"])
+        self.assertNotIn("Tópico 12", private["text"])
+        self.forum.reset()
+        self.assertFalse(self.forum.topic_names)
+
     async def test_account_scoped_private_confirmation(self):
         first = await self.create()
         await self.service.permission(42, self.service.routes(42)[0], True)
@@ -913,7 +941,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.command("/topicos")
         self.assertIn("1 tópico vinculado", page.args[0])
         self.assertIn("\n\n💬 Original\n👤 Conta 2", page.args[0])
-        self.assertIn("ID do tópico · 12", page.args[0])
+        self.assertNotIn("ID do tópico", page.args[0])
         picker = await self.click(self.keys(page)["➕ Novo tópico · buscar conversa"])
         self.assertIn("Cada uma terá seu próprio tópico", picker.args[0])
         self.assertIn("🕓 Listar recentes", self.keys(picker))
