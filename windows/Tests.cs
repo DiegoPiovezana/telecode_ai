@@ -138,6 +138,10 @@ namespace Telecode {
                 frame.Measure(new Size(834, 571));
                 frame.Arrange(new Rect(0,0,834,571));
                 frame.UpdateLayout();
+                var logo = frame.FindName("AppLogo") as System.Windows.Controls.Image;
+                if (logo == null || logo.Source != icon || !logo.SnapsToDevicePixels || !logo.UseLayoutRounding ||
+                    RenderOptions.GetBitmapScalingMode(logo) != BitmapScalingMode.HighQuality)
+                    throw new InvalidDataException("Unexpected sidebar logo rendering");
                 var img = new RenderTargetBitmap(834,571,96,96,PixelFormats.Pbgra32);
                 img.Render(frame);
                 var png = new PngBitmapEncoder();
