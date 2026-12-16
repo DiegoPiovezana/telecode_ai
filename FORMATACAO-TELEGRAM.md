@@ -54,6 +54,8 @@ Use uma única separação entre blocos. Em listas repetidas, evite acrescentar 
 
 Siga o [exemplo compacto de limites](LIMITES.md#o-que-aparece). Use barras de 10 segmentos no compacto e 20 nos detalhes. Mantenha o percentual numérico junto da barra. Omita apenas resets confirmados como zero. Com a semana zerada, mostre só a renovação semanal na prévia. O detalhe mantém as duas janelas.
 
+Nos detalhes de limites, use uma quebra explícita entre assuntos, inclusive antes do título da tabela e depois da tabela. Alguns clientes quase não separam parágrafos. Mantenha barra, saldo e renovação juntos e preserve o espaçamento compacto na prévia.
+
 Use `EXPAND` apenas para seções recolhíveis geradas pelo bot em `/usage`. O texto anterior precisa bastar para decidir qual conta usar. A alternativa sem Rich Text oferece o botão Detalhado. Verifique a tabela de metas com e sem ritmo observado e não inclua dados de outras contas nos grupos.
 
 ## Respostas do Codex e histórico

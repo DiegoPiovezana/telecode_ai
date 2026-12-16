@@ -156,13 +156,15 @@ def accounts_html(text):
     return "".join(html)
 
 
-def _limit_fields(text):
-    """Um parágrafo por assunto. Não empilhar margens de títulos e quebras."""
+def _limit_fields(text, *, spaced=False):
+    """Nos detalhes, preservar o intervalo entre assuntos mesmo em clientes sem margens."""
     html = []
     for part in text.strip().split("\n\n"):
         lines = part.strip().splitlines()
         if not lines:
             continue
+        if html and spaced:
+            html.append("<br>")
         if (len(lines) >= 3 and lines[0].startswith(("⏳ 5h · ", "📆 Semanal · "))
                 and lines[1].startswith(("█", "░"))):
             name, amount = lines[0].split(" · ", 1)
@@ -187,17 +189,18 @@ def _limit_section(rest):
     if marker:
         label, _, expanded = extra.partition("\n")
         return (_limit_fields(preview) + "<details><summary>" + literal(label) + "</summary>"
-                + _limit_fields(expanded) + "</details>")
+                + _limit_fields(expanded, spaced=True) + "</details>")
     lines = rest.splitlines()
     start = next((i for i, line in enumerate(lines)
                   if line in ("🎯 Meta de consumo semanal", "🎯 Sem tempo útil até o prazo")), None)
+    spaced = any(line.startswith(("█", "░", "📊 Capacidade geral")) for line in lines)
     if start is None:
-        return _limit_fields(rest)
+        return _limit_fields(rest, spaced=spaced)
     end = next((i for i in range(start+1, len(lines))
                 if lines[i].startswith(("⚠", "🧠", "📊 Saldo", "📨 "))), len(lines))
-    return (_limit_fields("\n".join(lines[:start]))
+    return (_limit_fields("\n".join(lines[:start]), spaced=True)
             + "<details><summary>🎯 Metas e previsão de consumo</summary>"
-            + _limit_fields("\n".join(lines[start:end])) + "</details>"
+            + _limit_fields("\n".join(lines[start:end]), spaced=True) + "</details>"
             + _limit_fields("\n".join(lines[end:])))
 
 
