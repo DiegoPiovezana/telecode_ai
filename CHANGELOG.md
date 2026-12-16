@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.21.0 · Conta por tópico
+
+- Use /account no tópico para fixar uma conta, trocar ao esgotar ou priorizar a cada pedido.
+- Conversas recuperadas usam o perfil autorizado do tópico. O Desktop mantém a conta ativa.
+- O histórico pode passar por nova verificação antes da primeira liberação.
+
 ## 1.20.0 · Aviso de conversa disponível
 
 - Toque em 🔔 Avisar quando livre ou use /acompanhar no privado ou no tópico. O acompanhamento continua após reiniciar o aplicativo.

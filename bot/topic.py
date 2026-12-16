@@ -229,7 +229,9 @@ class Topic:
         expected, interaction = self.view, self.interaction
         try:
             async with asyncio.timeout(45):
-                result = await self.service.replacement(self.owner, expected, priority=True, after_reply=after_reply)
+                exhausted = self.validate().get("exhausted", False)
+                result = await self.service.replacement(self.owner, expected, priority=not exhausted,
+                                                        exhausted=exhausted, after_reply=after_reply)
         except TimeoutError:
             raise DesktopError("Tempo esgotado ao verificar a prioridade. Confira /usage e /refresh.") from None
         if not result:
@@ -241,7 +243,7 @@ class Topic:
         probe = self.service.topic_session(None)
         probe.route, probe.session = route, view.stamp[1]
         saved = snapshot(probe, self.owner, self.scope, view)
-        updated = self.forum.set_priority(self.owner, self.key, self.topic, self.version, True, saved=saved)
+        updated = self.forum.set_priority(self.owner, self.key, self.topic, self.version, True, saved=saved, exhausted=exhausted)
         updated.use(route, probe.session, view, name)
         updated.next_auto, updated.pinned = self.next_auto, self.pinned
         try:
@@ -270,6 +272,7 @@ class Topic:
         from core.prompt_usage import title
         from core.project_access import indicator
         notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
+                  "🔄 Ao esgotar\n\n" if self.validate().get("exhausted") else
                   "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
         if self.service.exclusive(self.owner, self.tid):
             notice = "🔒 Conversa exclusiva desta conta\n\n"
@@ -419,7 +422,7 @@ class Topic:
             from bot.group_commands import account
             await query.answer()
             self.clear()
-            return await account(self)
+            return await account(self, context)
         if pinned and data in ("topic:open", "topic:status"):
             self.clear()
             await query.answer()
@@ -462,10 +465,13 @@ class Topic:
 
     async def handle(self, context, message, query, command):
         self.interaction += 1
+        if query and (query.data or "").startswith("topic:acct:"):
+            from bot.group_commands import account
+            return await account(self, context, query)
         if not query and command == "/account":
             from bot.group_commands import account
             self.clear()
-            return await account(self)
+            return await account(self, context)
         await self.restore()
         if query:
             return await self.click(context, query, message)

@@ -1279,9 +1279,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("💬 Equipe Azul", page.args[0])
         self.assertIn("Conversa · Original", page.args[0])
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        self.assertIn("💬 Equipe Azul", private["text"])
-        self.assertNotIn("Tópico 12", private["text"])
+        message = list(self.sent.values())[-1]
+        self.assertEqual(message["chat_id"], self.info.id)
+        self.assertIn("💬 Equipe Azul", message["text"])
+        self.assertNotIn("Tópico 12", message["text"])
         self.forum.reset()
         self.assertFalse(self.forum.topic_names)
 
@@ -1291,11 +1292,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         saved = self.forum.group["topics"]["12"]["saved"]
         original = self.service.route
         await self.group("/account")
-        private, group = list(self.sent.values())[-2:]
-        self.assertEqual(private["chat_id"], 42)
+        group = list(self.sent.values())[-1]
         self.assertEqual(group["chat_id"], self.info.id)
-        self.assertNotIn("Conta 1", group["text"])
-        code = private["reply_markup"].inline_keyboard[0][0].callback_data
+        self.assertNotIn("@", group["text"])
+        code = self.private_account_code()
         page = await self.click(code)
         review = await self.click(self.keys(page)[self.service.routes(42)[0].title])
         self.assertIs(first, self.forum.sessions[12])
@@ -1351,8 +1351,54 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
 
     async def priority_menu(self):
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        return await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+        return await self.click(self.private_account_code())
+
+    def private_account_code(self):
+        return f"ga:{self.info.id}:12:{self.forum.sessions[12].version}"
+
+    async def topic_button(self, label):
+        mid = max(self.sent)
+        code = self.keys(NS(kwargs=self.sent[mid]))[label]
+        await self.callback(mid, code)
+        return mid, code
+
+    async def test_local_switch_on_exhaustion_and_fixed(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        await self.group("/account")
+        await self.topic_button("🔄 Trocar ao esgotar")
+        mid, code = await self.topic_button("✅ Ativar nesta conversa")
+        row = self.forum.group["topics"]["12"]
+        self.assertTrue(row["exhausted"])
+        await self.callback(mid, code)
+        self.assertEqual(row, self.forum.group["topics"]["12"])
+        await self.group("com saldo")
+        self.assertEqual(self.forum.sessions[12].service.route.number, 2)
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        await self.group("sem saldo")
+        self.assertEqual(self.forum.sessions[12].service.route.number, 1)
+        self.assertEqual(self.forum.sessions[12].saved["tree"], first.saved["tree"])
+        await self.group("/account")
+        await self.topic_button("📌 Manter a conta atual")
+        self.assertFalse(self.forum.group["topics"]["12"]["priority"])
+        self.assertEqual(self.service.route.number, 2)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_local_manual_account_and_replay(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        count = len(self.sent)
+        await self.group("/account")
+        self.assertEqual(len(self.sent), count + 1)
+        await self.topic_button(self.service.routes(42)[0].title)
+        mid, code = await self.topic_button("✅ Confirmar troca")
+        updated = self.forum.sessions[12]
+        self.assertEqual(updated.service.route.number, 1)
+        self.assertEqual(updated.saved["tree"], first.saved["tree"])
+        await self.callback(mid, code)
+        self.assertIs(self.forum.sessions[12], updated)
+        self.assertEqual(self.service.route.number, 2)
 
     async def test_priority_topic_sorts_granted_accounts_before_paging(self):
         from core.usage_profiles import read_catalog, write_catalog
@@ -1434,8 +1480,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.service.permission(42, self.service.routes(42)[0], True)
         self.a.thread["sessionId"] = "different"
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        page = await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+        page = await self.click(self.private_account_code())
         with self.assertRaises(DesktopError):
             await self.click(self.keys(page)[self.service.routes(42)[0].title])
         self.assertIs(self.forum.sessions[12], first)

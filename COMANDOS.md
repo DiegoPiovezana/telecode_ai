@@ -146,7 +146,7 @@ Ao alterar o apelido pelo Telegram ou pelo Windows, o bot atualiza a conversa, o
 
 ## Prioridade por conversa
 
-No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. Em um grupo, use **/account → Escolher conta** e confirme a preferência no privado. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.
+No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. No tópico, use **/account** e confirme a preferência ali mesmo. Escolha uma conta para fixá-la, **Trocar ao esgotar** para manter a atual até zerar uma janela ou **Sempre usar a mais prioritária** para reavaliar a cada pedido. Somente contas autorizadas para o projeto participam. Conversas exclusivas permanecem fixas. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.
 
 A lista de contas da conversa segue a [prioridade de uso](LIMITES.md#disponibilidade-e-prioridade), mesmo com a visualização alfabética em /usage. A conta exibida é a atual. A cada rascunho e confirmação, o bot confere os saldos das contas autorizadas e a compatibilidade com a conversa original. A prioridade pode mudar com saldo restante. Se mudar durante a revisão, confirme o novo destino. O bot nunca repete o pedido.
 

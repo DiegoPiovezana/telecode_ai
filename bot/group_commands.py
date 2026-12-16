@@ -1,7 +1,8 @@
-"""Sugestões exclusivas do proprietário e troca privada da conta de um único vínculo."""
+"""Sugestões exclusivas do proprietário e troca local da conta de um único vínculo."""
 import asyncio
 import logging
 import time
+import secrets
 from types import SimpleNamespace
 
 from telegram import BotCommand, BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,7 +12,6 @@ from bot.desktop_panels import panel
 from bot.desktop_ui import HOME, send_panel
 from bot.selection import account_proof, snapshot
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import copy_allowed
 from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ COMMANDS = (
     BotCommand("status", "📊 Verificar conversa e envio"),
     BotCommand("model", "🧠 Modelo e esforço deste tópico"),
     BotCommand("usage", "🔋 Limites da conta vinculada"),
-    BotCommand("account", "👤 Ver conta e trocar no privado"),
+    BotCommand("account", "👤 Escolher conta e modo da conversa"),
     BotCommand("vincular", "🔗 Solicitar vínculo no privado"),
     BotCommand("help", "❓ Ajuda do grupo"),
 )
@@ -72,35 +72,58 @@ def labels(forum, owner):
             for route in forum.desktop.routes(owner) if route.granted}
 
 
-async def account(topic):
+async def account(topic, context, query=None):
     forum, owner = topic.forum, topic.owner
-    route = labels(forum, owner).get(topic.saved["account"])
-    name = route.title if route else "Conta indisponível"
-    group = await forum.check(owner, topic.key)
-    row = forum.binding(owner, topic.key, topic.topic, topic.version)
+    await forum.check(owner, topic.key)
+    forum.binding(owner, topic.key, topic.topic, topic.version)
     if forum.desktop.exclusive(owner, topic.tid):
         return await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination,
                                             protect_content=forum.protect(owner),
-                                            text=f"👤 {name}\n\n🔒 Conversa exclusiva\nEsta conta é fixa, mesmo sem saldo.")
-    if row.get("priority"):
-        name += "\n⚡ Prioridade automática"
-    code = f"ga:{topic.chat}:{topic.topic}:{topic.version}"
-    button = InlineKeyboardButton("👤 Escolher conta", callback_data=code)
-    where = "" if group.get("plain") else f"💬 {forum.topic_name(topic.topic) or 'Tópico vinculado'}\n"
-    text = (f"👤 {name}\n📁 {forum.desktop.project.name}\n\n{where}🗂 {forum.group_name}\n\n"
-            "A troca vale só para esta conversa.")
-    await send_panel(forum.bot, text, chat_id=owner, protect_content=not copy_allowed(forum.gate, owner),
-                     reply_markup=InlineKeyboardMarkup([[button]]))
-    await forum.check(owner, topic.key)
-    forum.binding(owner, topic.key, topic.topic, topic.version)
-    await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination, protect_content=forum.protect(owner),
-                                 text=f"👤 {name}\n\nEnviei a opção de troca no privado.")
+                                            text="🔒 Conversa exclusiva\nEsta conta é fixa, mesmo sem saldo.")
+    args = ()
+    if query:
+        entry = getattr(topic, "account_menu", None)
+        if (not entry or entry[0] != query.message.message_id or entry[1] < time.monotonic()
+                or query.data not in entry[2]):
+            return await query.answer("Use /account novamente.")
+        args = entry[2][query.data]
+        topic.account_menu = None
+        await query.answer()
+        if args is None:
+            return
+    topic.account_menu = None
+    topic.clear()
+
+    async def render(_, __, text, buttons):
+        await forum.check(owner, topic.key)
+        actions, rows = {}, []
+        for label, action in buttons:
+            if action[0] != "group_account" and label != "Cancelar":
+                continue
+            forum.binding(owner, topic.key, topic.topic, topic.version)
+            code = "topic:acct:" + secrets.token_hex(12)
+            actions[code] = action[4:] if label != "Cancelar" else None
+            rows.append([InlineKeyboardButton(label, callback_data=code)])
+        message = await send_panel(forum.bot, text, chat_id=topic.chat, message_thread_id=topic.destination,
+                                   protect_content=forum.protect(owner),
+                                   reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+        if rows and message.chat_id == topic.chat and message.message_thread_id == topic.destination:
+            topic.account_menu = message.message_id, time.monotonic() + 600, actions
+
+    update = SimpleNamespace(effective_user=SimpleNamespace(id=owner))
+    try:
+        await choose(update, context, topic.chat, topic.topic, topic.version, *args, render=render)
+    except (DesktopError, TimeoutError, OSError):
+        await forum.check(owner, topic.key)
+        forum.binding(owner, topic.key, topic.topic, topic.version)
+        await render(None, None, "🔒 Troca não confirmada\n\nConfira /status e abra /account novamente.", [])
 
 
-async def choose(update, context, chat, topic, version, page=0, route=None, confirmed=None):
+async def choose(update, context, chat, topic, version, page=0, route=None, confirmed=None, *, render=panel):
     from bot.forum import title_forum
     owner = update.effective_user.id
-    context.user_data.pop("target", None)
+    if render is panel:
+        context.user_data.pop("target", None)
     forum = context.bot_data["forum"].target(owner, chat)
     group = forum.load(owner)
     if not group or group["chat"] != chat:
@@ -123,40 +146,47 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     def action(*args):
         return ("group_account", chat, topic, version, *args)
 
+    mode = ("exhausted" if row.get("exhausted") else "priority") if row.get("priority") else "fixed"
+    heading += "\n" + {"priority":"⚡ Prioridade automática", "fixed":"📌 Conta fixa",
+                       "exhausted":"🔄 Trocar ao esgotar"}[mode]
     if route is None:
         ordered = await ranked_granted(context, forum, owner)
         forum.binding(owner, key, topic, version)
         available = [r for r in ordered if r != current]
         buttons = [(r.title, action(page, r)) for r in available[page*6:page*6+6]]
-        if current and not row.get("native_topic"):
-            buttons.insert(0, (PRIORITY_OFF if row.get("priority") else PRIORITY_ON,
-                               action(page, "priority")))
+        if current and (not row.get("native_topic") or forum.desktop.isolated_topics):
+            modes = [("fixed", PRIORITY_OFF), ("priority", PRIORITY_ON), ("exhausted", "🔄 Trocar ao esgotar")]
+            buttons = [(label, action(page, value)) for value, label in modes if mode != value] + buttons
         if page:
             buttons.append(("Anteriores", action(page-1)))
         if (page+1)*6 < len(available):
             buttons.append(("Próximas", action(page+1)))
         hint = "⚡ Contas por prioridade de uso" if available else "Nenhuma outra conta autorizada neste projeto."
         if row.get("priority"):
-            hint += "\nEscolher uma conta desativa a prioridade automática."
-        if row.get("native_topic"):
+            hint += "\nEscolher uma conta ativa o modo fixo."
+        if row.get("native_topic") and not forum.desktop.isolated_topics:
             hint += "\n🔒 A recuperação exige a sessão original. Prioridade automática indisponível."
-        return await panel(update, context, heading + "\n\n" + hint, buttons + [HOME])
-    if route == "priority":
-        if not current or row.get("native_topic"):
+        return await render(update, context, heading + "\n\n" + hint, buttons + [HOME])
+    if route in ("priority", "fixed", "exhausted"):
+        if not current or mode == route:
             raise DesktopError(STALE)
-        enabled = not row.get("priority")
+        enabled = route != "fixed"
         if enabled and confirmed is None:
-            return await panel(update, context, heading + "\n\n" + PRIORITY_INFO,
-                               [("✅ Ativar nesta conversa", action(page, route, True)), HOME])
+            info = (PRIORITY_INFO if route == "priority" else
+                    "🔄 Ao esgotar o limite de 5h ou semanal, usar a conta autorizada mais prioritária com saldo.")
+            return await render(update, context, heading + "\n\n" + info +
+                                "\n\nO contexto original poderá ser enviado a outras contas autorizadas do projeto.",
+                                [("✅ Ativar nesta conversa", action(page, route, True)), ("Cancelar", ("home",))])
         if enabled and confirmed is not True:
             raise DesktopError(STALE)
-        forum.set_priority(owner, key, topic, version, enabled)
-        text = ("⚡ Prioridade automática ativa. A conta será conferida antes do próximo envio."
-                if enabled else "📌 Esta conversa usará a conta atual.")
-        return await panel(update, context, heading + "\n\n" + text, [HOME])
+        forum.set_priority(owner, key, topic, version, enabled, exhausted=route == "exhausted")
+        text = {"priority":"⚡ Prioridade automática ativa.", "exhausted":"🔄 Troca ao esgotar ativa.",
+                "fixed":"📌 Esta conversa usará a conta atual."}[route]
+        return await render(update, context, text + "\n👤 " + current.title, [HOME])
     if route not in available or available[available.index(route)].title != route.title:
         raise DesktopError(STALE)
     service = forum.desktop.topic_session(None)
+    service.native_topic = row.get("native_topic")
     service.topic_origin = group["topics"][str(topic)].get("origin")
     await service.choose(owner, route)
     view, title, _, _ = await service.history(owner, old["thread_id"], structured=True)
@@ -165,7 +195,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         raise DesktopError("Não foi possível confirmar o histórico original. Conta mantida.")
     title = title_forum(title)
     if confirmed is None:
-        return await panel(update, context, heading + f"\n💬 {title}\n\nTrocar para {route.title}?\n"
+        return await render(update, context, heading + f"\n💬 {title}\n\nTrocar para {route.title}?\n"
                            "O próximo envio confirmado poderá compartilhar o histórico original com essa conta. "
                            "O privado e as outras conversas ficam como estão.",
                            [("✅ Confirmar troca", action(page, route, (saved, title))), ("Cancelar", ("home",))])
@@ -173,4 +203,4 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         raise DesktopError(STALE)
     selection = SimpleNamespace(user_data=dict(link=view, selected=view.thread_id))
     result = await forum.link(owner, selection, key, topic, saved, title, version, service=service)
-    return await panel(update, context, f"👤 {route.title}\n{result}", [HOME])
+    return await render(update, context, f"👤 {route.title}\n{result}", [HOME])

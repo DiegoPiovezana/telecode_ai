@@ -263,7 +263,13 @@ async def probe(forum, owner, row):
     count = f"{row['audit']['count']:,}".replace(",", ".")
     header = f"📖 {count} turnos verificados · somente leitura\n👤 {route.title}\n\n"
     try:
-        async with connect() as proxy:
+        local = forum.desktop.isolated_topics
+        if local:
+            service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
+            connection = service._channel(route)
+        else:
+            connection = connect()
+        async with connection as proxy:
             await verify_identity(proxy, forum.gate, owner, route)
             state = None
             try:
@@ -275,6 +281,8 @@ async def probe(forum, owner, row):
                 pass
             await verify_identity(proxy, forum.gate, owner, route)
     except (DesktopError, OSError, TimeoutError):
+        if local:
+            return header + "🔒 Não foi possível confirmar o perfil vinculado ao tópico.", "blocked"
         return header + "🔒 O servidor local não confirmou essa conta. Confira o espaço ativo no Desktop.", "blocked"
     if forum.desktop.running or forum.desktop.outbox.busy():
         return header + "⏳ Aguarde o envio atual do bot.", "blocked"

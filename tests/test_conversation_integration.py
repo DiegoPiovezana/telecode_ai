@@ -348,3 +348,30 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         review.assert_awaited_once()
         self.assertEqual(sample.read_bytes(), b"new")
         self.assertEqual(security.policy.audit.history()[0][1], "tool_write")
+
+        # O perfil vinculado não depende da identidade ativa no proxy.
+        from core.conversation_rpc import conversation_connection
+        native.worker = conversation_connection
+        self.enterContext(patch("core.conversation_rpc.profile_path", return_value=worker))
+        self.enterContext(patch("core.conversation_rpc.ConversationRPC", OfflineSession))
+        native.connector = AsyncMock(side_effect=AssertionError("proxy não autorizado"))
+        current, *_ = await native.history(42, branch)
+        self.assertEqual(current.method, "turn/start")
+        async with native._connection(42) as (rpc, account_stamp):
+            await native._read(rpc, branch)
+            source, link, _ = rpc.sources[0]
+            self.assertTrue(link.samefile(source))
+            with self.assertRaises(PermissionError):
+                with link.open("ab"):
+                    pass
+        self.assertFalse(link.exists())
+        self.assertTrue(source.exists())
+        project_access.configure(gate, project, 0)
+        cid = await native.send(42, current, "isolado-test")
+        if native.running:
+            await asyncio.wait_for(native.running[1], timeout=45)
+        self.assertEqual((await native.status(42, branch, cid))[0], "completed")
+        for original_text in (b"primeiro-turno", b"ramo-test", b"retomada-test", b"isolado-test"):
+            self.assertIn(original_text, calls[-1])
+        self.assertFalse(link.exists())
+        self.assertEqual((desktop / "config.toml").read_bytes(), original)

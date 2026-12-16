@@ -314,18 +314,19 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
-    def set_priority(self, owner, key, topic, version, enabled, *, saved=None):
+    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
-        if (row.get("recovery") or row.get("native_topic") or self.group.get("migration")
+        if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
                 or self.desktop.running or self.desktop.outbox.busy()
-                or (saved is None and row.get("priority", False) == enabled)
+                or (saved is None and row.get("priority", False) == enabled
+                    and row.get("exhausted", False) == exhausted)
                 or (saved is not None and (not enabled or not row.get("priority")
                     or any(saved[k] != row["saved"][k] for k in ("tree", "thread_id"))))):
             raise DesktopError("Vínculo alterado ou envio pendente. Confira /status.")
-        updated = dict(row, version=secrets.token_hex(12), priority=enabled, saved=saved or row["saved"])
+        updated = dict(row, version=secrets.token_hex(12), priority=enabled, exhausted=enabled and exhausted, saved=saved or row["saved"])
         self.save(owner, dict(self.group, topics={**self.group["topics"], str(topic): updated}))
         return self.session(owner, self.group, topic)
 
@@ -402,6 +403,8 @@ class Forum:
         if (old or {}).get("version") != version:
             raise DesktopError(STALE)
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
+        if (old or {}).get("native_topic"):
+            row["native_topic"] = old["native_topic"]
         if recovery:
             row["recovery"] = recovery
         if not group.get("plain"):
@@ -750,7 +753,7 @@ class Forum:
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
             if row.get("priority"):
-                account += " · ⚡ Prioridade automática"
+                account += " · 🔄 Ao esgotar" if row.get("exhausted") else " · ⚡ Prioridade automática"
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])

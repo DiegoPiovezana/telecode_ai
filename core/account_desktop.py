@@ -146,14 +146,14 @@ class AccountDesktop(Desktop):
                     and row.tag in limits and limits[row.tag].eligible)
         return sorted(eligible, key=lambda row: (order_key(row.name, limits[row.tag], True), row.number))
 
-    async def replacement(self, owner, expected, *, after_reply=False, priority=False):
+    async def replacement(self, owner, expected, *, after_reply=False, priority=False, exhausted=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
         source = self.route
         if source and self.exclusive(owner, expected.thread_id, enforce=True):
             if priority:
                 raise DesktopError(EXCLUSIVE)
             return None
-        if self.native_topic or not source or not (priority or switch_enabled(
+        if (self.native_topic and not self.isolated_topics) or not source or not (priority or exhausted or switch_enabled(
                 self.gate, owner, source.scope, source.project_key)):
             return None
         self._check(owner, source)
@@ -178,6 +178,7 @@ class AccountDesktop(Desktop):
             # Nenhum outro painel pode observar uma conta provisória.
             probe = self.topic_session(None)
             probe.topic_origin = self.topic_origin
+            probe.native_topic = self.native_topic
             probe.route, probe.session = row, login
             try:
                 view, title, _, _ = await probe.history(owner, expected.thread_id, previous=expected, structured=True)
@@ -190,7 +191,7 @@ class AccountDesktop(Desktop):
             self._check(owner, source)
             verify_route(self.gate, owner, self.project, row)
             if (self.session != session or self._lock.locked() or self.running or self.outbox.busy()
-                    or (not priority and not switch_enabled(self.gate, owner, source.scope, source.project_key))):
+                    or (not priority and not exhausted and not switch_enabled(self.gate, owner, source.scope, source.project_key))):
                 raise DesktopError("A seleção mudou. Confira /status.")
             reason = "semanal" if current.remaining[1] == 0 else "de 5h"
             return row, view, " ".join(title.split()), limits.remaining, "priority" if priority else reason
@@ -204,10 +205,16 @@ class AccountDesktop(Desktop):
         raise DesktopError("Limite atingido. Nenhuma outra conta autorizada com saldo e acesso "
                            "à conversa livre foi confirmada. Confira /accounts.")
 
-    def _channel(self, route):
+    @property
+    def isolated_topics(self):
+        return self.worker is conversation_connection
+
+    def _channel(self, route, channel=None):
+        if self.native_topic and self.isolated_topics:
+            return self.worker(route.profile_id, channel, topic=self.native_topic, project=self.project)
         if self.native_topic:
-            return native_connection(self.native_topic["tid"])
-        return self.worker(route.profile_id)
+            return native_connection(self.native_topic["tid"], channel) if channel else native_connection(self.native_topic["tid"])
+        return self.worker(route.profile_id, channel) if channel else self.worker(route.profile_id)
 
     def _native_stamp(self, thread, rpc):
         import hashlib
@@ -215,11 +222,21 @@ class AccountDesktop(Desktop):
         if (thread["id"] != marker["tid"] or thread.get("archived")
                 or hashlib.sha256((thread.get("forkedFromId") or "").encode()).hexdigest() != marker["fork"]):
             raise DesktopError("A origem da conversa mudou.")
-        return rpc.native_session, history_stamp(thread, reading=True)
+        return (None if self.isolated_topics else rpc.native_session), history_stamp(thread, reading=True)
 
     async def _check_native(self, rpc, owner, route):
         if rpc.native_tid != self.native_topic["tid"]:
             raise DesktopError("Executor de outro tópico.")
+        if self.isolated_topics:
+            # Durante uma aprovação, o leitor do turno já está consumindo o stdio.
+            if rpc.started:
+                async with profile_connection(route.profile_id) as login:
+                    active = await verify_identity(login, self.gate, owner, route)
+            else:
+                active = await verify_identity(rpc, self.gate, owner, route)
+            if not rpc.isolated or active.session != self.session or rpc.native_session != active.session:
+                raise DesktopError("Sessão do tópico alterada.")
+            return
         async with self.connector(allow_input=False) as proxy:
             active = await verify_identity(proxy, self.gate, owner, route)
         if active.session != rpc.native_session:
@@ -234,8 +251,9 @@ class AccountDesktop(Desktop):
             rpc.native_session = identity.session
             await self._check_native(rpc, owner, route)
             # A autorização assinada do tópico continua vinculada à sessão isolada.
-            async with profile_connection(route.profile_id) as isolated:
-                identity = await verify_identity(isolated, self.gate, owner, route)
+            if not self.isolated_topics:
+                async with profile_connection(route.profile_id) as isolated:
+                    identity = await verify_identity(isolated, self.gate, owner, route)
         self._check(owner, route)
         if identity.session != self.session:
             raise DesktopError("O login mudou. Selecione a conta novamente em /accounts.")
@@ -418,8 +436,7 @@ class AccountDesktop(Desktop):
                 yield rpc, None
             return
         async with Channel(run) as channel:
-            connection = (native_connection(self.native_topic["tid"], channel) if self.native_topic
-                          else self.worker(route.profile_id, channel))
+            connection = self._channel(route, channel)
             async with connection as rpc:
                 try:
                     yield rpc, run
