@@ -14,6 +14,7 @@ from bot.forum import STALE, title_forum
 from bot.selection import snapshot
 from bot.topic_sync import isolated
 from core.conversation_rpc import history_stamp
+from core.conversation_lock import writer_in_use
 from core.desktop import revision
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import preferences, forums
@@ -192,8 +193,11 @@ async def recover(forum, owner, key, topic, version):
 
 
 async def diagnosis(forum, owner, row):
+    return (await probe(forum, owner, row))[0]
+
+
+async def probe(forum, owner, row):
     from bot.selection import account_proof
-    from core.conversation_lock import writer_in_use
     from core.conversation_routes import verify_identity
     from core.desktop_rpc import connect
 
@@ -201,22 +205,98 @@ async def diagnosis(forum, owner, row):
     routes = [r for r in forum.desktop.routes(owner) if r.granted
               and account_proof(forum.desktop, owner, forum.scope, r) == saved["account"]]
     if len(routes) != 1:
-        return "🔒 Confira a autorização da conta no privado em /accounts."
+        return "🔒 Confira a autorização da conta no privado em /accounts.", "blocked"
     route = routes[0]
     header = f"📖 {row['audit']['count']} turnos verificados\n👤 {route.title}\n\n"
     try:
         async with connect() as proxy:
             await verify_identity(proxy, forum.gate, owner, route)
+            state = None
+            try:
+                tid = saved["thread_id"]
+                thread = (await proxy.call("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]
+                if thread.get("id") == tid:
+                    state = thread.get("status", {}).get("type")
+            except (DesktopError, KeyError, AttributeError, TypeError):
+                pass
+            await verify_identity(proxy, forum.gate, owner, route)
     except (DesktopError, OSError, TimeoutError):
-        return header + "🔒 O servidor local não confirmou essa conta. Confira o espaço ativo no Desktop."
+        return header + "🔒 O servidor local não confirmou essa conta. Confira o espaço ativo no Desktop.", "blocked"
     if forum.desktop.running or forum.desktop.outbox.busy():
-        return header + "⏳ Aguarde o envio atual do bot."
-    if await asyncio.to_thread(writer_in_use, saved["thread_id"]):
-        return header + "🔒 Em uso no PC. Aguarde o fim da tarefa e a liberação da conversa."
-    return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada."
+        return header + "⏳ Aguarde o envio atual do bot.", "blocked"
+    try:
+        locked = await asyncio.to_thread(writer_in_use, saved["thread_id"])
+    except DesktopError:
+        return header + "🔒 Não foi possível verificar a trava do Windows. Tente /status novamente.", "blocked"
+    if state == "active":
+        return header + "⏳ Tarefa ativa no servidor local. Aguarde o término e use /status.", "blocked"
+    if locked:
+        activity = ("Servidor local ocioso." if state == "idle" else
+                    "O servidor local não confirmou a atividade da janela do PC.")
+        return header + activity + "\n\n" + LOCKED_PC, "locked"
+    return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada.", "free"
 
 
-async def handle(forum, owner, group, topic, query, message, command):
+LOCKED_PC = ("🔒 O PC mantém a trava de escrita. Isso pode acontecer mesmo com a conversa ociosa.\n\n"
+             "Se houver uma tarefa, aguarde o fim. Se estiver ociosa, feche apenas a aba dessa conversa "
+             "no PC, se houver. Trocar de conversa pode manter a trava.")
+
+
+async def attempt(forum, owner, key, topic, version, row):
+    args = forum, owner, key, topic, version
+    if forum.desktop.running or forum.desktop.outbox.busy():
+        return "⏳ Aguarde o envio atual do bot.", False
+    try:
+        if await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"]):
+            detail, state = await probe(forum, owner, row)
+            if state != "free":
+                return detail, state == "locked"
+        if binding(*args) != row:
+            raise DesktopError(STALE)
+        result = await recover(*args)
+    except DesktopError:
+        return "🔒 Não foi possível validar a trava ou o vínculo. Confira /status.", False
+    if result == FAILED:
+        detail, state = await probe(forum, owner, row)
+        if state == "free":
+            return ("🔒 A conta foi confirmada, mas a sessão original não passou na validação. "
+                    "Confira /history e /accounts antes de tentar novamente."), False
+        return detail, state == "locked"
+    return result, False
+
+
+async def watch(forum, owner, key, topic, version, row, token):
+    from bot.conversation_release import POLL_SECONDS, WATCH_SECONDS
+    args = forum, owner, key, topic, version
+    try:
+        for _ in range(int(WATCH_SECONDS // POLL_SECONDS)):
+            await asyncio.sleep(POLL_SECONDS)
+            if forum.release_watches.get(topic) is not token or binding(*args) != row:
+                return
+            try:
+                locked = await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"])
+            except DesktopError:
+                text = "🔒 O Windows não confirmou a trava. Acompanhamento encerrado. Confira /status."
+                break
+            if not locked:
+                await forum.check(owner, key)
+                if forum.release_watches.get(topic) is not token or binding(*args) != row:
+                    return
+                text, _ = await attempt(*args, row)
+                break
+        else:
+            text = ("🔒 O PC ainda mantém a trava após 2 minutos.\n\n"
+                    "Continue no Desktop ou tente Liberar envio novamente quando a sessão estiver livre. "
+                    "Nenhuma tarefa foi interrompida.")
+        if forum.release_watches.get(topic) is token:
+            await report(forum, owner, key, topic, row, text)
+    finally:
+        if forum.release_watches.get(topic) is token:
+            forum.release_watches.pop(topic)
+            forum.recovery_due.pop(topic, None)
+
+
+async def handle(forum, owner, group, topic, query, message, command, context):
     row = group["topics"][str(topic)]
     args = forum, owner, group["key"], topic, row["version"]
     verified = row.get("audit", {}).get("done")
@@ -238,14 +318,22 @@ async def handle(forum, owner, group, topic, query, message, command):
     elif query:
         if query.data != "topic:recover:" + row["version"] or (message.message_id != row["pin"] and not valid):
             return await query.answer("Botão expirado. Use /refresh.")
+        if topic in forum.release_watches:
+            return await query.answer("Já estou acompanhando a liberação desta conversa.")
         now = time.monotonic()
         if now < forum.recovery_due.get(topic, 0):
             return await query.answer("Aguarde um minuto entre tentativas.")
         forum.recovery_due[topic] = now + 60
         await query.answer("Conferindo o histórico original…")
-        text = await recover(*args)
-        if verified and text == FAILED:
-            text = "🔒 Retomada recusada. Confira a conta e o espaço no Desktop e use /refresh. O histórico continua em /history."
+        if verified:
+            text, locked = await attempt(*args, row)
+            if locked:
+                from bot.conversation_accounts import track
+                token = forum.release_watches[topic] = object()
+                track(context, watch(*args, row, token))
+                text += "\n\n⏳ Vou acompanhar por 2 minutos e revalidar o histórico se a trava cair. Nada será enviado ao Codex."
+        else:
+            text = await recover(*args)
     else:
         if command == "/refresh" or not row["pin"]:
             await pin(*args)
@@ -254,7 +342,12 @@ async def handle(forum, owner, group, topic, query, message, command):
                     await refresh_notice(*args)
                 return
         text = ("📖 Histórico verificado · /history para ler. Use /refresh e toque em 🔓 Liberar envio no fixado." if verified else NOTICE) + "\nNenhuma mensagem foi enviada ao Codex."
-    current = await forum.check(owner, group["key"])
+    await report(forum, owner, group["key"], topic, row, text)
+
+
+async def report(forum, owner, key, topic, row, text):
+    verified = row.get("audit", {}).get("done")
+    current = await forum.check(owner, key)
     if current["topics"].get(str(topic), {}).get("saved") != row["saved"]:
         raise DesktopError(STALE)
     markup = None
@@ -266,9 +359,9 @@ async def handle(forum, owner, group, topic, query, message, command):
     options = dict(chat_id=forum.chat, message_thread_id=topic, reply_markup=markup)
     msg = await send_rich(forum.bot, content(text), protect_content=forum.protect(owner), **options)
     if msg is None:
-        checked = await forum.check(owner, group["key"])
+        checked = await forum.check(owner, key)
         if checked["topics"].get(str(topic)) != current["topics"][str(topic)]:
             raise DesktopError(STALE)
         msg = await forum.bot.send_message(text=text, protect_content=forum.protect(owner), **options, **styled(text))
     if markup and msg.chat_id == forum.chat and msg.message_thread_id == topic:
-        forum.recovery_panels[topic] = (group["key"], row["version"], msg.message_id)
+        forum.recovery_panels[topic] = (key, row["version"], msg.message_id)

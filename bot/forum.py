@@ -111,6 +111,7 @@ class Forum:
         self.scope = self.group = self.request = None
         self.sessions = {}
         self.recovery_due = {}
+        self.release_watches = {}
         self.recovery_panels = {}
         self.audit_nav = {}
         self.menu_key, self.menu_due = None, 0
@@ -123,6 +124,7 @@ class Forum:
         self.children.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
+        self.release_watches.clear()
         self.offers.clear()
         self.focus = None
         self.group = self.scope = self.request = None
@@ -705,7 +707,7 @@ class Forum:
         await self.check(owner, group["key"])
         if group["topics"][str(topic)].get("recovery"):
             from bot.topic_recovery import handle
-            return await handle(self, owner, group, topic, query, message, command)
+            return await handle(self, owner, group, topic, query, message, command, context)
         await self.session(owner, group, topic).handle(context, message, query, command)
 
     async def intercept(self, update, context):

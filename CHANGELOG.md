@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.12.4 · Liberação assistida de conversas
+
+- Em tópicos recuperados, use /status para distinguir tarefa ativa, atividade desconhecida e trava de escrita no PC.
+- Toque em Liberar envio para acompanhar a trava por até dois minutos. Ao liberar, o bot confere a sessão original novamente. Cada envio ainda exige confirmação.
+
 ## 1.12.3 · Contas e painéis mais fáceis de ler
 
 - Veja a conta de envio, o resumo dos saldos e a próxima conta da troca automática no topo de /accounts.

@@ -1222,7 +1222,64 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.b.start_turn.assert_not_called()
         self.b.resume.assert_not_called()
 
-    async def test_verified_native_activation_rejects_changed_file(self):
+    async def test_release_distinguishes_active_idle_and_unknown(self):
+        from bot.topic_recovery import probe
+        from bot.history_audit import update
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        row = self.forum.group["topics"]["12"]
+        with (patch("core.desktop_rpc.connect") as connect,
+              patch("core.conversation_routes.verify_identity", new_callable=AsyncMock),
+              patch("bot.topic_recovery.writer_in_use", return_value=True)):
+            rpc = connect.return_value.__aenter__.return_value
+            for kind, expected, label in (("active", "blocked", "Tarefa ativa"),
+                                          ("idle", "locked", "ocioso"),
+                                          ("notLoaded", "locked", "não confirmou a atividade")):
+                rpc.call = AsyncMock(return_value={"thread": {"id": row["saved"]["thread_id"],
+                                                               "status": {"type": kind}}})
+                text, state = await probe(self.forum, 42, row)
+                self.assertEqual(state, expected)
+                self.assertIn(label, text)
+                rpc.call.assert_awaited_once_with("thread/read", {"threadId": row["saved"]["thread_id"],
+                                                                 "includeTurns": False})
+
+    async def test_release_waits_for_writer_then_revalidates(self):
+        from bot.history_audit import update
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        with (patch("bot.topic_recovery.writer_in_use", side_effect=[True, True, False, False]),
+              patch("bot.topic_recovery.probe", return_value=("Trava", "locked")),
+              patch("bot.topic_recovery.recover", return_value="Revalidado") as recover,
+              patch("bot.conversation_release.POLL_SECONDS", 0.01),
+              patch("bot.conversation_release.WATCH_SECONDS", 1)):
+            await self.callback(mid, button)
+            await self.callback(mid, button)
+            recover.assert_not_awaited()
+            await asyncio.gather(*list(self.data["reply_tasks"]))
+            recover.assert_awaited_once()
+        self.assertFalse(self.forum.release_watches)
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_release_stops_on_reset(self):
+        from bot.history_audit import update
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        with (patch("bot.topic_recovery.writer_in_use", return_value=True),
+              patch("bot.topic_recovery.probe", return_value=("Trava", "locked")),
+              patch("bot.topic_recovery.recover") as recover,
+              patch("bot.conversation_release.POLL_SECONDS", 0.01)):
+            await self.callback(mid, button)
+            self.assertIn(12, self.forum.release_watches)
+            self.forum.reset()
+            await asyncio.gather(*list(self.data["reply_tasks"]))
+            recover.assert_not_awaited()
+
+    @patch("bot.topic_recovery.writer_in_use", return_value=False)
+    async def test_verified_native_activation_rejects_changed_file(self, writer):
         from dataclasses import replace
         from bot.history_audit import update
         mid, button = await self.reserve_pending()
