@@ -22,7 +22,9 @@ async def manage(forum, update, context, action, key, *args):
 
     if action == "topics_setup_account":
         offset, = args
-        routes = [r for r in forum.desktop.routes(owner) if r.granted]
+        from bot.conversation_accounts import ranked_granted
+        routes = await ranked_granted(context, forum, owner)
+        forum.binding(owner, key)
         buttons = [(r.title, ("topics_setup_choose", key, r)) for r in routes[offset:offset+8]]
         if offset:
             buttons.append(("⬅️ Anteriores", (action, key, offset-8)))

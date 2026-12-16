@@ -1,5 +1,13 @@
 # Telecode AI
 
+## 1.16.0 · Prioridade por conversa
+
+- Escolha as contas por ordem de prioridade no Telegram e no Windows.
+- Ative ⚡ Sempre usar a mais prioritária na conversa privada ou pelo /account de um tópico.
+- A conta pode mudar após uma resposta, mesmo com saldo restante. Se o destino mudar durante a revisão, confirme de novo antes do envio.
+- Consultas de prioridade feitas no mesmo segundo preservam a ordem das leituras para evitar avisos repetidos de renovação.
+- Mantenha a conta fixa nos outros tópicos e preserve a regra de troca por esgotamento do projeto no privado.
+
 ## 1.15.0 · Execução por projeto
 
 - Em Segurança no Windows, escolha Conversa, Análise ou Desenvolvimento para a pasta configurada.

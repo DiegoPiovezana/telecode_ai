@@ -294,6 +294,19 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
+    def set_priority(self, owner, key, topic, version, enabled, *, saved=None):
+        """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
+        row = self.binding(owner, key, topic, version)
+        if (row.get("recovery") or row.get("native_topic") or self.group.get("migration")
+                or self.desktop.running or self.desktop.outbox.busy()
+                or (saved is None and row.get("priority", False) == enabled)
+                or (saved is not None and (not enabled or not row.get("priority")
+                    or any(saved[k] != row["saved"][k] for k in ("tree", "thread_id"))))):
+            raise DesktopError("Vínculo alterado ou envio pendente. Confira /status.")
+        updated = dict(row, version=secrets.token_hex(12), priority=enabled, saved=saved or row["saved"])
+        self.save(owner, dict(self.group, topics={**self.group["topics"], str(topic): updated}))
+        return self.session(owner, self.group, topic)
+
     def selection(self, owner, context, service=None):
         service = service or self.desktop
         view = context.user_data.get("link")
@@ -636,6 +649,8 @@ class Forum:
                 buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
+            if row.get("priority"):
+                account += " · ⚡ Prioridade automática"
             lines.extend(["", "💬 " + label[:64], "👤 " + account])
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])

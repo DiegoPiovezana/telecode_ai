@@ -121,6 +121,16 @@ No chat privado do bot, acesse **/accounts → 🎯 Prazos de consumo → conta*
 
 Responda em até cinco minutos. A resposta durante a edição fica fora da conversa do Codex. Consulte a prioridade em /accounts e a [previsão de consumo](LIMITES.md#prazo-e-ritmo-por-conta) em /usage. Os avisos de risco seguem a preferência de alertas em Permissões.
 
+## Prioridade por conversa
+
+No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. Em um grupo, use **/account → Escolher conta** e confirme a preferência no privado. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.
+
+A lista de contas da conversa segue a [prioridade de uso](LIMITES.md#disponibilidade-e-prioridade), mesmo com a visualização alfabética em /usage. A conta exibida é a atual. A cada rascunho e confirmação, o bot confere os saldos das contas autorizadas e a compatibilidade com a conversa original. A prioridade pode mudar com saldo restante. Se mudar durante a revisão, confirme o novo destino. O bot nunca repete o pedido.
+
+A comparação volta a ocorrer depois da resposta, quando o recibo for encerrado e a conversa continuar livre. Em consulta manual, abra **/status** para receber a resposta. Se a seleção mudar ou faltar uma verificação, a próxima tentativa volta a conferir a prioridade. Sem destino elegível, nada é enviado. Use **/refresh** antes do próximo pedido privado.
+
+No privado, a preferência depende da retomada automática e fica associada ao projeto, ID e árvore da conversa. Desativar a retomada apaga essas preferências. Escolher outra conta manualmente ou tocar em **📌 Manter a conta atual** desativa a prioridade naquela conversa e volta a aplicar a regra do projeto. A preferência de cada tópico é independente.
+
 ## Troca automática por limite
 
 Em `/accounts`, o total e os contadores abrangem todas as páginas. **Disponíveis** têm saldo nas duas janelas. **Esgotadas** têm pelo menos uma janela zerada. **Não verificadas** aparecem quando faltam dados para classificar. O saldo inclui perfis **Só limites**, que não podem receber mensagens.

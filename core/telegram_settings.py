@@ -52,6 +52,10 @@ def preferences(gate, owner, scope):
             raise DesktopError(_INVALID)
         if type(values.get("alerts", True)) is not bool:
             raise DesktopError(_INVALID)
+        keys = values.get("priority_threads", [])
+        if (not isinstance(keys, list) or (keys and not values.get("auto_restore", True))
+                or any(not re.fullmatch("[a-f0-9]{64}", key) for key in keys)):
+            raise DesktopError(_INVALID)
         projects = values.get("auto_switch", [])
         if not isinstance(projects, list) or any(not re.fullmatch("[a-f0-9]{64}", key) for key in projects):
             raise DesktopError(_INVALID)
@@ -164,6 +168,7 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
             raise DesktopError("Permissão alterada. Abra o menu novamente.")
         values["auto_restore"] = enabled
         if not enabled:
+            values.pop("priority_threads", None)
             for group in forums(values).values():
                 group["topics"] = {}
                 for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):
@@ -174,6 +179,27 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         values["selection"] = selection
     else:
         values.pop("selection", None)
+    _save(gate, owner, scope, values)
+
+
+def priority_thread(gate, owner, scope, project, saved, enabled=None):
+    """Chave independente da conta, vinculada ao projeto, ID e árvore do privado."""
+    if not saved or not saved.get("thread_id") or not saved.get("tree"):
+        raise DesktopError("Reabra a conversa em /chats.")
+    key = gate.usage_catalog_proof(owner, "priority:v1:" + scope, [project, saved["thread_id"], saved["tree"]])
+    values = preferences(gate, owner, scope)
+    keys = set(values.get("priority_threads", []))
+    if enabled is None:
+        return key in keys
+    if not values.get("auto_restore", True):
+        raise DesktopError("Ative a retomada automática em Permissões para salvar a prioridade por conversa.")
+    if type(enabled) is not bool or (key in keys) == enabled:
+        raise DesktopError("Preferência alterada. Reabra a conversa.")
+    if enabled:
+        keys.add(key)
+    else:
+        keys.remove(key)
+    values["priority_threads"] = sorted(keys)
     _save(gate, owner, scope, values)
 
 

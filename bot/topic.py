@@ -38,6 +38,7 @@ class Topic:
         self.latest = self.next_auto = 0
         self.navigation = {}
         self.watching = False
+        self.interaction = 0
 
     def use(self, route, session, view, name):
         self.service.route, self.service.session = route, session
@@ -199,6 +200,10 @@ class Topic:
         await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
+        if state in ("completed", "failed", "interrupted") and self.validate().get("priority"):
+            selected = await self.prioritize(after_reply=True)
+            if selected is not self:
+                return await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
         await self.pin(limits.remaining if limits else (None, None))
 
     async def answer(self, answer):
@@ -212,6 +217,33 @@ class Topic:
             self.pending[-1].cancel()
             self.pending = None
 
+    async def prioritize(self, *, after_reply=False):
+        if not self.validate().get("priority"):
+            return self
+        expected, interaction = self.view, self.interaction
+        try:
+            async with asyncio.timeout(45):
+                result = await self.service.replacement(self.owner, expected, priority=True, after_reply=after_reply)
+        except TimeoutError:
+            raise DesktopError("Tempo esgotado ao verificar a prioridade. Confira /usage e /refresh.") from None
+        if not result:
+            return self
+        route, view, name, balances, _ = result
+        await self.guard()
+        if self.pending or self.view != expected or self.watching or self.interaction != interaction:
+            raise DesktopError("Conversa alterada. Use /refresh.")
+        probe = self.service.topic_session(None)
+        probe.route, probe.session = route, view.stamp[1]
+        saved = snapshot(probe, self.owner, self.scope, view)
+        updated = self.forum.set_priority(self.owner, self.key, self.topic, self.version, True, saved=saved)
+        updated.use(route, probe.session, view, name)
+        updated.next_auto, updated.pinned = self.next_auto, self.pinned
+        try:
+            await updated.pin(balances, automatic=after_reply)
+        except Exception as exc:
+            logger.warning("Fixado da nova conta pendente (%s)", type(exc).__name__)
+        return updated
+
     async def draft(self, message):
         text = check_visible(message.text)
         if not text.strip():
@@ -222,17 +254,23 @@ class Topic:
                                    "confira /refresh e envie novamente. Nada foi enviado.")
         if self.view.method != "turn/start" or self.service.outbox.busy():
             return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.")
+        selected = await self.prioritize()
+        await selected.confirm(text, message.message_id, changed=selected is not self)
+
+    async def confirm(self, text, source, *, changed):
         from core.prompt_usage import title
         from core.project_access import indicator
+        notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
+                  "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
         nonce = secrets.token_hex(12)
         mid = await self.post(
-            f"📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
+            f"{notice}📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
             f"🧠 {title(self.view.preference or self.view.model_pair)}\n\n"
             "A mensagem respondida e o contexto original serão enviados a essa conta. "
             "Mantenha a conversa livre no PC.",
             keyboard=quick_keys([[("✅ Enviar", nonce + ":send"), ("Cancelar", nonce + ":cancel")]], "topic"),
-            reply=message.message_id)
-        self.pending = (nonce, mid, self.view, text, message.message_id, time.monotonic(),
+            reply=source)
+        self.pending = (nonce, mid, self.view, text, source, time.monotonic(),
                         asyncio.get_running_loop().call_later(PAGE_TTL, self.clear))
 
     async def progress(self, mid, text):
@@ -248,6 +286,7 @@ class Topic:
         from bot.desktop import STATUS
 
         try:
+            interaction = self.interaction
             await self.guard()
             from bot.project_review import reviewer
             client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
@@ -271,7 +310,20 @@ class Topic:
             meter = meter_for(self.service, client)
             summary = "\n\n" + meter.text() if meter and meter.previous else ""
             await self.progress(mid, "📨 " + STATUS[state] + summary)
-            await self.pin(automatic=True)
+            context.bot_data.pop("account_display", None)
+            selected = self
+            if (self.interaction == interaction and self.validate().get("priority")
+                    and not self.pending and not self.service.outbox.busy()
+                    and not self.service.running):
+                try:
+                    selected = await self.prioritize(after_reply=True)
+                except (TimeoutError, OSError, DesktopError) as exc:
+                    logger.warning("Prioridade a verificar no próximo pedido (%s)", type(exc).__name__)
+            if selected is self:
+                await self.pin(automatic=True)
+            else:
+                await selected.progress(mid, "📨 " + STATUS[state] + summary +
+                                        "\n\n⚡ Próximo pedido · " + selected.service.route.title)
         except Exception as exc:
             logger.warning("Envio do tópico interrompido (%s)", type(exc).__name__)
             if self.scope == self.forum.scope:
@@ -359,6 +411,12 @@ class Topic:
                     and (self.destination is None or original.message_thread_id == self.destination) and original.from_user
                     and original.from_user.id == self.owner and original.text == text):
                 await query.answer("Verificando a conversa…")
+                if view != self.view:
+                    return await self.progress(mid, "Conversa alterada. Nada enviado. Use /refresh.")
+                selected = await self.prioritize()
+                if selected is not self:
+                    await selected.progress(mid, "⚡ Conta alterada. Nada enviado. Confirme a nova conta.")
+                    return await selected.confirm(text, source, changed=True)
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
                 track(context, self.submit(view, text, mid, context))
                 return
@@ -376,6 +434,7 @@ class Topic:
         await query.answer("Botão expirado ou mensagem alterada. Use /refresh.", show_alert=True)
 
     async def handle(self, context, message, query, command):
+        self.interaction += 1
         if not query and command == "/account":
             from bot.group_commands import account
             self.clear()

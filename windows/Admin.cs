@@ -9,6 +9,8 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool priority { get; set; }
+        public bool canPrioritize { get; set; }
         public bool recovery { get; set; }
         public bool archived { get; set; }
         public bool linked { get; set; }
@@ -43,6 +45,8 @@ namespace Telecode {
         public bool plain { get; set; }
         public string project { get; set; }
         public bool restoring { get; set; }
+        public bool privateReady { get; set; }
+        public bool privatePriority { get; set; }
         public bool automatic { get; set; }
         public Choice[] rows { get; set; }
         public Choice[] archived { get; set; }
@@ -56,6 +60,23 @@ namespace Telecode {
         PanelData panel;
         string cursor, quotaRevision, groupId;
         DateTime lastQuery;
+        string[] rankedRefs = new string[0];
+        const string PriorityConsent = "Sempre escolher a conta mais prioritária nesta conversa? A cada pedido, o histórico original poderá ser compartilhado com a conta autorizada exibida na confirmação. A conta pode mudar após cada resposta.";
+        void RankAccounts() {
+            var sorted = panel.rows.OrderBy(r => {
+                int idx = Array.IndexOf(rankedRefs, r.refId);
+                return idx < 0 ? Int32.MaxValue : idx;
+            }).ToArray();
+            foreach (string name in new [] {"AccountList", "TopicAccount", "ModelAccount"}) {
+                var current = Selected(name);
+                var list = name == "AccountList" ? sorted.Concat(panel.archived ?? new Choice[0]).ToArray() :
+                    sorted.Where(r => r.granted).ToArray();
+                var combo = ListBoxFor(name);
+                if (combo.Items.Cast<Choice>().SequenceEqual(list)) continue;
+                combo.ItemsSource = list;
+                combo.SelectedItem = list.Contains(current) ? current : list.FirstOrDefault();
+            }
+        }
         bool loading;
         ComboBox ListBoxFor(string name) { return Find<ComboBox>(name); }
         Choice Selected(string name) { return ListBoxFor(name).SelectedItem as Choice; }
@@ -77,7 +98,7 @@ namespace Telecode {
             var demo = new Choice { name="Trabalho", mode="lead", deadline="24", kind="Business", id="a", granted=true, label="t***@example.org" };
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
                 archived=new []{new Choice{name="Estudos",kind="Pessoal",id="c",archived=true}},
-                topics=new []{new Choice{name="Tópico 7 · Trabalho"}}, browsers=new []{new Choice{name="Edge"}},
+                topics=new []{new Choice{name="Tópico 7 · Trabalho",canPrioritize=true}}, privateReady=true, browsers=new []{new Choice{name="Edge"}},
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado\n\n🎯 Metas de consumo semanal\npp = pontos percentuais · soma das cotas\nTodas · 2/2 com tempo útil\n3 pp/h · 72 pp/dia equivalentes\nPróximas 24h · 72 pp\nReal · 2 de 3 pp/h · 2/2 medidas\nSobra prevista nos prazos · 14 pp",
@@ -119,6 +140,8 @@ namespace Telecode {
                 Details();
                 Fill("Browser",panel.browsers);
                 Btn("Add").IsEnabled = panel.browsers.Length > 0;
+                Btn("PrivatePriority").Visibility = panel.privateReady ? Visibility.Visible : Visibility.Collapsed;
+                Btn("PrivatePriority").Content = panel.privatePriority ? "Desativar prioridade no privado" : "Prioridade automática no privado";
                 Btn("Switch").Content = panel.automatic ? "Desativar troca automática" : "Ativar troca automática";
                 Btn("Switch").IsEnabled = profile.Input;
                 ListBoxFor("Threshold").SelectedIndex = panel.threshold/10;
@@ -166,7 +189,9 @@ namespace Telecode {
                 Btn("Chats").IsEnabled = Selected("TopicAccount") != null && profile.Input && panel.restoring;
                 if (quotaRevision != panel.revision) Find<StackPanel>("QuotaRows").Children.Clear();
                 Find<TabControl>("ManageTabs").IsEnabled = true;
-                if (Find<TabControl>("ManageTabs").SelectedIndex == 1) await Limits();
+                if (rankedRefs.Length > 0) RankAccounts();
+                if (Find<TabControl>("ManageTabs").SelectedIndex == 1 ||
+                    (panel.rows.Length > 1 && DateTime.UtcNow >= lastQuery.AddSeconds(60))) await Limits();
             } finally { loading = false; }
         }
         void Details() {
@@ -224,6 +249,8 @@ namespace Telecode {
             }
             rows.Children.Clear();
             quotaRevision = panel.revision;
+            rankedRefs = result.ranking.Select(i => panel.rows[i].refId).ToArray();
+            RankAccounts();
             if (!String.IsNullOrEmpty(result.summary)) {
                 var card = new StackPanel();
                 var colors = new [] {Brushes.SeaGreen, Brushes.Goldenrod, Brushes.LightSlateGray};
@@ -430,6 +457,8 @@ namespace Telecode {
             bool pending = topic != null && topic.recovery;
             Btn("RecoverTopic").Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
             Btn("RecoverTopic").IsEnabled = pending && profile.Input && panel.restoring;
+            Btn("TopicPriority").IsEnabled = topic != null && topic.canPrioritize;
+            Btn("TopicPriority").Content = topic != null && topic.priority ? "Manter conta atual" : "Sempre usar a mais prioritária";
             Btn("Change").IsEnabled = topic != null && !pending && Selected("TopicAccount") != null && profile.Input && panel.restoring;
         }
         void BindAdmin() {
@@ -457,7 +486,9 @@ namespace Telecode {
             UpdatePicked();
             var tabs = Find<TabControl>("ManageTabs");
             tabs.SelectionChanged += async (s,e)=>{
-                if (e.OriginalSource == tabs && !loading && tabs.SelectedIndex == 1) await Run(Limits);
+                if (e.OriginalSource == tabs && !loading && panel != null && (tabs.SelectedIndex == 1 ||
+                    (tabs.SelectedIndex >= 2 && panel.rows.Length > 1 && DateTime.UtcNow >= lastQuery.AddSeconds(60))))
+                    await Run(Limits);
             };
             Bind("Reload",LoadAccounts);
             ListBoxFor("ModelAccount").SelectionChanged += (s,e)=>ResetModels(true);
@@ -472,6 +503,10 @@ namespace Telecode {
             Bind("Add",()=>Change("add",Selected("Browser").id,null,null,
                 "Conectar um espaço para limites? Reconectar o mesmo espaço substitui a sessão e exige nova autorização de envio. Se escolher copiar, o link privado substituirá a área de transferência."));
             Bind("Rename",()=>Change("rename",Input("Alias"),Selected("AccountList")));
+            Bind("PrivatePriority",()=>Change("private_priority", "", null, null,
+                panel.privatePriority ? null : "Conversa atual do privado. " + PriorityConsent));
+            Bind("TopicPriority",()=>Change("topic_priority", Selected("TopicList").id, null, null,
+                Selected("TopicList").priority ? null : Selected("TopicList").name + ". " + PriorityConsent));
             Bind("SelectPrivate",()=>Change("select","",Selected("AccountList"),null,
                 "Usar " + Selected("AccountList").Title + " no privado? A próxima mensagem confirmada poderá compartilhar o contexto original da conversa com essa conta e espaço."));
             Bind("Grant",()=>Change("permission","",Selected("AccountList")));

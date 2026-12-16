@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from telegram import BotCommand, BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
 
+from bot.conversation_accounts import PRIORITY_INFO, PRIORITY_OFF, PRIORITY_ON, ranked_granted
 from bot.desktop_panels import panel
 from bot.desktop_ui import HOME, send_panel
 from bot.selection import account_proof, snapshot
@@ -73,7 +74,9 @@ async def account(topic):
     route = labels(forum, owner).get(topic.saved["account"])
     name = route.title if route else "Conta indisponível"
     group = await forum.check(owner, topic.key)
-    forum.binding(owner, topic.key, topic.topic, topic.version)
+    row = forum.binding(owner, topic.key, topic.topic, topic.version)
+    if row.get("priority"):
+        name += "\n⚡ Prioridade automática"
     code = f"ga:{topic.chat}:{topic.topic}:{topic.version}"
     button = InlineKeyboardButton("👤 Escolher conta", callback_data=code)
     where = "" if group.get("plain") else f"💬 {forum.topic_name(topic.topic) or 'Tópico vinculado'}\n"
@@ -112,13 +115,36 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         return ("group_account", chat, topic, version, *args)
 
     if route is None:
+        ordered = await ranked_granted(context, forum, owner)
+        forum.binding(owner, key, topic, version)
+        available = [r for r in ordered if r != current]
         buttons = [(r.title, action(page, r)) for r in available[page*6:page*6+6]]
+        if current and not row.get("native_topic"):
+            buttons.insert(0, (PRIORITY_OFF if row.get("priority") else PRIORITY_ON,
+                               action(page, "priority")))
         if page:
             buttons.append(("Anteriores", action(page-1)))
         if (page+1)*6 < len(available):
             buttons.append(("Próximas", action(page+1)))
-        hint = "Escolha uma conta autorizada." if available else "Nenhuma outra conta autorizada neste projeto."
+        hint = "⚡ Contas por prioridade de uso" if available else "Nenhuma outra conta autorizada neste projeto."
+        if row.get("priority"):
+            hint += "\nEscolher uma conta desativa a prioridade automática."
+        if row.get("native_topic"):
+            hint += "\n🔒 A recuperação exige a sessão original. Prioridade automática indisponível."
         return await panel(update, context, heading + "\n\n" + hint, buttons + [HOME])
+    if route == "priority":
+        if not current or row.get("native_topic"):
+            raise DesktopError(STALE)
+        enabled = not row.get("priority")
+        if enabled and confirmed is None:
+            return await panel(update, context, heading + "\n\n" + PRIORITY_INFO,
+                               [("✅ Ativar nesta conversa", action(page, route, True)), HOME])
+        if enabled and confirmed is not True:
+            raise DesktopError(STALE)
+        forum.set_priority(owner, key, topic, version, enabled)
+        text = ("⚡ Prioridade automática ativa. A conta será conferida antes do próximo envio."
+                if enabled else "📌 Esta conversa usará a conta atual.")
+        return await panel(update, context, heading + "\n\n" + text, [HOME])
     if route not in available or available[available.index(route)].title != route.title:
         raise DesktopError(STALE)
     service = forum.desktop.topic_session(None)

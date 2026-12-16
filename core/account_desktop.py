@@ -100,15 +100,15 @@ class AccountDesktop(Desktop):
             verify_route(self.gate, owner, self.project, route)
             self.route, self.session = route, identity.session
 
-    async def _quota(self, owner, route):
+    async def _quota(self, owner, route, now):
         verify_route(self.gate, owner, self.project, route)
         async with asyncio.timeout(12), profile_connection(route.profile_id) as rpc:
             identity = await verify_identity(rpc, self.gate, owner, route)
             data = await checked_limits(rpc, self.gate, owner, route.scope, route.tag, identity, details=True)
         verify_route(self.gate, owner, self.project, route)
-        return identity.session, observed(self.gate, owner, route.scope, route.tag, data, time.time())
+        return identity.session, observed(self.gate, owner, route.scope, route.tag, data, now)
 
-    async def _candidates(self, owner, source):
+    async def _candidates(self, owner, source, now):
         slots = asyncio.Semaphore(4)
 
         limits, sessions = {}, {}
@@ -116,8 +116,8 @@ class AccountDesktop(Desktop):
         async def inspect(row):
             try:
                 async with slots:
-                    sessions[row.tag], limits[row.tag] = await self._quota(owner, row)
-            except (DesktopError, OSError, ValueError, TypeError, KeyError):
+                    sessions[row.tag], limits[row.tag] = await self._quota(owner, row, now)
+            except (DesktopError, TimeoutError, OSError, ValueError, TypeError, KeyError):
                 return
 
         rows = self.routes(owner)
@@ -130,27 +130,34 @@ class AccountDesktop(Desktop):
                     and row.tag in limits and limits[row.tag].eligible)
         return sorted(eligible, key=lambda row: (order_key(row.name, limits[row.tag], True), row.number))
 
-    async def replacement(self, owner, expected, *, after_reply=False):
+    async def replacement(self, owner, expected, *, after_reply=False, priority=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
         source = self.route
-        if self.native_topic or not source or not switch_enabled(self.gate, owner, source.scope, source.project_key):
+        if self.native_topic or not source or not (priority or switch_enabled(
+                self.gate, owner, source.scope, source.project_key)):
             return None
         self._check(owner, source)
         if (self._lock.locked() or self.running or self.outbox.busy()
                 or expected.stamp != (source.tag, self.session)):
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
-        session, current = await self._quota(owner, source)
+        now = time.time()
+        session, current = await self._quota(owner, source, now)
         if session != self.session:
             raise DesktopError("A sessão mudou. Confira /accounts.")
-        if 0 not in current.remaining[:2]:
+        if not priority and 0 not in current.remaining[:2]:
             return None
-        candidates = await self._candidates(owner, source)
+        candidates = await self._candidates(owner, source, now)
+        # A mesma referência de tempo evita trocar por diferenças de latência entre perfis.
+        if priority and current.eligible:
+            current_key = (order_key(source.name, current, True), source.number)
+            candidates = [(row, login, status) for row, login, status in candidates
+                          if (order_key(row.name, status, True), row.number) < current_key]
         if after_reply and candidates:
             expected, _, _, _ = await self.history(owner, expected.thread_id, previous=expected, structured=True)
         for row, login, limits in candidates:
             # Nenhum outro painel pode observar uma conta provisória.
-            probe = AccountDesktop(self.project, True, gate=self.gate, outbox=self.outbox,
-                                   connector=self.connector, worker=self.worker, handoff=self.handoff)
+            probe = self.topic_session(None)
+            probe.topic_origin = self.topic_origin
             probe.route, probe.session = row, login
             try:
                 view, title, _, _ = await probe.history(owner, expected.thread_id, previous=expected, structured=True)
@@ -163,10 +170,17 @@ class AccountDesktop(Desktop):
             self._check(owner, source)
             verify_route(self.gate, owner, self.project, row)
             if (self.session != session or self._lock.locked() or self.running or self.outbox.busy()
-                    or not switch_enabled(self.gate, owner, source.scope, source.project_key)):
+                    or (not priority and not switch_enabled(self.gate, owner, source.scope, source.project_key))):
                 raise DesktopError("A seleção mudou. Confira /status.")
             reason = "semanal" if current.remaining[1] == 0 else "de 5h"
-            return row, view, " ".join(title.split()), limits.remaining, reason
+            return row, view, " ".join(title.split()), limits.remaining, "priority" if priority else reason
+        if priority:
+            self._check(owner, source)
+            if self.session != session or self._lock.locked() or self.running or self.outbox.busy():
+                raise DesktopError("A seleção mudou. Confira /status.")
+            if current.eligible:
+                return None
+            raise DesktopError("Nenhuma conta autorizada com saldo e acesso verificados. Nada enviado. Confira /usage.")
         raise DesktopError("Limite atingido. Nenhuma outra conta autorizada com saldo e acesso "
                            "à conversa livre foi confirmada. Confira /accounts.")
 

@@ -102,6 +102,8 @@ Digite `/` no grupo privado autorizado. O Telecode AI cadastra as sugestões [so
 
 Para trocar de conta, use **/account** na conversa vinculada, abra o botão no privado, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/accounts**.
 
+Em **/account → Escolher conta**, as alternativas autorizadas aparecem em ordem de prioridade. Escolha **⚡ Sempre usar a mais prioritária** no privado para [reavaliar a conta a cada pedido](COMANDOS.md#prioridade-por-conversa). Essa preferência pertence só ao vínculo selecionado. Use **📌 Manter a conta atual** ou escolha outra conta manualmente para voltar ao modo fixo. Históricos pendentes e conversas recuperadas que dependem da sessão nativa do Desktop não admitem troca automática.
+
 O bot solicita a remoção das sugestões ao desvincular o grupo, mudar de ID ou revogar o pareamento. Se a API estiver inacessível, sugestões antigas podem continuar visíveis. A autorização de cada operação é verificada separadamente.
 
 ## Conversar no grupo

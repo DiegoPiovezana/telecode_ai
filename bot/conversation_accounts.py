@@ -6,12 +6,12 @@ import time
 
 from bot.account_names import account_tools
 from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, edit, order_button, ordering, quick_keys, send_panel
-from bot.selection import forget_route, remember
+from bot.selection import forget_route, remember, snapshot
 from bot.telegram_rich import DIVIDER
 from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import project_key, verify_route
-from core.telegram_settings import copy_allowed, set_switch, switch_enabled
+from core.telegram_settings import copy_allowed, priority_thread, set_switch, switch_enabled
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.limit_display import order_key
@@ -33,25 +33,77 @@ def track(context, coroutine):
     task.add_done_callback(finished)
 
 
+PRIORITY_ON = "⚡ Sempre usar a mais prioritária"
+PRIORITY_OFF = "📌 Manter a conta atual"
+PRIORITY_INFO = (
+    "A cada pedido, o bot compara as contas autorizadas neste projeto com saldo nas duas janelas. "
+    "Após a resposta, outra conta pode assumir a prioridade.\n\n"
+    "O histórico original poderá ser compartilhado com a conta exibida ao confirmar o envio. "
+    "Se a conta mudar antes do envio, você confirma de novo."
+)
+
+
+async def ranked_routes(context, service, owner, scope, rows):
+    accounts = list_accounts(service.gate, owner, scope)
+    key = (owner, scope, service.project, tuple(rows), tuple(accounts))
+    saved = context.bot_data.get("account_display")
+    if not saved or saved[0] != key:
+        saved = context.bot_data["account_display"] = (key, {})
+    limits = {}
+    emails = await account_emails(service.gate, owner, scope, accounts,
+                                  {row.tag for row in rows}, limits=limits, display_cache=saved[1])
+    if rows != service.routes(owner):
+        raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
+    return emails, limits
+
+
+async def ranked_granted(context, forum, owner):
+    rows = forum.desktop.routes(owner)
+    _, limits = await ranked_routes(context, forum.desktop, owner, forum.scope, rows)
+    return sorted((r for r in rows if r.granted),
+                  key=lambda r: (order_key(r.name, limits.get(r.tag), True), r.number))
+
+
+def uses_priority(service, owner, view, enabled=None):
+    row = service.route
+    if not row or not view or view.stamp != (row.tag, service.session):
+        if enabled is not None:
+            raise DesktopError("A conta mudou. Use /refresh.")
+        return False
+    return priority_thread(service.gate, owner, row.scope, row.project_key,
+                           snapshot(service, owner, row.scope, view), enabled)
+
+
+async def priority_setting(update, context, panel, view, enabled, confirmed=False):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    state = context.user_data
+    if (state.get("link") != view or state.get("selected") != view.thread_id
+            or service.running or service.outbox.busy() or uses_priority(service, owner, view) == enabled):
+        raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
+    state.pop("target", None)
+    back = ("🔄 Voltar à conversa", ("read", view.thread_id, None, 0, view))
+    if enabled and not confirmed:
+        return await panel(update, context, f"💬 {state['active_name'][:70]}\n\n{PRIORITY_INFO}",
+                           [("✅ Ativar nesta conversa", ("priority", view, True, True)), back])
+    uses_priority(service, owner, view, enabled)
+    text = ("⚡ Prioridade automática ativa. A conta será conferida antes do próximo envio." if enabled else
+            "📌 Prioridade automática desativada. Volta a valer a regra do projeto em /accounts.")
+    return await panel(update, context, text, [back, ACCOUNTS])
+
+
 async def show_routes(update, context, page, panel, *, permissions=False):
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     rows = service.routes(owner)
     selected = service.route if service.route in rows else None
     scope = scope_for(service.gate, owner)
-    priority = ordering(context.bot_data, scope)
+    previous = context.user_data.get("link")
+    priority = bool(previous) or ordering(context.bot_data, scope)
     limits = {}
     if not permissions and rows:
-        accounts = list_accounts(service.gate, owner, scope)
-        key = (owner, scope, service.project, tuple(rows), tuple(accounts))
-        saved = context.bot_data.get("account_display")
-        if not saved or saved[0] != key:
-            saved = context.bot_data["account_display"] = (key, {})
-        emails = await account_emails(service.gate, owner, scope, accounts,
-                                      {row.tag for row in rows}, limits=limits, display_cache=saved[1])
-        if rows != service.routes(owner):
-            raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
-        rows = sorted(rows, key=lambda row: order_key(row.name, limits.get(row.tag), priority))
+        emails, limits = await ranked_routes(context, service, owner, scope, rows)
+        rows = sorted(rows, key=lambda row: (order_key(row.name, limits.get(row.tag), priority), row.number))
     last = max(0, (len(rows) - 1) // 6)
     page = min(page or 0, last)
     visible = rows[page * 6:page * 6 + 6]
@@ -63,8 +115,12 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         project = project_key(service.project)
         enabled = switch_enabled(service.gate, owner, scope, project)
         lines.extend(["", account_summary([row.tag for row in rows], limits), ""])
-        lines.append("🔁 Troca automática · " + ("ativa" if enabled else "desativada"))
-        if enabled:
+        active = uses_priority(service, owner, previous) if selected else False
+        lines.append("🔁 Troca automática · " + ("ativa" if enabled else "desativada") + " · ao esgotar no projeto")
+        if active:
+            lines.extend(["", "💬 " + context.user_data.get("active_name", "")[:60],
+                          "⚡ Prioridade automática · antes e depois de cada pedido"])
+        elif enabled:
             if selected:
                 candidates = service.ranked_alternatives(rows, selected, limits)
                 prediction = candidates[0].title if candidates else "Nenhuma disponível"
@@ -105,8 +161,9 @@ async def show_routes(update, context, page, panel, *, permissions=False):
                      "A conta do Desktop continua a mesma.")
     else:
         lines.append("\nToque em Adicionar conta e conclua o login no PC.")
-    previous = context.user_data.get("link")
     if previous and selected:
+        if previous.stamp == (selected.tag, service.session):
+            buttons.insert(0, (PRIORITY_OFF if active else PRIORITY_ON, ("priority", previous, not active)))
         buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     toggle = "⏸ Desativar troca automática" if enabled else "🔁 Ativar troca automática"
     buttons.append((toggle, ("switch", scope, project, not enabled)))
@@ -119,8 +176,9 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         lines.insert(2, f"📦 Arquivadas · {len(archived)}")
         buttons.append(("📦 Arquivadas", ("lifecycle", "list", True)))
     if rows:
-        label, key = order_button(priority, "accounts")
-        buttons.append((label, NAV[key]))
+        if not previous:
+            label, key = order_button(priority, "accounts")
+            buttons.append((label, NAV[key]))
         buttons.append(("🔐 Permissões do projeto", ("permissions", 0)))
     buttons.extend([("🔄 Atualizar contas", ("accounts",)), USAGE, HOME])
     await panel(update, context, "\n".join(lines), buttons)
@@ -179,7 +237,11 @@ async def handle_route(update, context, action, args, panel):
                               "Confira a conta e o projeto em até 90 segundos.")
         track(context, permission_prompt(service, owner, row, args[1], message))
         return
+    priority_was_active = uses_priority(service, owner, previous)
     await service.choose(owner, row)
+    if priority_was_active:
+        priority_thread(service.gate, owner, row.scope, row.project_key,
+                        snapshot(service, owner, row.scope, previous), False)
     remember(context, owner)
     await refresh_pin(context, owner)
     buttons = [("Conversas", ("list", None)), ACCOUNTS, HOME]
@@ -187,6 +249,8 @@ async def handle_route(update, context, action, args, panel):
         buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     step = ("Toque em Verificar conversa original para voltar à conversa e conferir a disponibilidade."
             if previous else "Toque em Conversas e escolha a que deseja continuar.")
+    if priority_was_active:
+        step = "Prioridade automática desativada nesta conversa.\n\n" + step
     await panel(update, context, f"✅ Conta de envio selecionada\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n\n"
                 f"{step}\nDesktop e VS Code podem ficar abertos em outras conversas.", buttons)
 
@@ -195,15 +259,18 @@ async def auto_switch(context, owner, revision, *, interaction=None):
     service = context.bot_data["desktop"]
     state = context.user_data
     source = service.route
+    priority = uses_priority(service, owner, revision)
     try:
         async with asyncio.timeout(45):
-            result = await service.replacement(owner, revision, after_reply=interaction is not None)
+            result = await service.replacement(owner, revision, after_reply=interaction is not None,
+                                               priority=priority)
     except TimeoutError:
         raise DesktopError("Tempo esgotado ao conferir contas. Nada enviado. Use /refresh.") from None
     if not result or (interaction is not None and context.bot_data.get("interaction") is not interaction):
         return None
     row, view, title, balances, reason = result
-    if state.get("link") != revision or state.get("selected") != view.thread_id:
+    if (state.get("link") != revision or state.get("selected") != view.thread_id
+            or priority != uses_priority(service, owner, revision)):
         raise DesktopError("A conversa mudou. Use /refresh.")
     service.route, service.session = row, view.stamp[1]
     previous = state.copy()
@@ -218,6 +285,8 @@ async def auto_switch(context, owner, revision, *, interaction=None):
         raise
     await refresh_pin(context, owner, target=pin_target(context, owner), balances=balances)
     verify_scope(service.gate, owner, row.scope)
+    if reason == "priority":
+        return f"⚡ Prioridade de uso\n{source.title} → {row.title}"
     return f"🔁 Limite {reason} atingido\n{source.title} → {row.title}"
 
 
@@ -267,9 +336,10 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
-            if (automatic and balances and 0 in balances[:2] and not service.outbox.busy()
+            if (automatic and not service.outbox.busy()
                     and interaction is not None and context.bot_data.get("interaction") is interaction
-                    and pin_target(context, owner) == target):
+                    and pin_target(context, owner) == target
+                    and ((balances and 0 in balances[:2]) or uses_priority(service, owner, revision))):
                 try:
                     # O fixado pode ter acabado de verificar o turno da resposta.
                     current = context.user_data["link"]

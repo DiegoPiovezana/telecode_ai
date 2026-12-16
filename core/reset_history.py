@@ -19,7 +19,8 @@ def prune(state, now):
 
 
 def observe(state, status, now):
-    now = int(now)
+    # Preservar a ordem das consultas de prioridade no mesmo segundo.
+    # Arredondar a amostra faria o monitor anunciar a mesma renovação de novo.
     five, week = status.remaining[:2]
     soon, end = status.resets
     count = status.credits
@@ -57,7 +58,7 @@ def observe(state, status, now):
             kinds.append("early")
         if delta < 0:
             kinds.append("expired" if not up and expiry and stamp < expiry <= now and delta == -1 else "unknown")
-    event = dict(at=now, since=stamp, kinds=kinds, before=[f, w, c], after=[five, week, count])
+    event = dict(at=int(now), since=int(stamp), kinds=kinds, before=[f, w, c], after=[five, week, count])
     state.setdefault("resets", []).append(event)
     if week > w:
         state.pop("notified", None)

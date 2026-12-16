@@ -32,6 +32,16 @@ class Events(unittest.TestCase):
             self.assertFalse(list(renewal_messages("Exemplo", status, events, (), (0,0))))
             self.assertFalse(list(renewal_messages("Exemplo", status, [], DEFAULT, balances)))
 
+    def test_priority_checks_in_same_second_record_one_renewal(self):
+        state = {}
+        observe(state, sample(w=0, end=160), 100.1)
+        event = observe(state, sample(w=90, end=160), 100.5)
+        self.assertEqual(event["kinds"], ["weekly"])
+        self.assertEqual(claim(state, 100.6, DEFAULT), [event])
+        self.assertIsNone(observe(state, sample(w=0, end=160), 100.2))
+        self.assertIsNone(observe(state, sample(w=90, end=160), 101))
+        self.assertFalse(claim(state, 102, DEFAULT))
+
     def test_classification(self):
         for old,new,kind in [
                 (sample(),sample(100,100,0),"bank"),

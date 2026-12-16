@@ -57,7 +57,7 @@ Para alternar, termine o envio anterior, escolha outra conta autorizada em `/acc
 | --- | --- |
 | Cadastrar pelo `/accounts` | Cria um perfil para cotas. Não habilita envios. |
 | Autorizar no PC pelo `/accounts` | Permite usar o perfil nas conversas da pasta indicada. Outra pasta exige nova confirmação. |
-| Escolher a conta | Vale até mudar de conta, revogar ou ocorrer uma [troca automática por limite](COMANDOS.md#troca-automática-por-limite) habilitada por você. A [retomada automática](COMANDOS.md#retomada-automática) exige nova verificação a cada reinício. |
+| Escolher a conta | Vale até mudar de conta, revogar ou ativar a [prioridade por conversa](COMANDOS.md#prioridade-por-conversa) ou ocorrer uma [troca automática por limite](COMANDOS.md#troca-automática-por-limite) habilitada por você. A [retomada automática](COMANDOS.md#retomada-automática) exige nova verificação a cada reinício. |
 | **Permissões do projeto** → **Revogar** | Retira a autorização do perfil para esse projeto após a confirmação no PC, mantendo a consulta de limites. |
 | Reconectar um perfil | Substitui a sessão de limites daquele usuário e espaço. Autorize conversas de novo. |
 | `/lock` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |

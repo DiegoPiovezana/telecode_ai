@@ -893,6 +893,86 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.forum.group)
         self.bot.delete_my_commands.assert_awaited_once()
 
+    async def priority_menu(self):
+        await self.group("/account")
+        private = list(self.sent.values())[-2]
+        return await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+
+    async def test_priority_topic_sorts_granted_accounts_before_paging(self):
+        from core.usage_profiles import read_catalog, write_catalog
+        await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        catalog = read_catalog(self.gate, 42, self.scope)
+        server = self.sessions["3"*32] = menu.fixtures.Server("B", self.root)
+        server.user = "third"
+        identity = await menu.fixtures.login(server)
+        tag = menu.fixtures.identify(self.gate, 42, identity)
+        catalog[tag] = dict(profile="3"*32, label=identity.label, kind=identity.workspace_type)
+        write_catalog(self.gate, 42, self.scope, catalog)
+        await self.service.permission(42, self.service.routes(42)[2], True)
+        self.data["account_order"] = self.scope, False
+        server.data["rateLimitsByLimitId"]["codex"]["primary"]["resetsAt"] = int(time.time()) + 1200
+        buttons = list(self.keys(await self.priority_menu()))
+        first, _, third = self.service.routes(42)
+        self.assertLess(buttons.index(third.title), buttons.index(first.title))
+        self.assertEqual(self.forum.sessions[12].service.route.number, 2)
+
+    async def test_priority_topic_isolated_and_reconfirms(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        original = first.saved
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+        page = await self.priority_menu()
+        review = await self.click(self.keys(page)["⚡ Sempre usar a mais prioritária"])
+        await self.click(self.keys(review)["✅ Ativar nesta conversa"])
+        source = await self.group("pedido")
+        selected = self.forum.sessions[12]
+        self.assertEqual(selected.saved["tree"], original["tree"])
+        self.assertEqual(selected.service.route.number, 1)
+        self.assertEqual(self.service.route.number, 2)
+        self.assertTrue(preferences(self.gate, 42, self.scope)["forum"]["topics"]["12"]["priority"])
+        nonce, mid = selected.pending[:2]
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 99
+        await self.callback(mid, "topic:" + nonce + ":send", source)
+        new = self.forum.sessions[12]
+        self.assertEqual(new.service.route.number, 2)
+        self.assertIsNotNone(new.pending)
+        self.assertIn("prioridade mudou", self.sent[new.pending[1]]["text"])
+        self.assertIsNone(selected.pending)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(await self.priority_menu())["📌 Manter a conta atual"])
+        self.assertFalse(self.forum.group["topics"]["12"]["priority"])
+
+    async def test_priority_after_topic_reply_preserves_single_send(self):
+        await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 95
+        review = await self.click(self.keys(await self.priority_menu())["⚡ Sempre usar a mais prioritária"])
+        await self.click(self.keys(review)["✅ Ativar nesta conversa"])
+        original = await self.group("teste")
+        session = self.forum.sessions[12]
+        nonce, mid = session.pending[:2]
+
+        async def complete(tid, client, text):
+            self.b.turn["items"] = [
+                {"type": "userMessage", "clientId": client, "content": [{"type": "text", "text": text}]},
+                {"type": "agentMessage", "phase": "final_answer", "text": "Resposta do pedido"}]
+            self.a.turn.update(self.b.turn)
+            self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+            self.b.thread["status"] = {"type": "notLoaded"}
+            self.b.thread.pop("canAcceptDirectInput", None)
+            return "new-turn"
+
+        self.b.start_turn.side_effect = complete
+        await self.callback(mid, f"topic:{nonce}:send", original)
+        await self.drain()
+        self.assertEqual(self.forum.sessions[12].service.route.number, 1)
+        self.assertEqual(self.service.route.number, 2)
+        self.assertEqual(sum("Resposta do pedido" in m["text"] for m in self.sent.values()), 1)
+        self.b.start_turn.assert_awaited_once()
+        self.a.start_turn.assert_not_called()
+
     async def test_group_account_other_tree_rejected(self):
         first = await self.create()
         await self.service.permission(42, self.service.routes(42)[0], True)

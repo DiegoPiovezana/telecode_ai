@@ -15,11 +15,12 @@ from bot.account_names import account_tools, deadline_menu, finish_deadline, fin
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.limit_cards import limit_card
 from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
-from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, send_panel, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
 from core import security
 from core.telegram_settings import copy_allowed, names, preferences, set_alert_previews, set_alerts, set_copy
+from bot.conversation_accounts import PRIORITY_OFF, PRIORITY_ON, priority_setting, uses_priority
 from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
@@ -210,6 +211,11 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         buttons.append(("Turno anterior", ("read", tid, older, 0)))
     refresh = "Atualizar disponibilidade" if account_mode and not cursor else "Atualizar e ir ao mais recente"
     buttons.append((refresh, ("read", tid, None, 0)))
+    if account_mode and not choose_account and not cursor and not receipt:
+        active = uses_priority(service, update.effective_user.id, revision)
+        buttons.append((PRIORITY_OFF if active else PRIORITY_ON, ("priority", revision, not active)))
+        if active:
+            title += "\n⚡ Prioridade automática"
     if not choose_account:
         buttons.append(ACCOUNTS)
     elif revision.availability != "available":
@@ -370,6 +376,17 @@ async def show_status(update, context, tid):
     if target:
         await recheck_pin(context, owner, target)
         await refresh_pin(context, owner, target=target, started=started, balances=balances)
+        if (state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
+                and pin_target(context, owner) == target and uses_priority(service, owner, view)):
+            current = context.user_data["link"]
+            try:
+                notice = await auto_switch(context, owner, current, interaction=context.bot_data.get("interaction"))
+            except (DesktopError, OSError):
+                logger.warning("Prioridade a verificar no próximo pedido.")
+                return
+            if notice:
+                await send_panel(context.bot, notice + "\n\nUse /refresh para continuar.", chat_id=owner,
+                                 protect_content=not copy_allowed(service.gate, owner))
 
 
 def result_text(state, answer, *, limit=3300):
@@ -562,6 +579,8 @@ async def dispatch(update, context):
             return await show_login_options(update, context, panel, args[0])
         if action == "enroll":
             return await usage_command(update, context, enrollment_scope=args[0], destination=args[1])
+        if action == "priority" and isinstance(service, AccountDesktop):
+            return await priority_setting(update, context, panel, *args)
         if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):
             return await switch_setting(update, context, panel, action, *args)
         if action == "permissions" and isinstance(service, AccountDesktop):

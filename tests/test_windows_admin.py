@@ -164,6 +164,33 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             bot.return_value.__aenter__.return_value.delete_my_commands.assert_awaited_once()
         self.assertNotIn("forum", preferences(self.gate, 42, self.scope))
 
+    async def test_priority_windows_scoped_private_topic_and_stale_panel(self):
+        key = admin.project_key(self.project)
+        self.records["c"*64]["projects"] = [key]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        saved = dict(thread_id="chat", account=panel["rows"][0]["id"], tree="f"*64, session="b"*64)
+        admin.save_selection(self.gate, 42, self.scope, saved)
+        row = dict(saved=saved, version="initial", pin=12)
+        group = dict(chat=-100123, project=key, key="safe", topics={"4": row, "5": dict(row, native_topic={"tid":"chat"})})
+        save_forum(self.gate, 42, self.scope, group)
+        panel = await self.call("panel")
+        self.assertTrue(panel["privateReady"])
+        self.assertFalse(panel["privatePriority"])
+        with patch.object(admin, "inspect_group", AsyncMock(return_value="Grupo")):
+            await self.call("topic_priority", panel, "4")
+        with self.assertRaises(admin.PanelError):
+            await self.call("private_priority", panel)
+        current = await self.call("panel")
+        self.assertTrue(current["topics"][0]["priority"])
+        self.assertFalse(current["topics"][1]["canPrioritize"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("topic_priority", current, "5")
+        self.assertFalse(current["privatePriority"])
+        await self.call("private_priority", current)
+        self.assertTrue((await self.call("panel"))["privatePriority"])
+        self.assertEqual(preferences(self.gate, 42, self.scope)["selection"], saved)
+
     async def test_unauthorized_route_and_invalid_group(self):
         panel = await self.call("panel")
         for op in ("group", "chats", "create", "select"):

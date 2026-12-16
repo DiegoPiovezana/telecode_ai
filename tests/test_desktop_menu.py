@@ -220,8 +220,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.15.0", page.args[0])
-        self.assertIn("1.14.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.16.0", page.args[0])
+        self.assertIn("1.15.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -882,6 +882,88 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Disponíveis · 0", page)
         self.assertIn("Esgotadas · 1", page)
         self.assertIn("Não verificadas · 1", page)
+
+    async def enable_priority(self):
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        prompt = await self.click(self.keys(await self.enter())["⚡ Sempre usar a mais prioritária"])
+        code = self.keys(prompt)["✅ Ativar nesta conversa"]
+        result = await self.click(code)
+        self.assertIsNone(await self.click(code))
+        return await self.click(self.keys(result)["🔄 Voltar à conversa"])
+
+    async def test_priority_scope_order_and_reconfirmation(self):
+        from core.telegram_settings import priority_thread
+        self.data["account_order"] = self.scope, False
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 95
+        page = await self.enable_priority()
+        self.assertIn("📌 Manter a conta atual", self.keys(page))
+        settings = preferences(self.gate, 42, self.scope)
+        for field in ("thread_id", "tree"):
+            saved = dict(settings["selection"], **{field: "different"})
+            self.assertFalse(priority_thread(self.gate, 42, self.scope, self.service.route.project_key, saved))
+        rows = (await self.command("/accounts")).args[0]
+        self.assertIn("⚡ Prioridade de uso", rows)
+        self.assertLess(rows.index("✅ Conta 2"), rows.index("🔹 Conta 1"))
+        await self.restart()
+        self.message.date = datetime.fromtimestamp(self.data["ready_at"] + 1, timezone.utc)
+        await self.command("/refresh")
+        draft = await self.command("pedido")
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+        confirm = self.keys(draft)["Enviar e consultar manualmente"]
+        review = await self.click(confirm)
+        self.assertIn("⚡ Prioridade de uso", review.args[0])
+        self.assertEqual(self.service.route.number, 1)
+        self.assertIsNone(await self.click(confirm))
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(await self.command("/accounts"))["📌 Manter a conta atual"])
+        self.assertFalse(preferences(self.gate, 42, self.scope)["priority_threads"])
+
+    async def test_priority_skips_wrong_tree_and_unverified_balance(self):
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+        self.a.thread["sessionId"] = "another"
+        await self.enable_priority()
+        self.assertIn("Conta 2", (await self.command("pedido")).args[0])
+        self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        await self.command("/refresh")
+        with self.assertRaises(DesktopError):
+            await self.command("outro")
+        self.assertEqual(self.service.route.number, 2)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_priority_manual_status_preserves_answer(self):
+        await self.enable_priority()
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+        with patch.object(self.service, "status", return_value=("completed", "Resposta preservada")):
+            answer = await self.command("/status")
+        self.assertIn("Resposta preservada", answer.args[0])
+        self.assertIn("Prioridade de uso", self.bot.send_message.await_args.kwargs["text"])
+        self.assertEqual(self.service.route.number, 1)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_priority_after_reply_with_balance(self):
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 95
+        await self.enable_priority()
+        draft = await self.command("pedido")
+
+        async def receive(service, owner, tid, client, message):
+            if service.running:
+                await service.running[1]
+            service.outbox.finish(service.outbox.pending(tid))
+            self.b.thread["status"] = {"type": "notLoaded"}
+            self.b.thread.pop("canAcceptDirectInput", None)
+            self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 1
+            self.a.turn["id"] = self.b.turn["id"] = "completed"
+
+        with patch("bot.desktop.receive_reply", side_effect=receive):
+            await self.click(self.keys(draft)["Enviar e receber esta resposta"])
+            await asyncio.gather(*self.data["reply_tasks"])
+        self.assertEqual(self.service.route.number, 1)
+        self.assertIn("Prioridade de uso", self.bot.send_message.await_args.kwargs["text"])
+        self.b.start_turn.assert_awaited_once()
+        self.a.start_turn.assert_not_called()
 
     async def test_switch_weekly_at_draft_preserves_original_and_restart(self):
         await self.enable_switch()

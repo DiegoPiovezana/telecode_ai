@@ -45,14 +45,16 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
 
         async def cleanup():
             # Os processos temporários podem reter o diretório por instantes no Windows.
-            for attempt in range(51):
+            deadline = asyncio.get_running_loop().time() + 75
+            while True:
                 try:
                     directory.cleanup()
                     return
                 except OSError as exc:
-                    if attempt == 50 or getattr(exc, "winerror", None) not in (32, 145):
+                    if (getattr(exc, "winerror", None) not in (32, 145)
+                            or asyncio.get_running_loop().time() >= deadline):
                         raise
-                    await asyncio.sleep(.3)
+                    await asyncio.sleep(.5)
 
         self.addAsyncCleanup(cleanup)
         desktop = base / ".codex"

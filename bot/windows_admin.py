@@ -18,7 +18,7 @@ from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
-from core.telegram_settings import capacity_threshold, forums, preferences, rename, set_switch, save_selection
+from core.telegram_settings import capacity_threshold, forums, preferences, priority_thread, rename, set_switch, save_selection
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
@@ -60,11 +60,15 @@ async def manage(req):
     selected = prefs.get("selection") or {}
     auto = key in prefs.get("auto_switch", [])
     restoring = prefs.get("auto_restore", True)
+    def can_prioritize(saved):
+        route = ids.get(saved.get("account"))
+        return bool(enabled and restoring and route and route.granted and saved.get("thread_id") and saved.get("tree"))
+
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
-        [key, enabled, auto, restoring, selected, prefs["names"], read_catalog(gate, owner, scope),
+        [key, enabled, auto, restoring, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
          [a.tag for a in accounts], group, list(local), plans, threshold])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
@@ -115,6 +119,8 @@ async def manage(req):
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
+                    privateReady=can_prioritize(selected),
+                    privatePriority=can_prioritize(selected) and priority_thread(gate, owner, scope, key, selected),
                     group=str(group["chat"]) if group else "",
                     sync=(group or {}).get("sync", "assist"),
                     reverse=(group or {}).get("reverse", "assist"),
@@ -123,7 +129,10 @@ async def manage(req):
                     syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, recovery=bool(row.get("recovery")),
-                                 name=("🔒 Histórico pendente · " if row.get("recovery") else "") +
+                                 priority=bool(row.get("priority")),
+                                 canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery"),
+                                 name=("⚡ " if row.get("priority") else "") +
+                                 ("🔒 Histórico pendente · " if row.get("recovery") else "") +
                                  ("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
@@ -141,7 +150,7 @@ async def manage(req):
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
-    if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach"):
+    if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach", "topic_priority"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
     if action in ("models", "model_save"):
         from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
@@ -189,7 +198,12 @@ async def manage(req):
                 saved["tree"] == selected.get("tree"),
                 "A conversa original não foi confirmada. Seleção mantida.")
         require((preferences(gate, owner, scope).get("selection") or {}) == selected)
+        if can_prioritize(selected) and priority_thread(gate, owner, scope, key, selected):
+            priority_thread(gate, owner, scope, key, selected, False)
         save_selection(gate, owner, scope, saved)
+    elif action == "private_priority":
+        require(can_prioritize(selected))
+        priority_thread(gate, owner, scope, key, selected, not priority_thread(gate, owner, scope, key, selected))
     elif action == "switch":
         require(enabled)
         set_switch(gate, owner, scope, key, not auto)
@@ -237,6 +251,14 @@ async def manage(req):
                     await unregister(bot, owner, current["chat"])
             except Exception:
                 return dict(message="Grupo desvinculado. Não foi possível confirmar a remoção das sugestões.")
+        elif action == "topic_priority":
+            row = topics.get(value)
+            require(current and row and can_prioritize(row["saved"]) and not row.get("native_topic")
+                    and not row.get("recovery"))
+            async with Bot(req["token"]) as bot:
+                forum.bot = bot
+                await inspect_group(bot, owner, current["chat"], plain=current.get("plain", False))
+                forum.set_priority(owner, current["key"], int(value), row["version"], not row.get("priority"))
         elif action == "detach":
             require(current and value in topics)
             forum.save(owner, detached(current, value))
