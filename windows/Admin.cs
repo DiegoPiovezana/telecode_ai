@@ -376,7 +376,8 @@ namespace Telecode {
             int mode = ListBoxFor("ChartMode").SelectedIndex;
             var days = ListBoxFor("ChartDays");
             if (mode == 3) days.SelectedIndex = 0;
-            days.IsEnabled = mode != 3;
+            days.Visibility = mode == 12 ? Visibility.Collapsed : Visibility.Visible;
+            days.IsEnabled = mode != 3 && mode != 12;
             var selected = Selected("ChartAccount");
             Say("Lendo apenas estatísticas locais do projeto e saldos registrados…");
             var result = await Admin("charts", mode + (days.SelectedIndex == 1 ? "/7" : "/14"), selected);
@@ -408,7 +409,8 @@ namespace Telecode {
                     if (locked || page != "Charts") return;
                     ClearChart();
                     var days = ListBoxFor("ChartDays");
-                    days.IsEnabled = ListBoxFor("ChartMode").SelectedIndex != 3;
+                    days.Visibility = ListBoxFor("ChartMode").SelectedIndex == 12 ? Visibility.Collapsed : Visibility.Visible;
+                    days.IsEnabled = ListBoxFor("ChartMode").SelectedIndex != 3 && ListBoxFor("ChartMode").SelectedIndex != 12;
                     if (!days.IsEnabled) days.SelectedIndex = 0;
                     Say("Clique em Gerar gráfico para aplicar os filtros.");
                 };

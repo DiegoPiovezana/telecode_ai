@@ -112,3 +112,15 @@ O índice de limites contém identificadores opacos, e-mails mascarados e tipos.
 | Ocorreu falha de login, troca de perfil ou sessão expirada | Use `--usage-check` no PC. Se necessário, reconecte o espaço afetado. Não copie credenciais entre perfis. |
 | O índice não passa na validação | Preserve os arquivos e confira o pareamento e as permissões no PC. Não desative a validação nem edite a assinatura. |
 | Só uma janela ou a contagem está indisponível | O Codex pode omitir esse campo. Atualize posteriormente. Não trate a ausência como saldo zero. |
+
+## Histórico de resets
+
+No privado, abra **/resets** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Avisos de resets**. Os alertas gerais precisam estar ativos. As renovações regulares de 5h começam silenciosas. O aviso de conta novamente disponível continua independente.
+
+No Telegram em **/consumo** e no Windows em **Consumo**, escolha **Resets · 90 dias** ou **Evolução do saldo** e filtre pela conta. Os gráficos diários de tokens por modelo e esforço marcam em laranja os dias com recarga. As cotas podem incluir outros projetos. O PNG pode ser exportado.
+
+A partir da primeira leitura completa de cada conta, o monitor compara saldo, vencimentos e número de créditos. As leituras vêm das consultas normais, geralmente a cada cinco minutos com os alertas ativos. O horário indica detecção. Não há resgate de créditos, reprodução de conversas ou investigação retroativa. O armazenamento local assinado mantém os eventos por até 90 dias e as amostras de saldo por 14 dias, com descarte ao acessar a conta.
+
+Uma subida até um minuto antes do vencimento ou depois dele é compatível com renovação normal. Uma recarga antecipada junto com a queda de um crédito ainda válido sugere reset bancado. A queda sem recarga no vencimento sugere expiração. Intervalos superiores a 30 minutos tornam a origem da recarga indeterminada. Duas mudanças entre leituras podem se compensar. Uma detecção pode incluir vários tipos. Avisos recentes são reservados antes do envio para evitar repetição após reinício. Uma falha de entrega pode deixar o evento visível apenas no histórico.
+
+O consumo observado soma quedas semanais em intervalos válidos. O aproveitamento estimado divide esse consumo pelo consumo mais o último saldo observado. Uma recarga de 90 pontos após consumir 90 e um novo consumo de 60 resultam em 150 pontos consumidos de 190 observados. As previsões excluem os saltos positivos. A meta e a prioridade consideram o saldo atualizado, o prazo e os créditos restantes. Uma conta sem saldo em qualquer janela continua inelegível.

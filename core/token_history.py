@@ -209,9 +209,10 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
     roster = list_accounts(gate, owner, scope)
     allowed = {a.tag for a in roster if a.number or project in a.projects}
     labels = accounts(gate, owner, scope)
-    turns, history, goals = {}, {}, {}
+    turns, history, goals, resets = {}, {}, {}, {}
     for tag in labels:
         with record(gate, owner, scope, tag, now) as state:
+            resets[tag] = state.get("resets", [])
             history[tag] = state.get("history", [])
             goals[tag] = state.get("goals", [])
             if tag in allowed:
@@ -278,7 +279,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
             or include != anonymous_stats(gate, owner, scope, project)):
         raise DesktopError("As permissões mudaram. Atualize o gráfico.")
     verify_scope(gate, owner, scope)
-    return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, labels=labels,
+    return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, resets=resets, labels=labels,
                 partial=partial, hidden=hidden, anonymous=anonymous_count, prompts=list(prompts.values()))
 
 

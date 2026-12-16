@@ -291,6 +291,15 @@ class Alerts:
                 await self.capacity_alert(owner, scope, rows, limits, due)
             except Exception as exc:
                 logger.warning("Capacidade geral indisponível (%s)", type(exc).__name__)
+        delivered = set()
+        if self.app.bot_data.get("alerts") is self:
+            try:
+                from bot.reset_panel import notify
+                delivered = await notify(self, owner, scope, limits)
+            except Exception as exc:
+                logger.warning("Aviso de reset indisponível (%s)", type(exc).__name__)
+            if self.bind() != (owner, scope):
+                return
         self.blocked.intersection_update(self.due)
         for tag in due:
             self.due[tag] = time.monotonic() + 300
@@ -320,7 +329,7 @@ class Alerts:
             elif value == "ok" and tag in self.blocked and status.eligible:
                 self.blocked.remove(tag)
                 value = "recovered"
-            if value in BALANCE and value != previous and (previous is not None or value == "error"):
+            if not (value == "recovered" and tag in delivered) and value in BALANCE and value != previous and (previous is not None or value == "error"):
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
         self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())

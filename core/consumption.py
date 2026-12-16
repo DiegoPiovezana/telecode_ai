@@ -73,6 +73,8 @@ def record(gate, owner, scope, tag, now, root=None):
             state["goals"] = [p for p in state["goals"] if p[0] >= cutoff]
         if "turns" in state:
             state["turns"] = {k: v for k, v in state["turns"].items() if v >= cutoff}
+        from core.reset_history import prune
+        prune(state, now)
         yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)
@@ -186,6 +188,16 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                         other = bucket.get("secondary" if key == "primary" else "primary")
                         short = (_window(other, now)[0] if isinstance(other, dict)
                                  and other.get("windowDurationMins") == 300 else None)
+                        from core.reset_history import observe
+                        event = observe(state, availability(data, now), now)
+                        if event:
+                            # Guardar os dois lados mesmo dentro do intervalo de amostragem.
+                            history = state.setdefault("history", [])
+                            if event["since"] >= now - 14 * 86400 and (not history or history[-1][0] < event["since"]):
+                                history.append([event["since"], event["before"][1], state.get("end", end),
+                                                event["before"][0]])
+                            if not history or history[-1][0] < int(now):
+                                history.append([int(now), week, end, short])
                         hours, measured = estimate(state, week, end, now, short)
                         target = effective_target(state.get("plan"), end)
                         from core.usage_goals import recent

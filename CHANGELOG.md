@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.13.0 · Resets e evolução do saldo
+
+- Abra /resets no privado para consultar até 90 dias de eventos por conta e ajustar os avisos por tipo.
+- Veja as recargas nos gráficos de tokens e compare os saldos de 5h e semanal no Windows e no Telegram.
+- Metas, previsões e prioridade usam o novo saldo. O uso de créditos é uma estimativa e o bot não resgata créditos.
+
 ## 1.12.4 · Liberação assistida de conversas
 
 - Em tópicos recuperados, use /status para distinguir tarefa ativa, atividade desconhecida e trava de escrita no PC.

@@ -314,7 +314,7 @@
                 <ComboBoxItem Content="Modelo + esforço"/><ComboBoxItem Content="Semanas"/>
                 <ComboBoxItem Content="Chats"/><ComboBoxItem Content="Contas"/>
                 <ComboBoxItem Content="Horários"/><ComboBoxItem Content="Cotas"/>
-                <ComboBoxItem Content="Ciclos"/><ComboBoxItem Content="Capacidade"/><ComboBoxItem Content="Metas"/><ComboBoxItem Content="Prompts"/>
+                <ComboBoxItem Content="Ciclos"/><ComboBoxItem Content="Capacidade"/><ComboBoxItem Content="Metas"/><ComboBoxItem Content="Prompts"/><ComboBoxItem Content="Resets · 90 dias"/><ComboBoxItem Content="Evolução do saldo"/>
               </ComboBox>
               <ComboBox Name="ChartAccount" Grid.Column="1" Padding="7" Margin="0,0,6,0" DisplayMemberPath="name"/>
               <ComboBox Name="ChartDays" Grid.Column="2" Padding="7" SelectedIndex="0">

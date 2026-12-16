@@ -83,6 +83,7 @@ async def show_privacy(update, context):
                (resume_action, ("set_restore", scope, not restore)),
                (action, ("set_copy", scope, not enabled))]
     if isinstance(service, AccountDesktop):
+        buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
         monitor = settings.get("monitor", True)
         buttons.append(("⏸ Desativar consumo ao vivo" if monitor else "▶️ Ativar consumo ao vivo",
                         ("monitor", scope, not monitor)))
@@ -115,6 +116,7 @@ async def show_help(update, context):
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
                 "toque em 🔓 Liberar conversa do PC.\n\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
                 "🧠 /model · Modelo e esforço por conversa.\n\n"
+                "🔄 /resets · Recargas e créditos dos últimos 90 dias.\n\n"
                 "📈 /consumo · Gráficos, ranking e comparação semanal.\n\n"
                 "📊 /usage · Consulte limites e renovações.\n\n"
                 f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n\n"
@@ -474,6 +476,9 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "resets":
+            from bot.reset_panel import show
+            return await show(update, context, panel, *args)
         if action == "monitor":
             from core.telegram_settings import set_monitor
             set_monitor(service.gate, user_id, *args)
@@ -679,6 +684,9 @@ async def dispatch(update, context):
     if cmd == "/model":
         from bot.prompt_panel import selector
         return await selector(context, user_id, update=update)
+    if cmd == "/resets":
+        from bot.reset_panel import show
+        return await show(update, context, panel)
     if cmd == "/consumo":
         from bot.usage_charts import charts
         return await charts(update, context, panel)
@@ -762,7 +770,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "model"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "resets", "model"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         history = application.bot_data.pop("history_task", None)

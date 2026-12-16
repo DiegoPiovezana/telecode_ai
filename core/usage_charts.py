@@ -1,6 +1,6 @@
 """Gráficos PNG compartilhados pela bandeja e pelo Telegram. Renderização offline."""
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
 
-MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas", "Prompts")
+MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas", "Prompts", "Resets · 90 dias", "Evolução do saldo")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
 INK, NOTE, BLUE, TEAL, TRACK = "#102940", "#50677c", COLORS[0], COLORS[1], "#eaf0f6"
 
@@ -61,7 +61,13 @@ def render(data, mode=0, account="all", days=14):
         raise ValueError()
     if mode == 3:
         days = 14
+    if mode == 12:
+        days = 90
     start = now.date() - timedelta(days=days-1)
+    events = sorted(((datetime.fromtimestamp(e["at"]), tag, e)
+                     for tag, items in data.get("resets", {}).items() if account in ("all", tag)
+                     for e in items if start <= datetime.fromtimestamp(e["at"]).date() <= now.date()),
+                    key=lambda item: item[0], reverse=True)
     rows = [r for r in data["rows"] if start <= r[0].date() <= now.date()
             and (mode != 4 or r[2] is not None)
             and (account == "all" or (r[1] or "unknown") == account)]
@@ -89,6 +95,106 @@ def render(data, mode=0, account="all", days=14):
     text(1150, 44, f"{start:%d/%m} – {now:%d/%m/%Y}    ·    {now:%H:%M}", 24, "white", anchor="rm")
     text(49, 111, MODES[mode], 48, "white", True)
     text(1150, 115, name, 29, "white", width=580, anchor="rm")
+    if mode in (12, 13):
+        from core.reset_history import LABELS, gain
+        from core.usage_goals import fmt, intervals
+        palette = dict(zip(LABELS, (COLORS[3], COLORS[2], BLUE, TEAL, COLORS[5], COLORS[4], NOTE)))
+        totals = Counter(k for _, _, event in events for k in event["kinds"])
+        points = sum(gain(e) for _, _, e in events)
+        box(36, 198, 1128, 470, "white", 20)
+        text(68, 244, "Eventos por dia" if mode == 12 else "Saldo observado", 30, INK, True)
+        text(1130, 244, f"+{fmt(points)} pp semanais observados", 23, BLUE, True, anchor="rm")
+        if mode == 12:
+            grouped = defaultdict(Counter)
+            for stamp, _, event in events:
+                grouped[(stamp.date()-start).days].update(event["kinds"])
+            peak = max([1]+[sum(v.values()) for v in grouped.values()])
+            for i, (kind, color) in enumerate(palette.items()):
+                x, y = 68+i%4*270, 302+43*(i//4)
+                box(x, y-8, 16, 16, color, 4)
+                label = ("Bancado provável", "Antecipada", "Semanal", "5h", "Recebido", "Expirado provável", "Indefinido")[i]
+                text(x+24, y, f"{label} · {totals[kind]}", 19, NOTE, width=239)
+            text(1120, 373, f"Pico diário · {peak}" if events else "", 18, NOTE, anchor="rm")
+            for i in range(days):
+                x, y = 76+i*11.7, 592
+                box(x, y, 9, 3, TRACK)
+                for kind, n in grouped[i].items():
+                    h = n*200/peak
+                    box(x, y-h, 9, h, palette[kind])
+                    y -= h
+                if i%14 == 0:
+                    text(x, 622, (start+timedelta(days=i)).strftime("%d/%m"), 19, NOTE)
+            if not events:
+                text(600, 478, "Ainda não há eventos neste período", 27, NOTE, anchor="mm")
+        else:
+            tags = [t for t in labels if account in ("all", t)]
+            series = [p for t in tags for p in data["history"].get(t, [])
+                      if start <= datetime.fromtimestamp(p[0]).date() <= now.date()]
+            text(70, 298, "5h", 22, TEAL, True)
+            text(148, 298, "Semanal", 22, BLUE, True)
+            text(300, 298, "Recarga", 22, COLORS[3], True)
+            text(1130, 298, "Média diária por conta" if len(tags)>1 else "Leituras locais", 20, NOTE, anchor="rm")
+            for v in range(0,101,25):
+                y = 580-2.33*v
+                text(145, y, f"{v}%", 20, NOTE, anchor="rm")
+                box(162, y, 956, 2, TRACK)
+            def xpos(stamp):
+                return 162+956*((stamp.date()-start).days+(stamp.hour+stamp.minute/60)/24)/days
+            for i in range(days):
+                text(162+956*(i+.5)/days, 618, (start+timedelta(days=i)).strftime("%d"), 20, NOTE, anchor="mm")
+            for stamp, _, event in events:
+                if any(a>b for a,b in zip(event["after"][:2],event["before"][:2])):
+                    box(xpos(stamp), 337, 2, 247, COLORS[3])
+            for index, color in ((3, TEAL), (1, BLUE)):
+                pairs = [(datetime.fromtimestamp(p[0]), p[index]) for p in series if p[index] is not None]
+                if len(tags)>1:
+                    grouped = defaultdict(list)
+                    for t in tags:
+                        byday = defaultdict(list)
+                        for p in data["history"].get(t, []):
+                            day = datetime.fromtimestamp(p[0]).date()
+                            if day >= start and p[index] is not None:
+                                byday[day].append(p[index])
+                        for day, vals in byday.items():
+                            grouped[day].append(sum(vals)/len(vals))
+                    pairs = sorted((datetime.combine(day, datetime.min.time()).replace(hour=12), sum(v)/len(v))
+                                   for day,v in grouped.items())
+                prev = None
+                for stamp, value in pairs:
+                    xy = (xpos(stamp), 580-2.33*value)
+                    if prev and (stamp-prev[0]).total_seconds() <= (86400 if len(tags)>1 else 21600):
+                        pen.line([prev[1], xy], fill=color, width=4)
+                    box(xy[0]-3,xy[1]-3,6,6,color,3)
+                    prev = stamp, xy
+            if not series:
+                text(625, 455, "Sem leituras no período", 24, NOTE, anchor="mm")
+        box(36, 692, 1128, 309, "white", 20)
+        text(67, 739, "Últimas detecções", 28, INK, True)
+        for i, (stamp, tag, e) in enumerate(events[:4]):
+            y = 798+i*52
+            text(67, y, stamp.strftime("%d/%m %H:%M"), 21, NOTE)
+            text(240, y, labels.get(tag, UNKNOWN), 22, INK, True, 225)
+            text(480, y, " · ".join(LABELS[k] for k in e["kinds"]), 21, NOTE, width=400)
+            idx = 1 if gain(e) else 0 if e["after"][0] > e["before"][0] else 2
+            unit = "%" if idx != 2 else ""
+            label = ("5h", "semanal", "créditos")[idx]
+            left, right = e["before"][idx], e["after"][idx]
+            change = f"{fmt(left)}{unit} → {fmt(right)}{unit} {label}" if None not in (left,right) else "Indisponível"
+            text(1130, y, change, 20, BLUE, width=237, anchor="rm")
+        if mode == 13:
+            spent = sum(a[1]-b[1] for t in tags for a,b in intervals(data["history"].get(t, []))
+                        if datetime.fromtimestamp(a[0]).date() >= start)
+            last = [samples[-1][1] for t in tags if (samples := data["history"].get(t))
+                    and datetime.fromtimestamp(samples[-1][0]).date() >= start]
+            capacity = spent + sum(last)
+            use = f"   ·   Aproveitamento estimado {fmt(100*spent/capacity)}%" if capacity else ""
+            text(50, 1043, f"Consumo semanal observado · {fmt(spent)} pp" + use, 24, INK, True)
+        else:
+            text(50, 1043, "Uma leitura pode indicar mais de um evento. Horários de detecção locais.", 23, INK, True)
+        text(50, 1090, "Pontos percentuais somados entre contas. Recargas incluem renovações regulares.", 21, NOTE)
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
     if mode == 11:
         prompts = [p for p in data.get("prompts", []) if start <= p[0].date() <= now.date()
                    and (account == "all" or (p[1] or "unknown") == account)]
@@ -251,6 +357,13 @@ def render(data, mode=0, account="all", days=14):
                     y -= h
                     if h > 0:
                         box(x-width*.34, min(y, 899), width*.68, max(2, h), COLORS[j])
+        if mode < 3 and total:
+            marks = {(stamp.date()-start).days for stamp, _, e in events
+                     if any(a>b for a,b in zip(e["after"][:2], e["before"][:2]))}
+            for i in marks:
+                box(195+width*(i+.5)-6, 962, 12, 12, COLORS[3], 6)
+            if marks:
+                text(1124, 992, "Ponto laranja · dia com recarga", 19, NOTE, anchor="rm")
     elif mode in (4, 5):
         sums = Counter()
         for r in rows:
@@ -344,5 +457,17 @@ def render(data, mode=0, account="all", days=14):
 
 
 def report(service, owner, scope, mode, account, days):
-    data = collect(service, owner, scope)
+    if mode in (12, 13):
+        from core.consumption import record
+        from core.token_history import accounts
+        now = datetime.now()
+        labels = accounts(service.gate, owner, scope)
+        data = dict(now=now, labels=labels, history={}, resets={}, rows=[])
+        for tag in labels:
+            if account in ("all", tag):
+                with record(service.gate, owner, scope, tag, now.timestamp()) as state:
+                    data["history"][tag] = state.get("history", [])
+                    data["resets"][tag] = state.get("resets", [])
+    else:
+        data = collect(service, owner, scope)
     return render(data, mode, account, days)

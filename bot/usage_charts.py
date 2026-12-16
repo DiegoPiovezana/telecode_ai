@@ -50,7 +50,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
         return await panel(update, context, "👤 Consumo por conta\n\nEscolha o filtro.", buttons + [HOME])
     if mode == 3:
         days = 14
-    if 7 <= mode <= 10 and tag == "unknown":
+    if (7 <= mode <= 10 or mode in (12, 13)) and tag == "unknown":
         return await panel(update, context, "Escolha uma conta cadastrada para ver os saldos.",
                            [("👤 Escolher conta", ("chart", "filter", scope, mode, tag, days)), HOME])
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
@@ -63,7 +63,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
             or list_accounts(gate, owner, scope) != roster or include != anonymous_stats(gate, owner, scope, key)):
         raise DesktopError("Permissões alteradas. Abra /consumo novamente.")
     protect = not copy_allowed(gate, owner)
-    period = "semana atual e anterior" if mode == 3 else f"{days} dias"
+    period = "90 dias" if mode == 12 else "semana atual e anterior" if mode == 3 else f"{days} dias"
     caption = f"📊 {MODES[mode]} · {labels[tag]} · {period}\n#consumo"
     if export:
         if protect:
@@ -74,7 +74,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     buttons = [(("✓ " if i == mode else "") + title, ("chart", "open", scope, i, tag, days))
                for i, title in enumerate(MODES)]
     buttons.append(("👤 " + labels[tag], ("chart", "filter", scope, mode, tag, days)))
-    if mode != 3:
+    if mode not in (3, 12):
         other = 7 if days == 14 else 14
         buttons.append((f"Ver {other} dias", ("chart", "open", scope, mode, tag, other)))
     buttons.append(("Cobertura · " + ("Inclui anônimas" if include else "Só autorizadas"),
