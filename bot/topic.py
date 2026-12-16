@@ -30,6 +30,7 @@ class Topic:
         self.tid = self.saved["thread_id"]
         self.service = forum.desktop.topic_session(self.guard)
         self.service.topic_origin = row.get("origin")
+        self.service.native_topic = row.get("native_topic")
         self.bot = forum.bot
         self.view = self.name = self.pending = None
         self.pin_lock = asyncio.Lock()
@@ -46,6 +47,7 @@ class Topic:
     def validate(self):
         row = self.forum.binding(self.owner, self.key, self.topic, self.version)
         if (not self.service.route or self.view.stamp != (self.service.route.tag, self.service.session)
+                or row.get("native_topic") != self.service.native_topic
                 or row["saved"] != self.saved
                 or snapshot(self.service, self.owner, self.scope, self.view) != self.saved):
             raise DesktopError("Vínculo alterado. Confira /topicos.")
@@ -73,13 +75,13 @@ class Topic:
         await self.guard()
         check_visible(text)
         options = dict(chat_id=self.chat, message_thread_id=self.destination, reply_markup=keyboard,
-                       protect_content=True, disable_notification=silent,
+                       protect_content=self.forum.protect(self.owner), disable_notification=silent,
                        reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None)
         msg = await send_rich(self.bot, rich_content(text, body, limits=limits), **options)
         if msg is None:
             if limits or (body and body.html):
                 await self.guard()
-                options["protect_content"] = True
+                options["protect_content"] = self.forum.protect(self.owner)
             msg = await self.bot.send_message(text=text, **options, **styled(text, body=body))
         if msg.chat_id != self.chat or (self.destination is not None and msg.message_thread_id != self.destination):
             raise DesktopError("Destino do Telegram não confirmado.")

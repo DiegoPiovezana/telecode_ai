@@ -20,7 +20,7 @@ from core.conversation_release import check_release, prepare_restore, restore_co
 from core.conversation_rpc import ConversationRPC, check_handoff
 from core.desktop_outbox import Outbox
 from core.desktop_profiles import login
-from core.desktop_rpc import LocalRPC
+from core.desktop_rpc import LocalRPC, DesktopError
 from core.usage_profiles import identify, scope_for, write_catalog
 from core.usage_rpc import clean_environment, run_profile
 
@@ -278,3 +278,45 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         recovered, label = await verify(service, 42, scope, snapshot(service, 42, scope, metadata), marker)
         self.assertEqual((recovered.thread_id, recovered.turn_id, label), (new_id, view.turn_id, name))
         self.assertEqual(len(calls), 7)
+
+        # A base herdada fica exclusivamente no perfil nativo. O ID do ramo não pode mudar.
+        branch = (await first.call("thread/fork", {"threadId": new_id, "excludeTurns": True}))["thread"]["id"]
+        await self.turn(first, branch, "ramo-test")
+        await self.release(first, branch)
+
+        @asynccontextmanager
+        async def native_worker(expected_id):
+            self.assertEqual(expected_id, branch)
+            async with run_profile(desktop, OfflineSession, conversation=True, native=True) as rpc:
+                rpc.native_tid = expected_id
+                yield rpc
+
+        @asynccontextmanager
+        async def active(*, allow_input):
+            self.assertFalse(allow_input)
+            yield account
+
+        def native_options(home, *, native=False):
+            self.assertIn(home, (worker, desktop))
+            return [str(CLI), "app-server", "--stdio"], dict(clean_environment(), CODEX_HOME=str(home))
+
+        self.enterContext(patch("core.usage_rpc.process_options", native_options))
+        self.enterContext(patch("core.account_desktop.native_connection", native_worker))
+        from bot.topic_recovery import digest
+        native = service.topic_session(AsyncMock())
+        native.connector = active
+        native.native_topic = dict(tid=branch, fork=digest(new_id))
+        await native.choose(42, service.route)
+        current, *_ = await native.history(42, branch)
+        self.assertEqual(current.method, "turn/start")
+        self.assertTrue(current.native_revision)
+        with patch.object(account, "space", "A"), self.assertRaises(DesktopError):
+            await native.history(42, branch)
+        self.assertEqual(len(calls), 8)
+        cid = await native.send(42, current, "retomada-test")
+        if native.running:
+            await asyncio.wait_for(native.running[1], timeout=45)
+        self.assertEqual((await native.status(42, branch, cid))[0], "completed")
+        for original_text in (b"primeiro-turno", b"ramo-test", b"retomada-test"):
+            self.assertIn(original_text, calls[-1])
+        self.assertEqual(len(calls), 9)

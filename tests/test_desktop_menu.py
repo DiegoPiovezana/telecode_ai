@@ -168,8 +168,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.11.1", page.args[0])
-        self.assertIn("1.11.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.12.1", page.args[0])
+        self.assertIn("1.12.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)

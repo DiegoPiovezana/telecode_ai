@@ -16,6 +16,8 @@ from core.usage_rpc import clean_environment
 # O layout é interno ao Codex. Validar novamente a exclusão e a retomada antes
 # de admitir um binário diferente. Nunca executar caminhos obtidos do inventário.
 _BUILDS = {
+    # Daemon Windows x64 assinado pela OpenAI. Mesma writer_lock.rs da 0.177.4 e disputa validada.
+    "6eec5fe53d543a96e588e4c21810824b31154770dea9dac1ad2c1d9c8a177c42": "0.178.0",
     # Desktop Store 26.1209.5187.0, assinado pela OpenAI. Seções PE iguais às do daemon 0.177.4.
     "1b282960b16ec4295ca060ea1dd3f7db6825f6d4c5f030c8e63fb78ab717c418": "0.177.4",
     "c30054e1e11e6362f1f4f30ae50b0100cfc37fc5c5ff47a81ba541532fbbd8ef": "0.177.1",
@@ -159,11 +161,15 @@ def writer_in_use(tid):
         raise DesktopError(_UNVERIFIED) from None
 
 
-def check_writer(home, tid, *, prepare=False):
+def check_writer(home, tid, *, prepare=False, native=False):
     """Preparar só no envio autorizado. Após resume, nunca recriar uma trava perdida."""
     if os.name != "nt" or not canonical_id(tid):
         raise DesktopError(_UNVERIFIED)
     try:
+        if native:
+            if home != Path.home() / ".codex" or writer_in_use(tid) != (not prepare):
+                raise DesktopError(_UNVERIFIED)
+            return
         path = _shared_lock(home, tid, prepare=prepare)
         if not prepare and not _conflicts(path):
             raise DesktopError(_UNVERIFIED)

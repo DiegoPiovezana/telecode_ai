@@ -1,5 +1,17 @@
 # Telecode AI
 
+## 1.12.1 · Continuar conversas recuperadas
+
+- Use /refresh e toque em Liberar envio no tópico verificado. O bot confere o perfil do Desktop e a sessão autorizada, preserva o ID original e pede confirmação para cada envio.
+- Em /topicos no privado, escolha se deseja permitir cópia e encaminhamento das novas mensagens de cada grupo. A proteção vem ativada.
+- Os avisos diferenciam conversa em uso, conta divergente e histórico alterado.
+
+## 1.12.0 · Recuperação automática de históricos
+
+- Acompanhe os turnos conferidos em /topicos. Pause ou retome a leitura em segundo plano por grupo.
+- Abra /history no tópico para consultar o histórico verificado pelo Desktop, sem criar outra conversa ou gerar resumos.
+- O envio continua protegido até a conta do tópico confirmar a retomada da sessão original.
+
 ## 1.11.1 · Tópicos com histórico pendente
 
 - Crie tópicos bloqueados para conversas pendentes em Gerenciar importação ou no Windows.

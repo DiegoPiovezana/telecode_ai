@@ -53,6 +53,21 @@ def binding(forum, owner, key, topic, version):
     return row
 
 
+async def refresh_notice(forum, owner, key, topic, version):
+    await forum.check(owner, key)
+    row = binding(forum, owner, key, topic, version)
+    text = ("📖 Histórico verificado · /history\n🔒 Selecione a conta do tópico no Desktop e toque em Liberar envio."
+            if row.get("audit", {}).get("done") else NOTICE)
+    label = "🔓 Liberar envio" if row.get("audit", {}).get("done") else "🔄 Recuperar histórico"
+    markup = quick_keys([[(label, "recover:" + version)]], "topic")
+    try:
+        await forum.bot.edit_message_text(chat_id=forum.chat, message_id=row["pin"],
+                                          text=text, reply_markup=markup, **styled(text))
+    except BadRequest as exc:
+        if "not modified" not in str(exc).lower():
+            raise
+
+
 async def pin(forum, owner, key, topic, version):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
@@ -60,7 +75,7 @@ async def pin(forum, owner, key, topic, version):
     if not mid:
         markup = quick_keys([[("🔄 Recuperar histórico", "recover:" + version)]], "topic")
         msg = await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=NOTICE,
-                    protect_content=True, disable_notification=True, reply_markup=markup, **styled(NOTICE))
+                    protect_content=forum.protect(owner), disable_notification=True, reply_markup=markup, **styled(NOTICE))
         if msg.chat_id != forum.chat or msg.message_thread_id != topic:
             raise DesktopError(STALE)
         mid = msg.message_id
@@ -134,7 +149,26 @@ async def recover(forum, owner, key, topic, version):
     try:
         async with asyncio.timeout(90):
             service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
-            view, name = await verify(service, owner, forum.scope, saved, row["recovery"])
+            if row.get("audit", {}).get("done"):
+                from bot.history_audit import inspect_page, Changed, WaitingAccount, update
+                try:
+                    latest, revision_seen = await inspect_page(forum, owner, row, display=True, activation=True)
+                except WaitingAccount:
+                    return f"👤 Selecione {service.route.title} no Codex Desktop e tente novamente. Nada enviado."
+                except Changed:
+                    if binding(forum, owner, key, topic, version) == row:
+                        update(forum, owner, topic, row, {})
+                    return "🔄 A conversa mudou. Acompanhe a nova verificação em /topicos."
+                service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
+                view, name, _, _ = await service.history(owner, saved["thread_id"], structured=True)
+                if view.availability == "busy":
+                    return ("🔒 Em uso no PC. Aguarde o fim da tarefa e libere esta conversa no PC. "
+                            "Depois toque em Liberar envio. O histórico está em /history.")
+                if (view.turn_id != latest or view.native_revision != revision_seen
+                        or view.availability != "available" or view.method != "turn/start"):
+                    return "🔒 A origem ou a disponibilidade mudou. Confira /history e tente novamente."
+            else:
+                view, name = await verify(service, owner, forum.scope, saved, row["recovery"])
     except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError):
         return FAILED
     group = await forum.check(owner, key)
@@ -142,7 +176,10 @@ async def recover(forum, owner, key, topic, version):
             or snapshot(service, owner, forum.scope, view) != saved):
         raise DesktopError(STALE)
     current = dict(row, version=secrets.token_hex(12))
+    if row.get("audit", {}).get("done"):
+        current["native_topic"] = service.native_topic
     del current["recovery"]
+    current.pop("audit", None)
     forum.save(owner, dict(group, topics={**group["topics"], str(topic):current}))
     session = forum.session(owner, forum.group, topic)
     session.use(service.route, service.session, view, name)
@@ -153,11 +190,52 @@ async def recover(forum, owner, key, topic, version):
     return "✅ Histórico original confirmado. Confira o fixado antes de enviar."
 
 
+async def diagnosis(forum, owner, row):
+    from bot.selection import account_proof
+    from core.conversation_lock import writer_in_use
+    from core.conversation_routes import verify_identity
+    from core.desktop_rpc import connect
+
+    saved = row["saved"]
+    routes = [r for r in forum.desktop.routes(owner) if r.granted
+              and account_proof(forum.desktop, owner, forum.scope, r) == saved["account"]]
+    if len(routes) != 1:
+        return "🔒 Confira a autorização da conta no privado em /accounts."
+    route = routes[0]
+    header = f"📖 {row['audit']['count']} turnos verificados\n👤 {route.title}\n\n"
+    try:
+        async with connect() as proxy:
+            await verify_identity(proxy, forum.gate, owner, route)
+    except (DesktopError, OSError, TimeoutError):
+        return header + "🔒 O servidor local não confirmou essa conta. Confira o espaço ativo no Desktop."
+    if forum.desktop.running or forum.desktop.outbox.busy():
+        return header + "⏳ Aguarde o envio atual do bot."
+    if await asyncio.to_thread(writer_in_use, saved["thread_id"]):
+        return header + "🔒 Em uso no PC. Aguarde o fim da tarefa e a liberação da conversa."
+    return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada."
+
+
 async def handle(forum, owner, group, topic, query, message, command):
     row = group["topics"][str(topic)]
     args = forum, owner, group["key"], topic, row["version"]
-    if query:
-        if query.data != "topic:recover:" + row["version"] or message.message_id != row["pin"]:
+    verified = row.get("audit", {}).get("done")
+    panel = forum.recovery_panels.get(topic)
+    valid = verified and query and panel == (group["key"], row["version"], message.message_id)
+    if valid and query.data == "topic:read:" + row["version"]:
+        await query.answer("Conferindo o histórico…")
+        from bot.history_audit import show
+        return await show(forum, owner, group["key"], topic, row, None, message)
+    if verified and ((not query and command == "/history") or
+                     (query and (query.data or "").startswith("topic:archiveview:"))):
+        from bot.history_audit import show
+        return await show(forum, owner, group["key"], topic, row, query, message)
+    if verified and ((not query and command == "/status") or
+                     (valid and query.data == "topic:diagnose:" + row["version"])):
+        if query:
+            await query.answer("Verificando disponibilidade…")
+        text = await diagnosis(forum, owner, row)
+    elif query:
+        if query.data != "topic:recover:" + row["version"] or (message.message_id != row["pin"] and not valid):
             return await query.answer("Botão expirado. Use /refresh.")
         now = time.monotonic()
         if now < forum.recovery_due.get(topic, 0):
@@ -165,14 +243,26 @@ async def handle(forum, owner, group, topic, query, message, command):
         forum.recovery_due[topic] = now + 60
         await query.answer("Conferindo o histórico original…")
         text = await recover(*args)
+        if verified and text == FAILED:
+            text = "🔒 Retomada recusada. Confira a conta e o espaço no Desktop e use /refresh. O histórico continua em /history."
     else:
         if command == "/refresh" or not row["pin"]:
             await pin(*args)
             if command == "/refresh":
+                if verified:
+                    await refresh_notice(*args)
                 return
-        text = NOTICE + "\nNenhuma mensagem foi enviada ao Codex."
+        text = ("📖 Histórico verificado · /history para ler. Use /refresh e toque em 🔓 Liberar envio no fixado." if verified else NOTICE) + "\nNenhuma mensagem foi enviada ao Codex."
     current = await forum.check(owner, group["key"])
     if current["topics"].get(str(topic), {}).get("saved") != row["saved"]:
         raise DesktopError(STALE)
-    await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=text,
-                                 protect_content=True, **styled(text))
+    markup = None
+    if verified and current["topics"][str(topic)] == row:
+        version = row["version"]
+        markup = quick_keys([[("📖 Abrir histórico", "read:" + version)],
+                             [("🔓 Liberar envio", "recover:" + version)],
+                             [("🔍 Ver diagnóstico", "diagnose:" + version)]], "topic")
+    msg = await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=text,
+            reply_markup=markup, protect_content=forum.protect(owner), **styled(text))
+    if markup and msg.chat_id == forum.chat and msg.message_thread_id == topic:
+        forum.recovery_panels[topic] = (group["key"], row["version"], msg.message_id)

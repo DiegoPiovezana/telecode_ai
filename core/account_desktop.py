@@ -12,7 +12,7 @@ from core.conversation_routes import (
     authorize_project, choices, verify_identity, verify_route,
 )
 from core.conversation_lock import ConversationBusy, writer_in_use
-from core.conversation_rpc import check_handoff, conversation_connection, original_file
+from core.conversation_rpc import check_handoff, conversation_connection, original_file, history_stamp, native_connection
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
 from core.consumption import observed
@@ -53,6 +53,7 @@ class AccountDesktop(Desktop):
         self._executor = _Executor()
         self.before_turn = None
         self.topic_origin = None
+        self.native_topic = None
 
     @property
     def running(self):
@@ -64,6 +65,7 @@ class AccountDesktop(Desktop):
         session.route = session.session = session.selected = None
         session.before_turn = before_turn
         session.topic_origin = None
+        session.native_topic = None
         return session
 
     def routes(self, owner):
@@ -131,7 +133,7 @@ class AccountDesktop(Desktop):
     async def replacement(self, owner, expected, *, after_reply=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
         source = self.route
-        if not source or not switch_enabled(self.gate, owner, source.scope, source.project_key):
+        if self.native_topic or not source or not switch_enabled(self.gate, owner, source.scope, source.project_key):
             return None
         self._check(owner, source)
         if (self._lock.locked() or self.running or self.outbox.busy()
@@ -168,9 +170,38 @@ class AccountDesktop(Desktop):
         raise DesktopError("Limite atingido. Nenhuma outra conta autorizada com saldo e acesso "
                            "à conversa livre foi confirmada. Confira /accounts.")
 
+    def _channel(self, route):
+        if self.native_topic:
+            return native_connection(self.native_topic["tid"])
+        return self.worker(route.profile_id)
+
+    def _native_stamp(self, thread, rpc):
+        import hashlib
+        marker = self.native_topic
+        if (thread["id"] != marker["tid"] or thread.get("archived")
+                or hashlib.sha256((thread.get("forkedFromId") or "").encode()).hexdigest() != marker["fork"]):
+            raise DesktopError("A origem da conversa mudou.")
+        return rpc.native_session, history_stamp(thread, reading=True)
+
+    async def _check_native(self, rpc, owner, route):
+        if rpc.native_tid != self.native_topic["tid"]:
+            raise DesktopError("Executor de outro tópico.")
+        async with self.connector(allow_input=False) as proxy:
+            active = await verify_identity(proxy, self.gate, owner, route)
+        if active.session != rpc.native_session:
+            raise DesktopError("Sessão do Desktop alterada. Confira a conta e use /refresh.")
+
     async def _bound(self, rpc, owner, route, *, quota=False):
         self._check(owner, route)
         identity = await verify_identity(rpc, self.gate, owner, route, quota=quota)
+        if self.native_topic:
+            if getattr(rpc, "native_session", identity.session) != identity.session:
+                raise DesktopError("A sessão nativa mudou.")
+            rpc.native_session = identity.session
+            await self._check_native(rpc, owner, route)
+            # A autorização assinada do tópico continua vinculada à sessão isolada.
+            async with profile_connection(route.profile_id) as isolated:
+                identity = await verify_identity(isolated, self.gate, owner, route)
         self._check(owner, route)
         if identity.session != self.session:
             raise DesktopError("O login mudou. Selecione a conta novamente em /accounts.")
@@ -188,7 +219,7 @@ class AccountDesktop(Desktop):
                 yield pair
             return
         self._check(user_id, route)
-        async with asyncio.timeout(40), self.worker(route.profile_id) as rpc:
+        async with asyncio.timeout(40), self._channel(route) as rpc:
             account = await self._bound(rpc, user_id, route)
             yield rpc, account
             await self._bound(rpc, user_id, route)
@@ -238,7 +269,10 @@ class AccountDesktop(Desktop):
                 if locked or view.status[0] == "idle":
                     state = "busy"
                 elif view.method and view.status == ("notLoaded", "completed"):
-                    original_file(thread, Path.home() / ".codex")
+                    if self.native_topic:
+                        view = replace(view, native_revision=self._native_stamp(thread, rpc))
+                    else:
+                        original_file(thread, Path.home() / ".codex")
                     queue = await rpc.call("thread/queue/list", {"threadId": view.thread_id, "limit": 1})
                     if isinstance(queue, dict) and isinstance(queue.get("data"), list):
                         state = "busy" if queue["data"] else "available"
@@ -266,6 +300,8 @@ class AccountDesktop(Desktop):
             await self._visible(rpc, tid)
         thread, turn, _ = await self._read(rpc, tid, full=False)
         current = revision(thread, turn, account)
+        if self.native_topic:
+            current = replace(current, native_revision=self._native_stamp(thread, rpc))
         if resumed:
             # Antes da trava, exigir updatedAt exato. Depois, confirmar o mesmo
             # arquivo sob exclusão, além do turno, estado, sessão e conta.
@@ -307,7 +343,7 @@ class AccountDesktop(Desktop):
         try:
             with registration_lock():
                 self._check(owner, route)
-                async with self.worker(route.profile_id) as rpc:
+                async with self._channel(route) as rpc:
                     # A primeira verificação pode ler várias instalações do Codex.
                     # Ela ocorre antes da retomada e não consome o prazo de envio.
                     try:
@@ -345,6 +381,8 @@ class AccountDesktop(Desktop):
                                       self._executor.emit if enabled else None)
                         meter.live = enabled
                         self._executor.meter = rpc.meter = meter
+                        if self.native_topic:
+                            await self._check_native(rpc, owner, route)
                         rpc.verify_writer(tid)
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)

@@ -135,3 +135,21 @@ O título ficará visível no grupo. Cada tópico ganha um fixado **🔒 Histór
 Quando o original voltar a abrir no Codex, toque em **Recuperar histórico** no fixado ou selecione o tópico no Windows e use **Recuperar histórico**. No Telegram aguarde um minuto entre tentativas. A verificação consulta o conector oficial em modo de leitura. Confere grupo, projeto, sessão, conta, conversa, origem, presença do turno registrado, estabilidade do arquivo e sequência completa dos turnos com seus itens. Uma falha, tempo excedido ou conversa ocupada mantém o bloqueio. A recuperação não repara arquivos ausentes nem reconstrói mensagens. Com sucesso, o mesmo tópico recebe o fixado normal e cada novo envio continua exigindo confirmação.
 
 Se o Codex continuar sem localizar a origem, confira se a conversa abre no Desktop. A presença do arquivo atual não comprova que a cadeia do histórico está íntegra. O bot não recria conversas nem edita o índice para recuperar a origem. Falhas de permissão, sessão, integridade ou confirmação de criação pausam a fila. Se o tópico já existe, confira o grupo e use **/vincular** nele.
+
+### Leitura automática pelo Desktop a partir da versão 1.12.0
+
+Em **/topicos**, acompanhe o progresso, atualize o painel ou pause a leitura por grupo. A pausa descarta o resultado da página em andamento. O bot usa o canal local do Desktop em modo somente leitura, uma página por vez, quando a restauração está habilitada, o grupo é privado e autorizado e o bot está livre. Mantenha ativa no Desktop a mesma conta e espaço do tópico. O bot nunca alterna o login do PC.
+
+Cada página exige o vínculo original, autorização para o projeto, a sessão isolada correspondente, o mesmo arquivo, árvore, origem e turno conhecido. O bot compara os IDs e estados ordenados dos turnos com os itens completos. Registra posição, cursor, contadores e uma impressão da revisão nas preferências assinadas, sem gravar o texto da conversa. Uma revisão diferente reinicia a verificação. Se o Desktop estiver em outra conta, a leitura dessa conta aguarda 90 segundos. Outras falhas adiam a tentativa por dez minutos e permitem avançar para outro tópico. Respostas grandes ou demoradas reduzem a página. Uma leitura longa pode levar horas.
+
+Após a verificação, envie **/history** dentro do tópico. A leitura revalida a sessão e mostra apenas mensagens do usuário e do Codex sob demanda. O histórico armazenado pode incluir compactações feitas anteriormente pelo próprio Codex. Não há geração de resumos, cópia de arquivos, troca de login ou execução de turnos.
+
+### Continuar uma conversa verificada na versão 1.12.1
+
+Selecione no Codex Desktop a mesma conta e o mesmo espaço do tópico. Use **/status** para conferir a conta e a trava de escrita. No tópico, envie **/refresh** e toque em **🔓 Liberar envio**. Se a conversa estiver ocupada, aguarde a conclusão da tarefa e a liberação da trava no PC. Se a origem mudou, confira a nova verificação em **/topicos**. Quando o tópico estiver disponível, digite a mensagem e confira o pedido antes de tocar em **Enviar**.
+
+A liberação não envia prompts. O executor local usa o perfil nativo e a sessão autorizada do tópico para validar a identidade. A cada envio, exige o último turno, projeto, ID, origem, arquivo e revisão esperados, fila vazia e trava exclusiva. A retomada ocorre pelo ID original. Não há envio pela fila genérica, resumo gerado pelo bot, cópia de credenciais ou troca automática de conta nesse fluxo. Se o servidor local e a janela divergirem, o envio fica suspenso.
+
+### Cópia por grupo
+
+Use [Cópia de mensagens](COMANDOS.md#cópia-de-mensagens) no privado. O padrão é protegido. A mudança afeta mensagens novas, mantém a verificação de participantes e não altera a preferência do privado.

@@ -41,7 +41,7 @@ Em **/menu → Permissões** ative ou desative o acompanhamento ao vivo para os 
 
 ## Tópicos com envio bloqueado
 
-Em **/topicos → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **Recuperar histórico** no fixado para validar cada conversa. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).
+Em **/topicos → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **Recuperar histórico** no fixado para validar cada conversa. O painel mostra a leitura automática, com pausa por grupo e atualização do progresso. Depois da conferência, use `/history` no tópico para navegar pelos turnos. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).
 
 ## Menu e mensagem fixada
 
@@ -116,7 +116,7 @@ Só entram contas autorizadas no projeto, com sessão verificada, uso permitido,
 
 Por padrão, as mensagens do Desktop ficam protegidas. Para copiar, abra `/menu` → **🔐 Permissões** → **📋 Permitir cópia e encaminhamento**. Toque em **🔄 Reabrir conversa**, use `/refresh` ou consulte `/usage` novamente. A seleção e a cópia do texto são feitas no aplicativo do Telegram.
 
-A permissão vale para todas as contas no privado pareado, incluindo menus, mensagens de sistema, alertas, erros, confirmações, fixado, históricos, respostas, gráficos e limites. O [Telegram](https://core.telegram.org/bots/api#sendmessage) também permite salvar e encaminhar essas mensagens. Isso inclui os e-mails completos de `/accounts` e da edição de apelidos. Confira o conteúdo antes de encaminhar. Grupos e tópicos continuam protegidos. O botão **Copiar ID** em `/id` funciona independentemente dessa preferência.
+A permissão vale para todas as contas no privado pareado, incluindo menus, mensagens de sistema, alertas, erros, confirmações, fixado, históricos, respostas, gráficos e limites. O [Telegram](https://core.telegram.org/bots/api#sendmessage) também permite salvar e encaminhar essas mensagens. Isso inclui os e-mails completos de `/accounts` e da edição de apelidos. Confira o conteúdo antes de encaminhar. Cada grupo tem uma preferência independente. No privado, abra **/topicos → Cópia no grupo → Confirmar cópia**. Para revogar, toque em **Cópia no grupo → Confirmar proteção**. A escolha vale para novas mensagens em todos os tópicos desse grupo, incluindo avisos, históricos e respostas. O Telegram pode impor restrições adicionais. Fixados e mensagens anteriores conservam a proteção original. O botão **Copiar ID** em `/id` funciona independentemente dessa preferência.
 
 Para voltar à proteção, toque em **🔒 Bloquear cópia** no mesmo menu. A mudança só vale para mensagens abertas depois dela. Quando a proteção muda, o bot envia uma nova mensagem porque a [edição de texto](https://core.telegram.org/bots/api#editmessagetext) preserva a proteção original. Mensagens já entregues conservam a configuração que tinham. Reabra o painel desejado pelo comando correspondente. Ao atualizar a conversa ativa, o bot substitui o próprio fixado se a proteção mudou e preserva os demais fixados. Um novo pareamento volta ao padrão protegido.
 

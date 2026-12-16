@@ -37,14 +37,14 @@ async def check_handoff(tid, rpc):
             seen.add(cursor)
 
 
-def original_file(thread, home):
+def original_file(thread, home, *, reading=False):
     tid = thread["id"]
     path = Path(thread.get("path") or "")
     if (not canonical_id(tid) or not path.is_absolute() or not path.is_file()
             or thread.get("historyMode") != "paginated" or thread.get("attachedToThreadId")
             or thread.get("ephemeral") or thread.get("parentThreadId")
             or thread.get("modelProvider") != PROVIDER
-            or not thread.get("sessionId") or not path.name.endswith(f"-{tid}.jsonl")):
+            or not thread.get("sessionId")):
         raise DesktopError("Este histórico não permite execução independente com segurança.")
     # O servidor pode devolver o prefixo de caminho longo do Windows após retomar.
     expected = home / "sessions"
@@ -55,13 +55,24 @@ def original_file(thread, home):
     target = expected.joinpath(*folders, path.name)
     if target.resolve() != target or not target.samefile(path):
         raise DesktopError("O arquivo da conversa foi redirecionado.")
+    if not path.name.endswith(f"-{tid}.jsonl"):
+        # Apenas o leitor nativo aceita o formato segmentado. Nunca ampliar a permissão de escrita.
+        match = re.fullmatch(r"rollout-[0-9T-]+-" + re.escape(tid) + r"_([a-f0-9-]{36})\.jsonl", path.name)
+        if not reading or not match or not canonical_id(match[1]):
+            raise DesktopError("Arquivo de histórico incompatível.")
+        with target.open("rb") as stream:
+            record = json.loads(stream.readline(1024 * 1024))
+        header = record["payload"]
+        if (record["type"] != "session_meta" or header["id"] != tid
+                or header["session_id"] != thread["sessionId"]):
+            raise DesktopError("Origem do histórico divergente.")
     return target
 
 
-def history_stamp(thread):
+def history_stamp(thread, *, reading=False):
     # O índice e a sessão carregada podem informar updatedAt diferentes.
     # Verificar a revisão do arquivo original sem ler ou duplicar o histórico.
-    target = original_file(thread, Path.home() / ".codex")
+    target = original_file(thread, Path.home() / ".codex", reading=reading)
     info = target.stat()
     return target, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, thread.get("name")
 
@@ -73,6 +84,7 @@ class MissingHistory(DesktopError):
 class ConversationRPC(UsageRPC):
     """Sem método genérico de escrita. Uma retomada e um turno por processo."""
 
+    native_tid = None
     bound = None
     started = False
     empty_digest = None
@@ -109,7 +121,9 @@ class ConversationRPC(UsageRPC):
     async def resume(self, thread, project):
         if self.bound:
             raise DesktopError("Já existe uma conversa nesta execução.")
-        self.snapshot = history_stamp(thread)
+        if self.native_tid and self.native_tid != thread["id"]:
+            raise DesktopError("Conversa fora da autorização.")
+        self.snapshot = history_stamp(thread, reading=bool(self.native_tid))
         target = self.snapshot[0]
         self.original_updated = thread["updatedAt"]
         tid = thread["id"]
@@ -118,7 +132,10 @@ class ConversationRPC(UsageRPC):
             with target.open("rb") as stream:
                 self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
             self.empty_project = project
-        check_writer(self.home, tid, prepare=True)
+        if self.native_tid:
+            check_writer(self.home, tid, prepare=True, native=True)
+        else:
+            check_writer(self.home, tid, prepare=True)
         self.bound = tid
         result = await self._request("thread/resume", {
             "threadId": tid, "excludeTurns": True, "cwd": str(project),
@@ -164,7 +181,7 @@ class ConversationRPC(UsageRPC):
             return False
 
     def verified_update(self, thread):
-        current = history_stamp(thread)
+        current = history_stamp(thread, reading=bool(self.native_tid))
         if (self.bound != thread["id"] or
                 ((abs(thread["updatedAt"] - self.original_updated) > 1 or current != self.snapshot)
                  and not self._initial_settings(current))):
@@ -174,7 +191,10 @@ class ConversationRPC(UsageRPC):
     def verify_writer(self, tid):
         if self.bound != tid or self.process.returncode is not None:
             raise DesktopError("O executor da conversa não está disponível.")
-        check_writer(self.home, tid)
+        if self.native_tid:
+            check_writer(self.home, tid, native=True)
+        else:
+            check_writer(self.home, tid)
 
     async def start_turn(self, tid, client_id, text):
         if (not getattr(self, "ready", False) or self.bound != tid or self.started
@@ -206,6 +226,15 @@ class ConversationRPC(UsageRPC):
                 if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:
                     raise DesktopError("A resposta pertence a outro turno.")
                 return params["turn"]["status"]
+
+
+@asynccontextmanager
+async def native_connection(tid):
+    if not canonical_id(tid):
+        raise DesktopError("Tópico inválido.")
+    async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True) as client:
+        client.native_tid = tid
+        yield client
 
 
 @asynccontextmanager

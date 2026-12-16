@@ -741,6 +741,8 @@ def build_desktop_application(token, desktop):
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
         from bot.topic_sync import schedule
         schedule(app, forum)
+        from bot.history_audit import schedule as schedule_history
+        schedule_history(app, forum)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler("topicos", safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
@@ -750,6 +752,10 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "model"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
+        history = application.bot_data.pop("history_task", None)
+        if history:
+            history.cancel()
+            await asyncio.gather(history, return_exceptions=True)
         await stop_alerts(application)
         stats = application.bot_data.pop("stats_task", None)
         if stats:

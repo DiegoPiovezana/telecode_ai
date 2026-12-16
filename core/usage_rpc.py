@@ -55,14 +55,15 @@ def clean_environment():
     return {k: v for k, v in os.environ.items() if k.upper() in _WINDOWS_ENV}
 
 
-def process_options(home):
+def process_options(home, *, native=False):
     exe = Path.home() / ".codex/packages/app-server-daemon/current/bin/codex.exe"
     if not exe.is_file():
         raise DesktopError("O servidor do Codex não está instalado no PC.")
     env = clean_environment()
     env.update(CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home))
     command = [
-        str(exe), "app-server", "--stdio", "-c", 'cli_auth_credentials_store="keyring"',
+        str(exe), "app-server", "--stdio",
+        *([] if native else ["-c", 'cli_auth_credentials_store="keyring"']),
         "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="on-request"',
     ]
     return command, env
@@ -235,12 +236,23 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False):
-    command, env = process_options(home)
+async def run_profile(home, client_type, *, conversation=False, native=False):
+    command, env = process_options(home, native=True) if native else process_options(home)
+    if native:
+        from core.conversation_lock import _validated_build
+        if (not conversation or home != Path.home() / ".codex" or home.resolve() != home
+                or not _validated_build(command[0])):
+            raise DesktopError("Executor local incompatível.")
+        # O perfil local usa sua própria credencial. Nunca transportar tokens entre perfis.
+        command += [
+            "-c", "features.plugins=false", "-c", "features.in_app_browser=false",
+            "-c", "features.multi_agent=false", "-c", "features.unified_exec=false",
+            "-c", "features.hooks=false", "-c", "mcp_servers={}", "-c", "notify=[]",
+        ]
     if conversation:
-        # A autenticação permanece no perfil exclusivo. Só o índice nativo aponta para o Desktop.
+        # O perfil isolado compartilha só o índice. O executor nativo já usa a raiz original.
         desktop = (Path.home() / ".codex").resolve()
-        if home == desktop or desktop in home.parents or not (desktop / "state_5.sqlite").is_file():
+        if (home == desktop and not native) or desktop in home.parents or not (desktop / "state_5.sqlite").is_file():
             raise DesktopError("Índice local de conversas incompatível ou indisponível.")
         env["CODEX_SQLITE_HOME"] = str(desktop)
         command.extend(["-c", 'web_search="disabled"', "-c", "features.apps=false",

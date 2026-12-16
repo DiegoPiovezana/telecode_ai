@@ -35,6 +35,7 @@ class Revision:
     writer_locked: bool = field(default=False, compare=False)
     model_pair: tuple = field(default=("", ""), compare=False)
     preference: tuple = field(default=(), compare=False)
+    native_revision: tuple = field(default=(), repr=False)
 
 
 class EmptyTopic(dict):

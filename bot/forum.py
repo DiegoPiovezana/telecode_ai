@@ -110,6 +110,8 @@ class Forum:
         self.scope = self.group = self.request = None
         self.sessions = {}
         self.recovery_due = {}
+        self.recovery_panels = {}
+        self.audit_nav = {}
         self.menu_key, self.menu_due = None, 0
         self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
@@ -118,6 +120,8 @@ class Forum:
         for child in self.children.values():
             child.reset()
         self.children.clear()
+        self.audit_nav.clear()
+        self.recovery_panels.clear()
         self.offers.clear()
         self.focus = None
         self.group = self.scope = self.request = None
@@ -203,6 +207,11 @@ class Forum:
         if current.get("migration"):
             raise DesktopError(PAUSED)
         return current
+
+    def protect(self, owner):
+        group = self.load(owner)
+        current = forums(preferences(self.gate, owner, self.scope)).get(self.chat)
+        return not (group and group == current and group.get("allow_group_copy") is True)
 
     async def private(self, owner, text):
         verify_scope(self.gate, owner, self.scope)
@@ -460,6 +469,30 @@ class Forum:
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
+        if action in ("topics_copy", "topics_copy_apply"):
+            expected, revision, enable = args
+            self.binding(owner, expected)
+            if revision != group.get("copy_revision") or enable == bool(group.get("allow_group_copy")):
+                raise DesktopError(STALE)
+            if action == "topics_copy":
+                return await panel(update, context,
+                    f"📋 Cópia · {self.group_name or 'Grupo privado'}\n\n" +
+                    ("Permitir copiar e encaminhar novas mensagens, incluindo respostas e históricos?"
+                     if enable else "Proteger novas mensagens contra cópia e encaminhamento?") +
+                    "\nMensagens antigas e fixados existentes conservam a proteção anterior.",
+                    [("✅ Confirmar cópia" if enable else "🔒 Confirmar proteção",
+                      ("topics_copy_apply", expected, revision, enable)), TOPICS])
+            await self.check(owner, expected)
+            group = dict(group, allow_group_copy=enable, copy_revision=secrets.token_hex(12))
+            self.save(owner, group)
+            notice = "✅ Preferência aplicada às novas mensagens deste grupo."
+        if action == "topics_audit":
+            expected, epoch, pause = args
+            self.binding(owner, expected)
+            if group.get("audit_epoch") != epoch:
+                raise DesktopError(STALE)
+            group = dict(group, audit_pause=pause, audit_epoch=secrets.token_hex(12))
+            self.save(owner, group)
         if action == "topics_page":
             self.binding(owner, args[0])
         if action == "topics_remove":
@@ -525,6 +558,9 @@ class Forum:
                             ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
                             ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
                              ("topics_import", key))])
+        copying = group.get("allow_group_copy") is True
+        buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
+                        ("topics_copy", key, group.get("copy_revision"), not copying)))
         items = list(group["topics"].items())
         found = any(row["saved"]["thread_id"] == tid for _, row in items)
         page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
@@ -542,6 +578,14 @@ class Forum:
         if not plain:
             lines += ["", "🔄 Sincronização", "Codex → Telegram · " + MODES[mode],
                       "Telegram → Codex · " + MODES[group.get("reverse", "assist")]]
+            from bot.history_audit import progress as audit_progress
+            status = audit_progress(group)
+            if status:
+                lines += status
+                pause = not group.get("audit_pause")
+                buttons.append(("⏸ Pausar leitura" if pause else "▶️ Retomar leitura",
+                                ("topics_audit", key, group.get("audit_epoch"), pause)))
+                buttons.append(("🔄 Atualizar progresso", ("topics_page", key, 0)))
             if group.get("job"):
                 from bot.topic_import import progress
                 lines += ["", progress(group["job"])]
@@ -557,7 +601,8 @@ class Forum:
             label = title_forum(name) if name else "Tópico #" + number if not plain else "Conversa do grupo"
             short = label[:26] + ("…" if len(label) > 26 else "")
             if row.get("recovery"):
-                lines.append("\n🔒 Histórico pendente · envio bloqueado")
+                lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
+                             else "🔒 Histórico pendente · envio bloqueado")
             elif tid == saved["thread_id"]:
                 buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
                                 ("topics_preview", key, topic, row["version"])))
@@ -641,7 +686,7 @@ class Forum:
         if command == "/help" and group:
             await self.check(owner, group["key"])
             return await self.bot.send_message(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None,
-                                               text=HELP, protect_content=True)
+                                               text=HELP, protect_content=self.protect(owner))
         if group and command in ("/account", "/usage", "/model") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")

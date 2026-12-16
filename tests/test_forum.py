@@ -136,6 +136,19 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Conversa livre", list(self.sent.values())[-1]["text"])
         self.b.start_turn.assert_not_called()
 
+    async def test_group_copy_is_separate_confirmed_and_reversible(self):
+        await self.create()
+        page = await self.command("/topicos")
+        ask = await self.click(self.keys(page)["📋 Cópia no grupo · Protegida"])
+        self.assertTrue(self.forum.protect(42))
+        page = await self.click(self.keys(ask)["✅ Confirmar cópia"])
+        await self.group("/help")
+        self.assertFalse(list(self.sent.values())[-1]["protect_content"])
+        self.assertNotIn("allow_copy", preferences(self.service.gate, 42, self.forum.scope))
+        ask = await self.click(self.keys(page)["📋 Cópia no grupo · Permitida"])
+        await self.click(self.keys(ask)["🔒 Confirmar proteção"])
+        self.assertTrue(self.forum.protect(42))
+
     async def test_private_setup_pin_and_durable_separate_selection(self):
         app = build_desktop_application("1234:test", self.service)
         self.assertIn("forum", app.bot_data)
@@ -1167,6 +1180,83 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("envio bloqueado", msg["text"])
         self.assertNotIn("Mensagem original", str(msg))
         return mid, msg["reply_markup"].inline_keyboard[0][0].callback_data
+
+    async def test_background_history_requires_live_read_and_never_unlocks(self):
+        from bot.history_audit import candidates, schedule, AuditTick
+        await self.reserve_pending()
+        app = NS(bot_data={}, update_queue=asyncio.Queue(), running=False, add_handler=lambda h, group: handlers.append(h))
+        handlers = []
+        schedule(app, self.forum)
+        async def tick():
+            try:
+                await handlers[0].callback(AuditTick(), self.ctx)
+            except ApplicationHandlerStop:
+                pass
+        with patch("bot.history_audit.inspect_page", return_value=dict(done=True, total=1, count=1)):
+            await tick()
+            await app.bot_data["history_task"]
+            await tick()
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        group = self.forum.load(42)
+        self.assertTrue(group["topics"]["12"]["audit"]["done"])
+        self.assertFalse(list(candidates([group])))
+        await self.group("pedido")
+        self.assertFalse(self.forum.sessions)
+        mid = max(self.sent)
+        keyboard = self.sent[mid]["reply_markup"].inline_keyboard
+        self.assertEqual([b[0].text for b in keyboard], ["📖 Abrir histórico", "🔓 Liberar envio", "🔍 Ver diagnóstico"])
+        with patch("bot.topic_recovery.diagnosis", return_value="diagnóstico") as diagnostic:
+            await self.callback(mid+1, keyboard[2][0].callback_data)
+            diagnostic.assert_not_awaited()
+            await self.callback(mid, keyboard[2][0].callback_data)
+            diagnostic.assert_awaited_once()
+        with patch("bot.history_audit.inspect_page", return_value=([("Você", "Texto recuperado")], None)):
+            await self.group("/history")
+        msg = list(self.sent.values())[-1]
+        self.assertIn("Texto recuperado", msg["text"])
+        self.assertTrue(msg["protect_content"])
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_verified_native_activation_rejects_changed_file(self):
+        from dataclasses import replace
+        from bot.history_audit import update
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        self.broken = False
+        from core.account_desktop import AccountDesktop
+        history = AccountDesktop.history
+
+        async def read(service, *args, **kw):
+            service.native_topic, marker = None, service.native_topic
+            try:
+                view, name, body, older = await history(service, *args, **kw)
+                return replace(view, native_revision=("session", "file")), name, body, older
+            finally:
+                service.native_topic = marker
+
+        with patch("bot.history_audit.inspect_page") as inspect, patch.object(AccountDesktop, "history", read):
+            inspect.return_value = self.b.turn["id"], ("session", "other")
+            await self.callback(mid, button)
+            self.assertIn("recovery", self.forum.group["topics"]["12"])
+            self.forum.recovery_due.clear()
+            inspect.return_value = self.b.turn["id"], ("session", "file")
+            await self.callback(mid, button)
+            activated = self.forum.group["topics"]["12"]
+            self.assertEqual(activated["native_topic"]["tid"], "original")
+            self.assertNotIn("recovery", activated)
+            self.b.start_turn.assert_not_called()
+            self.b.resume.assert_not_called()
+
+    async def test_pause_and_resume_history(self):
+        from bot.history_audit import candidates
+        await self.reserve_pending()
+        page = await self.command("/topicos")
+        page = await self.click(self.keys(page)["⏸ Pausar leitura"])
+        self.assertFalse(list(candidates([self.forum.load(42)])))
+        await self.click(self.keys(page)["▶️ Retomar leitura"])
+        self.assertEqual(len(list(candidates([self.forum.load(42)]))), 1)
 
     async def test_pending_blocks_until_recovery_across_restart(self):
         mid, button = await self.reserve_pending()

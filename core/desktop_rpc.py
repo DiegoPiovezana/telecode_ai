@@ -158,7 +158,9 @@ def proxy_options():
 
 
 @asynccontextmanager
-async def connect(*, allow_input=False):
+async def connect(*, allow_input=False, history_page=False):
+    if history_page and allow_input:
+        raise DesktopError("Consulta de histórico somente para leitura.")
     command, env = proxy_options()
     process = await asyncio.create_subprocess_exec(
         *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -166,8 +168,8 @@ async def connect(*, allow_input=False):
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     client = LocalRPC(process, allow_input=allow_input)
     try:
-        async with asyncio.timeout(20):
-            await client._handshake()
+        async with asyncio.timeout(210 if history_page else 20):
+            await asyncio.wait_for(client._handshake(), 20)
             yield client
     finally:
         await client.events.aclose()

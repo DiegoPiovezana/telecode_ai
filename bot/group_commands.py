@@ -83,7 +83,7 @@ async def account(topic):
                                  reply_markup=InlineKeyboardMarkup([[button]]))
     await forum.check(owner, topic.key)
     forum.binding(owner, topic.key, topic.topic, topic.version)
-    await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination, protect_content=True,
+    await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination, protect_content=forum.protect(owner),
                                  text=f"👤 {name}\nEnviei a opção de troca no privado.")
 
 
