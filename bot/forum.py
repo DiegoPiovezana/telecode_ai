@@ -742,6 +742,17 @@ class Forum:
             if command == "/vincular":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
+            if command == "/topicos" and group:
+                # O link de administração enviado no grupo deve continuar útil sem abrir o painel privado aqui.
+                if group["topics"].get(str(topic), {}).get("recovery"):
+                    command = "/status"
+                else:
+                    await self.check(owner, group["key"])
+                    return await self.bot.send_message(
+                        chat_id=chat, message_thread_id=topic if topic and topic > 1 else None,
+                        text="🗂 Gerencie os tópicos na conversa privada com o bot.\n\n"
+                             "Aqui, use /status no tópico vinculado para consultar o envio.",
+                        protect_content=self.protect(owner))
             if command[1:] not in {c.command for c in COMMANDS}:
                 return
         if command == "/help" and group:

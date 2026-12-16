@@ -1478,6 +1478,72 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(msg["reply_markup"].inline_keyboard[0][0].text, "🔄 Recuperar")
         return mid, msg["reply_markup"].inline_keyboard[0][0].callback_data
 
+    async def test_recovery_panels_keep_same_revision_and_reject_stale_actions(self):
+        from bot.history_audit import update
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        state = dict(done=True, count=1526, total=1526, stamp="a"*64)
+        update(self.forum, 42, 12, row, state)
+        with patch("bot.topic_recovery.diagnosis", return_value="Leitura pronta"):
+            await self.group("/status")
+            first = max(self.sent)
+            button = self.sent[first]["reply_markup"].inline_keyboard[1][0].callback_data
+            await self.group("/topicos@synthetic_bot")
+            await self.group("/refresh")
+            self.assertIn("Leitura pronta", self.sent[max(self.sent)]["text"])
+            self.assertGreater(max(self.sent), first)
+        with patch("bot.topic_recovery.attempt", return_value=("Trava", False)) as attempt:
+            await self.callback(first, button)
+            attempt.assert_awaited_once()
+            self.forum.recovery_due.clear()
+            update(self.forum, 42, 12, row, dict(state, stamp="b"*64))
+            await self.callback(first, button)
+            attempt.assert_awaited_once()
+            self.assertIn("Liberar envio", self.sent[max(self.sent)]["reply_markup"].inline_keyboard[1][0].text)
+        self.b.start_turn.assert_not_called()
+
+    async def test_changed_recovery_shows_progress_until_rechecked(self):
+        from bot.history_audit import update, Changed
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, count=1526, total=1526))
+        with (patch("bot.topic_recovery.writer_in_use", return_value=False),
+              patch("bot.history_audit.inspect_page", side_effect=Changed("mudou"))):
+            await self.callback(mid, button)
+        pin = self.bot.edit_message_text.await_args.kwargs
+        self.assertEqual(pin["message_id"], mid)
+        self.assertIn("Progresso", pin["reply_markup"].inline_keyboard[0][0].text)
+        self.assertIn("novamente", self.sent[max(self.sent)]["text"])
+        self.assertEqual(self.forum.group["topics"]["12"]["audit"], {})
+        update(self.forum, 42, 12, row, dict(count=222, total=1529, retry=int(time.time())+375))
+        with patch("bot.topic_recovery.recover") as recover:
+            await self.callback(mid, button)
+            await self.group("/topicos")
+            msg = self.sent[max(self.sent)]
+            self.assertIn("222 de 1.529", msg["text"])
+            self.assertIn("Nova tentativa", msg["text"])
+            self.assertEqual(msg["message_thread_id"], 12)
+            self.assertNotIn("/topicos", msg["text"])
+            progress = msg["reply_markup"].inline_keyboard[0][0].callback_data
+            await self.callback(max(self.sent), progress)
+            await self.group("/refresh")
+            self.assertIn("222 de 1.529", self.sent[max(self.sent)]["text"])
+            recover.assert_not_awaited()
+        self.b.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_topics_command_in_group_guides_owner_without_admin(self):
+        await self.create()
+        previous = len(self.sent)
+        await self.group("/topicos", uid=43)
+        await self.group("/topicos@another_bot")
+        self.assertEqual(len(self.sent), previous)
+        await self.group("/topicos")
+        msg = self.sent[max(self.sent)]
+        self.assertIn("conversa privada", msg["text"])
+        self.assertNotIn("reply_markup", msg)
+        self.b.start_turn.assert_not_called()
+
     async def test_background_history_requires_live_read_and_never_unlocks(self):
         from bot.history_audit import candidates, schedule, AuditTick
         await self.reserve_pending()

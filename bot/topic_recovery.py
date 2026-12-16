@@ -55,13 +55,52 @@ def binding(forum, owner, key, topic, version):
     return row
 
 
+def progress_text(forum, owner, group, row):
+    state = row.get("audit", {})
+    total = state.get("total")
+    count = state.get("count", 0)
+    lines = ["📚 Verificação do histórico"]
+    if total:
+        filled = min(10, 10 * count // total)
+        numbers = f"{count:,} de {total:,} turnos".replace(",", ".")
+        lines += ["", numbers, "▰" * filled + "▱" * (10 - filled)]
+    retry = max(0, state.get("retry", 0) - time.time())
+    if group.get("audit_pause"):
+        detail = "⏸ Leitura pausada. No privado do bot, abra /topicos e toque em Retomar leitura."
+    elif not preferences(forum.gate, owner, forum.scope).get("auto_restore", True):
+        detail = "⏸ Ative a retomada automática em Permissões no privado do bot."
+    elif (group.get("job") or {}).get("queue"):
+        detail = "⏳ A leitura aguarda a conclusão da importação do grupo."
+    elif state.get("waiting"):
+        from bot.selection import account_proof
+        route = next((r for r in forum.desktop.routes(owner) if r.granted
+                      and account_proof(forum.desktop, owner, forum.scope, r) == row["saved"]["account"]), None)
+        detail = (f"👤 Selecione {route.title} no Codex Desktop." if route else
+                  "🔒 Confira a autorização da conta no privado do bot em /accounts.")
+    elif retry:
+        detail = "🕓 O Codex não confirmou a última página. A leitura será repetida."
+    elif forum.desktop.running or forum.desktop.outbox.busy():
+        detail = "⏳ A leitura aguarda o envio atual do bot."
+    else:
+        detail = "🔄 Verificação em segundo plano." if count else "🕓 Na fila para verificação pelo Desktop."
+    if retry and not detail.startswith(("⏸", "⏳")):
+        detail += f"\nNova tentativa em cerca de {int(retry // 60) + 1} min ou mais, conforme a fila."
+    lines += ["", detail, "", "🔒 Envio bloqueado. Quando a leitura terminar, toque em 🔓 Liberar no fixado."]
+    return "\n".join(lines)
+
+
 async def refresh_notice(forum, owner, key, topic, version):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
-    text = ("📖 Histórico verificado · /history\n🔒 Selecione a conta do tópico no Desktop e toque em 🔓 Liberar."
-            if row.get("audit", {}).get("done") else NOTICE)
-    label = "🔓 Liberar" if row.get("audit", {}).get("done") else "🔄 Recuperar"
-    markup = quick_keys([[(label, "recover:" + version)]], "topic")
+    if row.get("audit", {}).get("done"):
+        text = "📖 Histórico verificado · /history\n🔒 Confirme a conta do tópico no Desktop e toque em 🔓 Liberar."
+        label, action = "🔓 Liberar", "recover:"
+    elif "audit" in row:
+        text = "📚 Verificação pendente\n🔒 Envio bloqueado · consulte /status"
+        label, action = "🔄 Progresso", "progress:"
+    else:
+        text, label, action = NOTICE, "🔄 Recuperar", "recover:"
+    markup = quick_keys([[(label, action + version)]], "topic")
     try:
         await forum.bot.edit_message_text(chat_id=forum.chat, message_id=row["pin"],
                                           text=text, reply_markup=markup, **styled(text))
@@ -152,15 +191,14 @@ async def recover(forum, owner, key, topic, version):
         async with asyncio.timeout(90):
             service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
             if row.get("audit", {}).get("done"):
-                from bot.history_audit import inspect_page, Changed, WaitingAccount, update
+                from bot.history_audit import inspect_page, Changed, WaitingAccount
                 try:
                     latest, revision_seen = await inspect_page(forum, owner, row, display=True, activation=True)
                 except WaitingAccount:
                     return f"👤 Selecione {service.route.title} no Codex Desktop e tente novamente. Nada enviado."
                 except Changed:
-                    if binding(forum, owner, key, topic, version) == row:
-                        update(forum, owner, topic, row, {})
-                    return "🔄 A conversa mudou. Acompanhe a nova verificação em /topicos."
+                    from bot.history_audit import restart
+                    return await restart(forum, owner, key, topic, row)
                 service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
                 view, name, _, _ = await service.history(owner, saved["thread_id"], structured=True)
                 if view.availability == "busy":
@@ -207,7 +245,8 @@ async def probe(forum, owner, row):
     if len(routes) != 1:
         return "🔒 Confira a autorização da conta no privado em /accounts.", "blocked"
     route = routes[0]
-    header = f"📖 {row['audit']['count']} turnos verificados\n👤 {route.title}\n\n"
+    count = f"{row['audit']['count']:,}".replace(",", ".")
+    header = f"📖 {count} turnos verificados · somente leitura\n👤 {route.title}\n\n"
     try:
         async with connect() as proxy:
             await verify_identity(proxy, forum.gate, owner, route)
@@ -300,8 +339,31 @@ async def handle(forum, owner, group, topic, query, message, command, context):
     row = group["topics"][str(topic)]
     args = forum, owner, group["key"], topic, row["version"]
     verified = row.get("audit", {}).get("done")
-    panel = forum.recovery_panels.get(topic)
-    valid = verified and query and panel == (group["key"], row["version"], message.message_id)
+    panel = forum.recovery_panels.get((topic, message.message_id))
+    valid = bool(verified and query and panel == (group["key"], row["version"], row["audit"].get("stamp")))
+    pinned = message.message_id == row["pin"]
+    if query and (query.data or "").startswith(("topic:recover:", "topic:progress:", "topic:diagnose:", "topic:read:")):
+        # Um botão de outro painel pode consultar o estado, nunca autorizar uma retomada.
+        progress = query.data == "topic:progress:" + row["version"]
+        stale = not (pinned or valid) or not query.data.endswith(":" + row["version"])
+        if progress or stale or (not verified and "audit" in row):
+            await query.answer("Atualizando a situação…" if progress or not stale else
+                               "Esse painel mudou. Veja a situação atual no tópico.")
+            if verified:
+                count = f"{row['audit']['count']:,}".replace(",", ".")
+                text = (f"📖 {count} turnos verificados · somente leitura\n\n"
+                        "🔒 Confira o diagnóstico antes de liberar o envio.")
+            else:
+                text = progress_text(forum, owner, group, row)
+            return await report(forum, owner, group["key"], topic, row, text)
+    if not verified and not query and (command in ("/status", "/history", "/refresh") or "audit" in row):
+        if command == "/refresh" or not row["pin"]:
+            await pin(*args)
+            await refresh_notice(*args)
+        text = progress_text(forum, owner, group, row)
+        if not command.startswith("/"):
+            text += "\n\nNada foi enviado ao Codex. Reenvie a mensagem após a liberação."
+        return await report(forum, owner, group["key"], topic, row, text)
     if valid and query.data == "topic:read:" + row["version"]:
         await query.answer("Conferindo o histórico…")
         from bot.history_audit import show
@@ -310,6 +372,10 @@ async def handle(forum, owner, group, topic, query, message, command, context):
                      (query and (query.data or "").startswith("topic:archiveview:"))):
         from bot.history_audit import show
         return await show(forum, owner, group["key"], topic, row, query, message)
+    if verified and not query and command == "/refresh":
+        await pin(*args)
+        await refresh_notice(*args)
+        command = "/status"
     if verified and ((not query and command == "/status") or
                      (valid and query.data == "topic:diagnose:" + row["version"])):
         if query:
@@ -322,7 +388,8 @@ async def handle(forum, owner, group, topic, query, message, command, context):
             return await query.answer("Já estou acompanhando a liberação desta conversa.")
         now = time.monotonic()
         if now < forum.recovery_due.get(topic, 0):
-            return await query.answer("Aguarde um minuto entre tentativas.")
+            seconds = int(forum.recovery_due[topic] - now) + 1
+            return await query.answer(f"Aguarde {seconds} s para tentar novamente. Consulte /status.")
         forum.recovery_due[topic] = now + 60
         await query.answer("Conferindo o histórico original…")
         if verified:
@@ -335,13 +402,12 @@ async def handle(forum, owner, group, topic, query, message, command, context):
         else:
             text = await recover(*args)
     else:
-        if command == "/refresh" or not row["pin"]:
+        if not row["pin"]:
             await pin(*args)
-            if command == "/refresh":
-                if verified:
-                    await refresh_notice(*args)
-                return
-        text = ("📖 Histórico verificado · /history para ler. Use /refresh e toque em 🔓 Liberar no fixado." if verified else NOTICE) + "\nNenhuma mensagem foi enviada ao Codex."
+            if verified:
+                await refresh_notice(*args)
+        text = ("📖 Histórico verificado · somente leitura\n\n🔒 Toque em Liberar envio abaixo ou no fixado."
+                if verified else NOTICE) + "\n\nNada foi enviado ao Codex. Reenvie a mensagem após a liberação."
     await report(forum, owner, group["key"], topic, row, text)
 
 
@@ -356,6 +422,9 @@ async def report(forum, owner, key, topic, row, text):
         markup = quick_keys([[("📖 Abrir histórico", "read:" + version)],
                              [("🔓 Liberar envio", "recover:" + version)],
                              [("🔍 Ver diagnóstico", "diagnose:" + version)]], "topic")
+    live = current["topics"][str(topic)]
+    if live.get("recovery") and not live.get("audit", {}).get("done"):
+        markup = quick_keys([[("🔄 Atualizar progresso", "progress:" + live["version"])]], "topic")
     options = dict(chat_id=forum.chat, message_thread_id=topic, reply_markup=markup)
     msg = await send_rich(forum.bot, content(text), protect_content=forum.protect(owner), **options)
     if msg is None:
@@ -363,5 +432,7 @@ async def report(forum, owner, key, topic, row, text):
         if checked["topics"].get(str(topic)) != current["topics"][str(topic)]:
             raise DesktopError(STALE)
         msg = await forum.bot.send_message(text=text, protect_content=forum.protect(owner), **options, **styled(text))
-    if markup and msg.chat_id == forum.chat and msg.message_thread_id == topic:
-        forum.recovery_panels[topic] = (key, row["version"], msg.message_id)
+    if markup and live.get("audit", {}).get("done") and msg.chat_id == forum.chat and msg.message_thread_id == topic:
+        forum.recovery_panels[topic, msg.message_id] = (key, live["version"], live["audit"].get("stamp"))
+        while len(forum.recovery_panels) > 64:
+            del forum.recovery_panels[next(iter(forum.recovery_panels))]

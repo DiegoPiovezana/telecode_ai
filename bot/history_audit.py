@@ -125,6 +125,22 @@ async def inspect_page(forum, owner, row, *, display=False, cursor=None, activat
     return result
 
 
+async def restart(forum, owner, key, topic, row):
+    from bot.topic_recovery import progress_text, refresh_notice
+    version = row["version"]
+    require(binding(forum, owner, key, topic, version) == row)
+    update(forum, owner, topic, row, {})
+    if row["pin"]:
+        try:
+            await refresh_notice(forum, owner, key, topic, version)
+        except Exception as exc:
+            logger.warning("Atualização do fixado adiada (%s)", type(exc).__name__)
+    latest = binding(forum, owner, key, topic, version)
+    return ("🔄 A versão atual da conversa difere da última verificação. "
+            "O bot precisa conferir o histórico novamente.\n\n" +
+            progress_text(forum, owner, forum.group, latest))
+
+
 async def show(forum, owner, key, topic, row, query, message):
     cursor, index = None, 0
     nav = forum.audit_nav
@@ -137,9 +153,11 @@ async def show(forum, owner, key, topic, row, query, message):
     try:
         body, older = await inspect_page(forum, owner, row, display=True, cursor=cursor)
     except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
-        if isinstance(exc, Changed) and binding(forum, owner, key, topic, row["version"]) == row:
-            update(forum, owner, topic, row, {})
-        raise DesktopError("Leitura suspensa. Confira a conta ativa no Desktop e acompanhe em /topicos.") from None
+        if isinstance(exc, Changed):
+            from bot.topic_recovery import report
+            text = await restart(forum, owner, key, topic, row)
+            return await report(forum, owner, key, topic, row, text)
+        raise DesktopError("Leitura suspensa. Confira a conta ativa no Desktop e consulte /status no tópico.") from None
     pages = list(body_pages(body, 3100))
     part = pages[index]
     actions = {}
@@ -224,7 +242,7 @@ def schedule(app, root):
                 if state.get("waiting"):
                     waiting[row["saved"]["account"]] = state["retry"]
                 update(forum, owner, topic, row, state)
-                if state.get("done") and row.get("pin"):
+                if row.get("pin") and (state.get("done") or "audit" not in row):
                     from bot.topic_recovery import refresh_notice
                     await refresh_notice(forum, owner, key, topic, row["version"])
                 delay = 4 if not state.get("retry") else 20
