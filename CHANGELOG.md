@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.19.0 · Consumo por conta e turno
+
+- Em Consumo, abra Contas ou Prompts para distinguir contas confirmadas, estimadas e desconhecidas.
+- No privado, use /consumo para ativar a atribuição sem títulos e reprocessar até 14 dias de dados locais.
+- Acompanhe a verificação do histórico em /status no tópico e use os novos submenus para gerenciar vínculos.
+
 ## 1.18.0 · Acompanhamento em tempo real
 
 - Acompanhe os pedidos do Telegram na própria mensagem de envio, no privado ou no tópico.
