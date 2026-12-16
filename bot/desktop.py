@@ -88,11 +88,21 @@ async def show_privacy(update, context):
         buttons = [b for b in buttons if b[1][0] not in ("set_copy", "set_alert_previews")]
         status += " pela Central de Segurança"
     buttons.insert(0, ("🛡 Central de Segurança", ("security",)))
+    live_info = ""
     if isinstance(service, AccountDesktop):
         buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
         monitor = settings.get("monitor", True)
-        buttons.append(("⏸ Desativar consumo ao vivo" if monitor else "▶️ Ativar consumo ao vivo",
+        buttons.append(("⏸ Desativar acompanhamento" if monitor else "▶️ Ativar acompanhamento",
                         ("monitor", scope, not monitor)))
+        summaries = not security.policy.level and settings.get("live_summaries", True)
+        live_info = "🧠 Acompanhamento em tempo real · " + ("ativo" if monitor else "desativado")
+        if monitor:
+            live_info += "\nAtividade, duração e tokens no privado e nos tópicos."
+            live_info += "\nResumos do Codex · " + ("quando disponíveis" if summaries else "ocultos")
+            if not security.policy.level:
+                buttons.append(("🙈 Ocultar resumos" if summaries else "💭 Mostrar resumos",
+                                ("live_summaries", scope, not summaries)))
+        live_info += "\n\n"
         buttons.append(("🔐 Permissões do projeto", ("permissions", None)))
     await panel(update, context,
                 f"🔐 Permissões do Telegram\n\n{alert_status}\n"
@@ -101,7 +111,7 @@ async def show_privacy(update, context):
                 f"{preview_status}\n"
                 "Permite incluir até 180 caracteres da resposta final nos alertas privados de conversas "
                 "autorizadas. O trecho pode aparecer na tela bloqueada.\n\n"
-                f"{resume_status}\n"
+                f"{live_info}{resume_status}\n"
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
@@ -429,8 +439,28 @@ async def receive_reply(service, user_id, tid, client_id, message):
                     if service.gate.paired_user_id() == user_id:
                         from bot.prompt_panel import meter_for
                         meter = meter_for(service, client_id)
-                        summary = "\n\n" + meter.text() if meter and meter.previous else ""
+                        summary = "\n\n" + meter.text() if meter and (meter.previous or meter.live) else ""
                         text, body = result_text(state, answer)
+                        if meter and meter.live and meter.tid == tid and body is not None:
+                            security.policy.require()
+                            protect = not copy_allowed(service.gate, user_id)
+                            # Remover o resumo transitório da confirmação, inclusive com cópia bloqueada.
+                            try:
+                                if protect == bool(getattr(message, "has_protected_content", None)):
+                                    await edit(message, "✅ Resposta recebida" + summary,
+                                               gate=service.gate, owner=user_id)
+                            except Exception:
+                                logger.warning("Não foi possível encerrar o painel ao vivo.")
+                            security.policy.require()
+                            if service.gate.paired_user_id() != user_id:
+                                return
+                            protect = not copy_allowed(service.gate, user_id)
+                            if not await reply_rich(message, rich_content(text, body), protect):
+                                security.policy.require()
+                                if service.gate.paired_user_id() == user_id:
+                                    await message.reply_text(text, protect_content=not copy_allowed(service.gate, user_id),
+                                                             **styled(text, body=body))
+                            return
                         if summary:
                             text = summary.strip() + "\n\n" + text
                         if body is not None and copy_allowed(service.gate, user_id):
@@ -455,12 +485,14 @@ async def confirm_account(update, context, revision, text, name, notice=None):
         raise DesktopError("A seleção mudou. Reabra a conversa.")
     from core.prompt_usage import title
     from core.project_access import indicator
+    from core.telegram_settings import live_notice
+    tracking = live_notice(service.gate, update.effective_user.id, row.scope)
     if service.exclusive(update.effective_user.id, revision.thread_id, enforce=True):
         notice = "🔒 Conversa exclusiva desta conta"
     prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
-        "O contexto original poderá ser compartilhado com esta conta e espaço. "
+        f"{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
         "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
         "Desktop e VS Code podem continuar abertos em outras conversas.",
         [("Enviar e receber esta resposta", ("send_reply", revision, text)),
@@ -526,6 +558,10 @@ async def dispatch(update, context):
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
+        if action == "live_summaries":
+            from core.telegram_settings import set_live_summaries
+            set_live_summaries(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action == "monitor":
             from core.telegram_settings import set_monitor
             set_monitor(service.gate, user_id, *args)

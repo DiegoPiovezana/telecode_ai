@@ -473,17 +473,22 @@ class AccountDesktop(Desktop):
                             raise DesktopError("Modelo alterado. Use /refresh.")
                         rpc.turn_options = dict(model=pref[0], effort=pref[1]) if pref else {}
                         from core.telegram_settings import preferences
-                        enabled = preferences(self.gate, owner, route.scope).get("monitor", True)
+                        from core.live_progress import LiveProgress
+                        from core.security import policy
+                        settings = preferences(self.gate, owner, route.scope)
+                        enabled = settings.get("monitor", True)
                         meter = Meter(receipt.client_id, tid, pref or getattr(rpc, "defaults", expected.model_pair),
                                       self._executor.emit if enabled else None)
                         meter.live = enabled
+                        if enabled:
+                            rpc.request_summary = not policy.level and settings.get("live_summaries", True)
+                            meter.progress = LiveProgress(rpc.request_summary)
                         self._executor.meter = rpc.meter = meter
                         if self.native_topic:
                             await self._check_native(rpc, owner, route)
                         rpc.verify_writer(tid)
                         # A sessão pode vencer durante a retomada. Uma recusa local
                         # ainda não é tentativa de envio e deve liberar o recibo.
-                        from core.security import policy
                         policy.require()
                         self.exclusive(owner, tid, enforce=True)
                         attempted = True

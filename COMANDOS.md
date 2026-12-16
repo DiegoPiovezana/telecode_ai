@@ -38,7 +38,15 @@ Com uma conta autorizada, abra uma conversa em **/chats** e use **/model** no pr
 
 O catálogo é consultado na conta escolhida. A oferta não garante acesso nem saldo. Se o modelo deixar de estar no catálogo da conta de envio, o bot recusa a seleção antes de enviar. Se o pedido for recusado pelo provedor, confira **/status** antes de repetir. Alterar uma preferência não abre um turno nem reescreve mensagens. O próprio Codex pode registrar o modelo usado no histórico.
 
-Em **/menu → Permissões** ative ou desative o acompanhamento ao vivo para os próximos envios. Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
+## Acompanhamento em tempo real
+
+No modo Desktop, ao confirmar um pedido pelo Telegram, acompanhe a mensagem de envio no privado ou no próprio tópico. O bot mostra o tempo, a atividade atual, as etapas recentes e o consumo confirmado. Toque em **💭 Resumo do Codex** para expandir a última seção pública disponível em itálico. A apresentação pode variar conforme o cliente. Se o modelo não fornecer um resumo ou o filtro de privacidade recusar o trecho, os demais indicadores continuam funcionando.
+
+Em **/menu → Permissões**, escolha **🙈 Ocultar resumos** para manter só os indicadores ou **⏸ Desativar acompanhamento** para parar as atualizações. Ambos vêm ativos no nível padrão. Níveis reforçados da Central de Segurança ocultam os resumos. Confira a opção antes de enviar. A filtragem reduz o risco de exposição, mas o texto pode mencionar o projeto e fica visível no Telegram enquanto publicado.
+
+O bot edita a confirmação ao encerrar o turno. A resposta automática chega separadamente. Se você escolheu consultar manualmente ou a edição falhar, confira **/status**. O Telecode não grava os resumos no histórico de consumo e não altera o contexto da conversa. Essas edições não apagam cópias nem garantem a remoção de uma prévia já enviada.
+
+Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
 ## Tópicos com envio bloqueado
 

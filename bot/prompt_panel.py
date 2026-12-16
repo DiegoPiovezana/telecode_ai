@@ -1,5 +1,4 @@
 """Seletor vinculado à conversa verificada e acompanhamento sem novo pedido ao modelo."""
-import asyncio
 import secrets
 import time
 
@@ -78,17 +77,3 @@ async def selector(context, owner, topic=None, action=(), update=None):
 def meter_for(service, client):
     meter = getattr(getattr(service, "_executor", None), "meter", None)
     return meter if meter and meter.client == client else None
-
-
-async def follow(service, client, worker, render):
-    previous = None
-    while worker and not worker.done():
-        if (await asyncio.wait([worker], timeout=5))[0]:
-            break
-        meter = meter_for(service, client)
-        if meter and meter.live and meter.previous and meter.total != previous:
-            previous = meter.total[:]
-            try:
-                await render("⏳ " + meter.text())
-            except Exception:
-                return

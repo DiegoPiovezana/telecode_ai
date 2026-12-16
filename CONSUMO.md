@@ -4,7 +4,7 @@
 
 ## Consumo por prompt
 
-O acompanhamento usa os eventos de uso do Codex para o turno iniciado pelo Telecode AI. Durante o processamento, observe a mensagem de envio ou **Consumo** no Windows. As atualizações intermediárias são limitadas a uma a cada cinco segundos, conforme os dados chegarem. Pode haver apenas um evento no final. A linha de conclusão encerra a medição e o estado do pedido continua disponível em **/status**.
+O acompanhamento usa os eventos de uso do Codex para o turno iniciado pelo Telecode AI. Durante o processamento, observe a mensagem de envio ou **Consumo** no Windows. No Windows, as medições intermediárias aparecem no máximo a cada cinco segundos. No Telegram, o [painel ao vivo](COMANDOS.md#acompanhamento-em-tempo-real) confere mudanças a cada três segundos e, depois dos primeiros 30 segundos, atualiza o relógio em intervalos de 15 segundos. O painel respeita as pausas solicitadas pelo Telegram. Pode haver apenas um evento no final. A linha de conclusão encerra a medição e o estado do pedido continua disponível em **/status**.
 
 O total inclui entrada, contexto reapresentado e saída das chamadas observadas. Cache faz parte da entrada e raciocínio faz parte da saída. O contexto indica a proporção aproximada da janela da última chamada. Um aviso aparece no painel ao atingir um milhão de tokens, incluindo cache. A opção de acompanhamento em Permissões vale para o próximo turno e não apaga o histórico.
 

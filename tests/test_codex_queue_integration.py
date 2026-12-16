@@ -68,7 +68,7 @@ async def offline_app(home, *, executable=CLI):
         await proc.communicate()
 
 
-async def serve_model(calls, *, pause=None, reply=None):
+async def serve_model(calls, *, pause=None, reply=None, public_summary=None):
     async def model(reader, writer):
         try:
             header = (await reader.readuntil(b"\r\n\r\n")).decode().splitlines()
@@ -86,9 +86,21 @@ async def serve_model(calls, *, pause=None, reply=None):
                        "content":[{"type":"output_text", "text":"sintetico-" + str(len(calls))}]}
             if reply:
                 message = reply(len(calls), message)
+            extra = []
+            if public_summary:
+                reason = dict(type="reasoning", id="rs_local", summary=[])
+                extra.append(dict(type="response.output_item.added", output_index=0, item=reason))
+                part = dict(type="summary_text", text="")
+                extra.append(dict(type="response.reasoning_summary_part.added", output_index=0,
+                                  item_id="rs_local", summary_index=0, part=part))
+                extra.append(dict(type="response.reasoning_summary_text.delta", output_index=0,
+                                  item_id="rs_local", summary_index=0, delta=public_summary))
+                done = dict(reason, summary=[dict(part, text=public_summary)])
+                extra.append(dict(type="response.output_item.done", output_index=0, item=done))
             events = [
                 {"type":"response.created","response":{"id":rid}},
-                {"type":"response.output_item.done", "output_index":0, "item":message},
+                *extra,
+                {"type":"response.output_item.done", "output_index":int(bool(extra)), "item":message},
                 {"type":"response.completed","response":{"id":rid,"status":"completed","output":[message],
                     "usage":{"input_tokens":120,"output_tokens":10,"total_tokens":130,
                              "input_tokens_details":{"cached_tokens":80},"output_tokens_details":{"reasoning_tokens":2}}}}]

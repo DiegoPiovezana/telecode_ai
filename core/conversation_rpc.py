@@ -205,6 +205,7 @@ class ConversationRPC(UsageRPC):
             "threadId": tid, "clientUserMessageId": client_id,
             "input": [{"type": "text", "text": text}], "environments": [],
             **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
+            **({"summary": "auto"} if getattr(self, "request_summary", False) else {}),
         })
         turn_id = result["turn"]["id"]
         if not turn_id:
@@ -216,6 +217,12 @@ class ConversationRPC(UsageRPC):
             event = await self._receive()
             if event.get("method") == "account/updated":
                 raise DesktopError("A sessão mudou durante a execução.")
+            meter = getattr(self, "meter", None)
+            live = getattr(meter, "progress", None)
+            params = event.get("params")
+            if (live and meter.live and meter.tid == self.bound and isinstance(params, dict)
+                    and params.get("threadId") == self.bound and params.get("turnId") == turn_id):
+                live.event(event.get("method"), params)
             if event.get("method") == "thread/tokenUsage/updated":
                 params = event.get("params") or {}
                 if (isinstance(params, dict) and params.get("threadId") == self.bound

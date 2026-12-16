@@ -217,11 +217,21 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(copy_allowed(self.gate, 42))
         self.assertTrue(copy_allowed(self.gate, 42))
 
+    async def test_monitor_and_public_summary_controls(self):
+        menu = self.keys(await self.command("/menu"))
+        privacy = await self.click(menu["🔐 Permissões"])
+        hidden = await self.click(self.keys(privacy)["🙈 Ocultar resumos"])
+        self.assertIn("💭 Mostrar resumos", self.keys(hidden))
+        off = await self.click(self.keys(hidden)["⏸ Desativar acompanhamento"])
+        self.assertNotIn("💭 Mostrar resumos", self.keys(off))
+        restored = await self.click(self.keys(off)["▶️ Ativar acompanhamento"])
+        self.assertIn("💭 Mostrar resumos", self.keys(restored))
+
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.17.0", page.args[0])
-        self.assertIn("1.16.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.18.0", page.args[0])
+        self.assertIn("1.17.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)

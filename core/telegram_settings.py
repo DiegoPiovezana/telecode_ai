@@ -46,7 +46,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews")):
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -173,11 +173,29 @@ def copy_allowed(gate, owner):
         return False
 
 
+def live_notice(gate, owner, scope):
+    settings = preferences(gate, owner, scope)
+    if not settings.get("monitor", True):
+        return ""
+    if security.policy.level or not settings.get("live_summaries", True):
+        return "⏱ Atividade e tokens ao vivo.\n\n"
+    return "🧠 Atividade, tokens e resumos disponíveis neste chat.\n\n"
+
+
 def set_monitor(gate, owner, scope, enabled):
     values = preferences(gate, owner, scope)
     if type(enabled) is not bool or values.get("monitor", True) == enabled:
         raise DesktopError("Preferência alterada. Abra o menu novamente.")
     values["monitor"] = enabled
+    _save(gate, owner, scope, values)
+
+
+def set_live_summaries(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if (security.policy.level or type(enabled) is not bool or not values.get("monitor", True)
+            or values.get("live_summaries", True) == enabled):
+        raise DesktopError("Preferência alterada. Abra o menu novamente.")
+    values["live_summaries"] = enabled
     _save(gate, owner, scope, values)
 
 

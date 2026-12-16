@@ -1,5 +1,12 @@
 # Telecode AI
 
+## 1.18.0 · Acompanhamento em tempo real
+
+- Acompanhe os pedidos do Telegram na própria mensagem de envio, no privado ou no tópico.
+- Veja a atividade atual, as etapas recentes, o tempo decorrido e os tokens confirmados pelo Codex.
+- Expanda o resumo em itálico quando o modelo disponibilizar uma seção pública do raciocínio.
+- Em Permissões, oculte os resumos ou desligue o acompanhamento. A proteção reforçada oculta os resumos.
+
 ## 1.17.0 · Conversas exclusivas por conta
 
 - Em /chats ou /accounts, crie ou abra uma conversa exclusiva por conta e projeto.

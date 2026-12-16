@@ -265,11 +265,13 @@ class Topic:
                   "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
         if self.service.exclusive(self.owner, self.tid):
             notice = "🔒 Conversa exclusiva desta conta\n\n"
+        from core.telegram_settings import live_notice
+        tracking = live_notice(self.service.gate, self.owner, self.scope)
         nonce = secrets.token_hex(12)
         mid = await self.post(
             f"{notice}📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
             f"🧠 {title(self.view.preference or self.view.model_pair)}\n\n"
-            "A mensagem respondida e o contexto original serão enviados a essa conta. "
+            f"{tracking}A mensagem respondida e o contexto original serão enviados a essa conta. "
             "Mantenha a conversa livre no PC.",
             keyboard=quick_keys([[("✅ Enviar", nonce + ":send"), ("Cancelar", nonce + ":cancel")]], "topic"),
             reply=source)
@@ -285,13 +287,14 @@ class Topic:
             await self.guard()
         await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text))
 
-    async def submit(self, view, text, mid, context):
+    async def submit(self, view, text, mid, context, *, protected=False):
         from bot.desktop import STATUS
 
         try:
             interaction = self.interaction
             await self.guard()
             from bot.project_review import reviewer
+            route = self.service.route
             client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
             running = self.service.running
             if running and running[0].client_id == client:
@@ -301,18 +304,22 @@ class Topic:
                         await self.pin(self.last_balances)
                     except Exception as exc:
                         logger.warning("Fixado ocupado indisponível (%s)", type(exc).__name__)
-                from bot.prompt_panel import follow
-                await follow(self.service, client, running[1], lambda value: self.progress(mid, value))
+                from bot.live_progress import follow
+                await follow(self.service, client, running[1], self.owner, route, view, mid,
+                             topic=self, protected=protected)
                 await asyncio.shield(running[1])
             await self.guard()
             await self.read()
             state, answer = await self.service.status(self.owner, self.tid, client)
-            if answer:
-                await self.answer(answer)
             from bot.prompt_panel import meter_for
             meter = meter_for(self.service, client)
-            summary = "\n\n" + meter.text() if meter and meter.previous else ""
-            await self.progress(mid, "📨 " + STATUS[state] + summary)
+            summary = "\n\n" + meter.text() if meter and (meter.previous or meter.live) else ""
+            try:
+                await self.progress(mid, "📨 " + STATUS[state] + summary)
+            except Exception:
+                logger.warning("Não foi possível encerrar o painel do tópico.")
+            if answer:
+                await self.answer(answer)
             context.bot_data.pop("account_display", None)
             selected = self
             if (self.interaction == interaction and self.validate().get("priority")
@@ -421,7 +428,8 @@ class Topic:
                     await selected.progress(mid, "⚡ Conta alterada. Nada enviado. Confirme a nova conta.")
                     return await selected.confirm(text, source, changed=True)
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
-                track(context, self.submit(view, text, mid, context))
+                track(context, self.submit(view, text, mid, context,
+                                           protected=bool(getattr(message, "has_protected_content", False))))
                 return
         if mid in self.navigation and isinstance(data, str):
             nonce, actions = self.navigation[mid]

@@ -97,6 +97,7 @@ class Meter:
         self.next_emit = 0
         self.partial = False
         self.live = True
+        self.progress = None
         self.elapsed = None
         self.finished = False
         self.delta = None
@@ -130,6 +131,9 @@ class Meter:
     def publish(self, final=False):
         self.finished = final
         if final:
+            if self.progress:
+                self.progress.clear()
+                self.progress = None
             self.elapsed = int(time.monotonic() - self.started)
         if self.emit and (final or time.monotonic() >= self.next_emit):
             self.next_emit = time.monotonic() + 5

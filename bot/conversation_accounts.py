@@ -326,19 +326,20 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
             cached = pin.last_balances
             if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
                 await refresh_pin(context, owner, target=target, balances=cached[3])
-        from bot.prompt_panel import follow, meter_for
+        from bot.prompt_panel import meter_for
+        from bot.live_progress import follow
         async def progress(value):
             nonlocal updated
             verify_scope(service.gate, owner, row.scope)
             verify_route(service.gate, owner, service.project, row)
             updated = await edit(updated or message, value, gate=service.gate, owner=owner) or updated
-        await follow(service, client_id, worker, progress)
+        await follow(service, client_id, worker, owner, row, revision, updated or message)
         context.bot_data.pop("account_display", None)
         if automatic:
             await receive(service, owner, revision.thread_id, client_id, updated or message)
         else:
             meter = meter_for(service, client_id)
-            if meter and meter.previous:
+            if meter and (meter.previous or meter.live):
                 await progress(meter.text() + "\n\nConfira a resposta em /status.")
     finally:
         if target and not asyncio.current_task().cancelling():
