@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.19.1 · Liberação de conversas
+
+- Use /liberar no privado ou no tópico para conferir a sessão antes de arquivar.
+- Se o PC mantiver a trava, aguarde as instruções, arquive a conversa ociosa no Desktop e confirme a restauração no Telegram em até 3 minutos.
+- O bot confere a conta e o histórico original antes de liberar o envio.
+
 ## 1.19.0 · Consumo por conta e turno
 
 - Em Consumo, abra Contas ou Prompts para distinguir contas confirmadas, estimadas e desconhecidas.
