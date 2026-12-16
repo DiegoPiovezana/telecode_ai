@@ -52,6 +52,19 @@ def preferences(gate, owner, scope):
             raise DesktopError(_INVALID)
         if type(values.get("alerts", True)) is not bool:
             raise DesktopError(_INVALID)
+        bindings = values.get("exclusive_chats", {})
+        if not isinstance(bindings, dict):
+            raise DesktopError(_INVALID)
+        seen = set()
+        for key, tid in bindings.items():
+            if (not re.fullmatch("[a-f0-9]{128}", key) or (tid is not None
+                    and (not re.fullmatch("[a-zA-Z0-9_-]{1,128}", tid) or tid in seen))):
+                raise DesktopError(_INVALID)
+            if tid is not None:
+                seen.add(tid)
+        pending = values.get("exclusive_renames", [])
+        if not isinstance(pending, list) or any(not bindings.get(ref) for ref in pending):
+            raise DesktopError(_INVALID)
         keys = values.get("priority_threads", [])
         if (not isinstance(keys, list) or (keys and not values.get("auto_restore", True))
                 or any(not re.fullmatch("[a-f0-9]{64}", key) for key in keys)):
@@ -125,8 +138,23 @@ def rename(gate, owner, scope, expected, text):
         if any(k != expected.tag and v.casefold() == name.casefold() for k, v in labels.items()):
             raise DesktopError("Esse apelido já está em uso. Escolha outro.")
         labels[expected.tag] = name
+    # A fila guarda somente os vínculos. Na execução sempre prevalece o último apelido.
+    pending = {ref for ref, tid in values.get("exclusive_chats", {}).items()
+               if tid and ref[64:] == expected.tag}
+    if pending:
+        values["exclusive_renames"] = sorted(pending.union(values.get("exclusive_renames", [])))
     _save(gate, owner, scope, values)
     return labels.get(expected.tag)
+
+
+def finish_exclusive_rename(gate, owner, route, tid):
+    values = preferences(gate, owner, route.scope)
+    ref = exclusive_key(route)
+    if (values.get("exclusive_chats", {}).get(ref) != tid or
+            values["names"].get(route.tag) != route.nickname):
+        raise DesktopError("Apelido alterado durante a sincronização.")
+    values["exclusive_renames"] = [r for r in values.get("exclusive_renames", []) if r != ref]
+    _save(gate, owner, route.scope, values)
 
 
 def save_pin(gate, owner, scope, message_id, *, copyable=False):
@@ -182,12 +210,44 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
     _save(gate, owner, scope, values)
 
 
+EXCLUSIVE = "🔒 Conversa exclusiva. Use a conta original em Conversas exclusivas. A troca está bloqueada."
+
+
+def exclusive_chats(gate, owner, scope):
+    return preferences(gate, owner, scope).get("exclusive_chats", {})
+
+
+def exclusive_key(route):
+    return route.project_key + route.tag
+
+
+def reserve_exclusive(gate, owner, route, tid):
+    """Reservar antes do efeito externo. Uma falha ambígua não permite criar outra sessão."""
+    values = preferences(gate, owner, route.scope)
+    bindings = values.setdefault("exclusive_chats", {})
+    key = exclusive_key(route)
+    if not values.get("auto_restore", True):
+        raise DesktopError("Ative a retomada automática em Permissões para criar conversas exclusivas.")
+    if tid is None:
+        if key in bindings:
+            raise DesktopError("Criação já iniciada. Abra Conversas exclusivas novamente.")
+    elif (key not in bindings or bindings[key] is not None or tid in bindings.values()
+          or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", tid)):
+        raise DesktopError(_INVALID)
+    bindings[key] = tid
+    _save(gate, owner, route.scope, values)
+
+
 def priority_thread(gate, owner, scope, project, saved, enabled=None):
     """Chave independente da conta, vinculada ao projeto, ID e árvore do privado."""
     if not saved or not saved.get("thread_id") or not saved.get("tree"):
         raise DesktopError("Reabra a conversa em /chats.")
     key = gate.usage_catalog_proof(owner, "priority:v1:" + scope, [project, saved["thread_id"], saved["tree"]])
     values = preferences(gate, owner, scope)
+    if saved["thread_id"] in values.get("exclusive_chats", {}).values():
+        if enabled is not None:
+            raise DesktopError(EXCLUSIVE)
+        return False
     keys = set(values.get("priority_threads", []))
     if enabled is None:
         return key in keys

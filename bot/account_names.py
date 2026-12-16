@@ -70,7 +70,8 @@ async def start_alias(update, context, panel, scope, row):
                 f"👤 Tipo · {workspace_label(row.kind)}\n"
                 f"🏷️ Apelido atual · {alias or 'Sem apelido'}"
                 "\n\nDigite o novo apelido em até 5 minutos. Use de 1 a 20 caracteres, começando com uma letra."
-                "\n\nEssa resposta não será enviada ao Codex.", buttons)
+                "\n\nO apelido também será usado na conversa exclusiva e nos tópicos dela."
+                "\nNenhum prompt será enviado.", buttons)
     context.user_data["editing_alias"] = scope, row, time.monotonic() + EDIT_SECONDS
 
 
@@ -86,9 +87,15 @@ async def finish_alias(update, context, panel, scope, row, text=None):
     selected = getattr(service, "route", None)
     if selected and selected.tag == row.tag:
         service.route = replace(selected, nickname=alias)
+    pending = False
+    forum = context.bot_data.get("forum")
+    if forum:
+        from bot.exclusive import sync_names
+        pending = await sync_names(forum, owner, tag=row.tag, state=context.user_data)
     await refresh_pin(context, owner)
     status = f"✅ Apelido salvo\n\n👤 {alias}" if alias else "✅ Apelido removido\n\n👤 Nome padrão"
-    await panel(update, context, f"{status} · {workspace_label(row.kind)}",
+    note = "\n\n⏳ Título pendente. Vou tentar novamente quando a conversa estiver livre." if pending else ""
+    await panel(update, context, f"{status} · {workspace_label(row.kind)}{note}",
                 [("✏️ Outros apelidos", ("aliases",)), ACCOUNTS, HOME])
 
 

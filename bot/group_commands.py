@@ -75,6 +75,10 @@ async def account(topic):
     name = route.title if route else "Conta indisponível"
     group = await forum.check(owner, topic.key)
     row = forum.binding(owner, topic.key, topic.topic, topic.version)
+    if forum.desktop.exclusive(owner, topic.tid):
+        return await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination,
+                                            protect_content=forum.protect(owner),
+                                            text=f"👤 {name}\n\n🔒 Conversa exclusiva\nEsta conta é fixa, mesmo sem saldo.")
     if row.get("priority"):
         name += "\n⚡ Prioridade automática"
     code = f"ga:{topic.chat}:{topic.topic}:{topic.version}"
@@ -104,6 +108,8 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     if row.get("recovery"):
         raise DesktopError("Recupere o histórico antes de trocar a conta.")
     old = row["saved"]
+    if forum.desktop.exclusive(owner, old["thread_id"]):
+        raise DesktopError("🔒 Conversa exclusiva. A conta não pode ser alterada.")
     routes = labels(forum, owner)
     current = routes.get(old["account"])
     available = [r for r in routes.values() if r != current]

@@ -120,7 +120,7 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         if active:
             lines.extend(["", "💬 " + context.user_data.get("active_name", "")[:60],
                           "⚡ Prioridade automática · antes e depois de cada pedido"])
-        elif enabled:
+        elif enabled and not (previous and service.exclusive(owner, previous.thread_id)):
             if selected:
                 candidates = service.ranked_alternatives(rows, selected, limits)
                 prediction = candidates[0].title if candidates else "Nenhuma disponível"
@@ -161,8 +161,13 @@ async def show_routes(update, context, page, panel, *, permissions=False):
                      "A conta do Desktop continua a mesma.")
     else:
         lines.append("\nToque em Adicionar conta e conclua o login no PC.")
+    from bot.exclusive import PRIVATE
+    buttons.append(PRIVATE)
     if previous and selected:
-        if previous.stamp == (selected.tag, service.session):
+        if service.exclusive(owner, previous.thread_id):
+            lines.extend(["", "🔒 Conversa exclusiva · a conta não pode ser alterada."])
+            buttons = [button for button in buttons if button[1][0] != "choose"]
+        elif previous.stamp == (selected.tag, service.session):
             buttons.insert(0, (PRIORITY_OFF if active else PRIORITY_ON, ("priority", previous, not active)))
         buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
     toggle = "⏸ Desativar troca automática" if enabled else "🔁 Ativar troca automática"
@@ -237,6 +242,8 @@ async def handle_route(update, context, action, args, panel):
                               "Confira a conta e o projeto em até 90 segundos.")
         track(context, permission_prompt(service, owner, row, args[1], message))
         return
+    if previous and service.exclusive(owner, previous.thread_id):
+        raise DesktopError("🔒 Conta fixa. Abra outra conversa em /chats para mudar de conta.")
     priority_was_active = uses_priority(service, owner, previous)
     await service.choose(owner, row)
     if priority_was_active:

@@ -111,10 +111,11 @@ class Topic:
             if balances is None:
                 limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
                 balances = limits.remaining if limits else (None, None)
-            # Somente tópicos criados pelo bot acompanham o título da sessão.
+            # Os tópicos criados pelo bot e os exclusivos acompanham o título da sessão.
             from bot.forum import title_forum, title_hash
             previous = self.validate().get("title_hash")
-            if previous and self.destination and previous != title_hash(self.name):
+            if (self.destination and previous != title_hash(self.name)
+                    and (previous or self.service.exclusive(self.owner, self.tid, enforce=True))):
                 await self.guard()
                 try:
                     await self.bot.edit_forum_topic(chat_id=self.chat, message_thread_id=self.destination,
@@ -218,7 +219,7 @@ class Topic:
             self.pending = None
 
     async def prioritize(self, *, after_reply=False):
-        if not self.validate().get("priority"):
+        if not self.validate().get("priority") or self.service.exclusive(self.owner, self.tid, enforce=True):
             return self
         expected, interaction = self.view, self.interaction
         try:
@@ -262,6 +263,8 @@ class Topic:
         from core.project_access import indicator
         notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
                   "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
+        if self.service.exclusive(self.owner, self.tid):
+            notice = "🔒 Conversa exclusiva desta conta\n\n"
         nonce = secrets.token_hex(12)
         mid = await self.post(
             f"{notice}📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"

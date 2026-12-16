@@ -205,6 +205,10 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
+            if prefs.get("exclusive_renames"):
+                from bot.exclusive import sync_names
+                await sync_names(root, owner, state=app.user_data.get(owner), pin=app.bot_data.get("active_pin"))
+                prefs = preferences(root.gate, owner, root.scope)
             groups = list(forums(prefs).values())
             if groups:
                 group = groups[index % len(groups)]

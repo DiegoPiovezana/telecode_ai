@@ -1,5 +1,12 @@
 # Telecode AI
 
+## 1.17.0 · Conversas exclusivas por conta
+
+- Em /chats ou /accounts, crie ou abra uma conversa exclusiva por conta e projeto.
+- Em /topicos, escolha uma conta ou todas as restantes. O bot reutiliza a conversa original e evita tópicos duplicados.
+- No Windows, use Conversa exclusiva em Contas ou Criar ou vincular tópico exclusivo na guia Tópicos.
+- Alterar o apelido renomeia a conversa e seus tópicos. A conta permanece fixa mesmo quando o saldo acaba.
+
 ## 1.16.0 · Prioridade por conversa
 
 - Escolha as contas por ordem de prioridade no Telegram e no Windows.

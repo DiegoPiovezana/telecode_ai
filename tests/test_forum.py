@@ -1054,6 +1054,185 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.forum.group["sync"], "assist")
         self.assertEqual(self.forum.group["topics"]["12"], first)
 
+    async def exclusive_fixture(self):
+        from contextlib import asynccontextmanager
+        from core.telegram_settings import rename
+        await self.authorize()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        from core.usage_profiles import list_accounts
+        self.accounts = list_accounts(self.gate, 42, self.scope)
+        for server, account, nick in zip((self.a, self.b), self.accounts, ("Casa", "Trabalho")):
+            rename(self.gate, 42, self.scope, account, nick)
+            original = server.call
+
+            async def empty(method, params, original=original):
+                if method == "thread/turns/list":
+                    return dict(data=[])
+                return await original(method, params)
+            self.enterContext(patch.object(server, "call", empty))
+
+        async def create(project, name, reserve):
+            self.assertEqual(project, self.root)
+            server = {"Casa":self.a, "Trabalho":self.b}[name]
+            tid = "new-" + name
+            server.thread.update(id=tid, sessionId=tid, name=name)
+            reserve(tid)
+            return tid
+
+        self.native = NS(create_topic_thread=AsyncMock(side_effect=create))
+
+        @asynccontextmanager
+        async def connector(*, allow_input):
+            self.assertTrue(allow_input)
+            yield self.native
+
+        self.service.connector = connector
+
+    async def exclusive_page(self, group=True):
+        parent = await self.command("/topicos" if group else "/chats")
+        button = "🔒 Tópicos exclusivos por conta" if group else "🔒 Conversas exclusivas"
+        return await self.click(self.keys(parent)[button])
+
+    async def test_exclusive_batch_reopen_and_locked_actions(self):
+        from bot.exclusive import bind
+        from bot.group_commands import choose
+        await self.exclusive_fixture()
+        selected = self.service.route
+        self.bot.create_forum_topic.side_effect = [NS(message_thread_id=12), NS(message_thread_id=13)]
+        page = await self.exclusive_page()
+        review = await self.click(self.keys(page)["➕ Todas as contas restantes · 2"])
+        self.native.create_topic_thread.assert_not_called()
+        code = self.keys(review)["✅ Criar ou vincular tópicos"]
+        result = await self.click(code)
+        self.assertIn("Vinculados · 2", result.args[0])
+        self.assertIsNone(await self.click(code))
+        self.assertEqual(self.service.route, selected)
+        self.assertEqual({c.kwargs["name"] for c in self.bot.create_forum_topic.await_args_list}, {"Casa","Trabalho"})
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        group = self.forum.load(42)
+        for number in (12,13):
+            session = self.forum.session(42, group, number)
+            await session.restore()
+            row = session.service.route
+            self.assertEqual(session.tid, "new-" + row.name)
+            self.assertFalse(await bind(self.forum, 42, group["key"], row, row.title))
+            await self.group("/account", topic=number)
+            self.assertIn("Conversa exclusiva", list(self.sent.values())[-1]["text"])
+            with self.assertRaises(DesktopError):
+                self.forum.set_priority(42, group["key"], number, session.version, True)
+            with self.assertRaises(DesktopError):
+                await choose(self.update, self.ctx, self.info.id, number, session.version)
+        self.assertEqual(self.native.create_topic_thread.await_count, 2)
+        self.assertEqual(self.bot.create_forum_topic.await_count, 2)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_exclusive_private_locked_on_exhaustion_and_other_route(self):
+        from core.telegram_settings import set_switch, rename
+        from bot.conversation_accounts import uses_priority
+        await self.exclusive_fixture()
+        page = await self.exclusive_page(False)
+        review = await self.click(self.keys(page)["Criar · Casa · Pessoal"])
+        history = await self.click(self.keys(review)["✅ Criar ou abrir no privado"])
+        self.assertIn("Exclusiva desta conta", history.args[0])
+        self.assertNotIn("⚡ Sempre usar a mais prioritária", self.keys(history))
+        view = self.ctx.user_data["link"]
+        route = self.service.route
+        set_switch(self.gate, 42, self.scope, route.project_key, True)
+        self.a.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        self.assertIsNone(await self.service.replacement(42, view))
+        with self.assertRaises(DesktopError):
+            uses_priority(self.service, 42, view, True)
+        rename(self.gate, 42, self.scope, self.accounts[0], "Novo")
+        await self.service.choose(42, self.service.routes(42)[1])
+        with self.assertRaisesRegex(DesktopError, "exclusiva"):
+            await self.service.history(42, view.thread_id)
+        with self.assertRaisesRegex(DesktopError, "exclusiva"):
+            await self.service.send(42, view, "proibido")
+        self.assertFalse(self.service.outbox.busy())
+        again = await self.exclusive_page(False)
+        review = await self.click(self.keys(again)["Abrir · Novo · Pessoal"])
+        await self.click(self.keys(review)["✅ Criar ou abrir no privado"])
+        self.assertEqual(self.ctx.user_data["link"].thread_id, view.thread_id)
+        self.assertEqual((await self.service.topic_candidates(42))[0], [])
+        self.native.create_topic_thread.assert_awaited_once()
+        self.b.start_turn.assert_not_called()
+
+    async def test_exclusive_alias_renames_original_and_topic_with_retry(self):
+        from bot.exclusive import bind, sync_names
+        from bot.account_names import finish_alias
+        from bot.desktop_panels import panel
+        await self.exclusive_fixture()
+        row = self.service.routes(42)[0]
+        key = self.forum.group["key"]
+        await bind(self.forum, 42, key, row, row.title)
+        saved = self.forum.group["topics"]["12"]["saved"]
+
+        async def apply(project, tid, name, guard):
+            guard()
+            self.assertEqual(tid, saved["thread_id"])
+            self.assertEqual(project, self.root)
+            self.a.thread["name"] = name
+
+        self.native.rename_exclusive = AsyncMock(side_effect=apply)
+        self.bot.edit_forum_topic.side_effect = NetworkError("offline")
+        await finish_alias(self.update, self.ctx, panel, self.scope, self.accounts[0], "Nova Casa")
+        self.assertEqual(self.a.thread["name"], "Nova Casa")
+        self.assertTrue(preferences(self.gate, 42, self.scope)["exclusive_renames"])
+        self.bot.edit_forum_topic.side_effect = None
+        self.forum = Forum(self.bot, self.service)
+        self.assertFalse(await sync_names(self.forum, 42))
+        self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12, name="Nova Casa")
+        self.assertIn("Nova Casa", self.bot.edit_message_text.await_args.kwargs["text"])
+        self.assertEqual(saved, self.forum.group["topics"]["12"]["saved"])
+        self.native.rename_exclusive.assert_awaited_once()
+        self.assertFalse(await sync_names(self.forum, 42))
+        self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_exclusive_rename_waits_until_idle_and_uses_latest_alias(self):
+        from bot.exclusive import prepare, sync_names
+        from core.telegram_settings import rename
+        await self.exclusive_fixture()
+        row = self.service.routes(42)[0]
+        await prepare(self.service, 42, row, row.title)
+        self.writer.return_value = True
+        rename(self.gate, 42, self.scope, self.accounts[0], "Outra")
+        self.native.rename_exclusive = AsyncMock()
+        self.assertTrue(await sync_names(self.forum, 42))
+        self.native.rename_exclusive.assert_not_called()
+        self.writer.return_value = False
+        rename(self.gate, 42, self.scope, self.accounts[0], None)
+        self.native.rename_exclusive.side_effect = lambda project, tid, name, guard: self.a.thread.update(name=name)
+        self.assertFalse(await sync_names(self.forum, 42))
+        self.assertEqual(self.a.thread["name"], "Conta 1")
+        self.bot.edit_forum_topic.assert_not_called()
+
+    async def test_exclusive_uncertain_telegram_does_not_duplicate(self):
+        from bot.exclusive import bind
+        await self.exclusive_fixture()
+        row = self.service.routes(42)[0]
+        key = self.forum.group["key"]
+        self.bot.create_forum_topic.side_effect = NetworkError("offline")
+        with self.assertRaises(NetworkError):
+            await bind(self.forum, 42, key, row, row.title)
+        with self.assertRaisesRegex(DesktopError, "incerta"):
+            await bind(self.forum, 42, key, row, row.title)
+        self.native.create_topic_thread.assert_awaited_once()
+        self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_exclusive_unconfirmed_creation_is_not_retried(self):
+        from bot.exclusive import prepare
+        await self.exclusive_fixture()
+        route = self.service.routes(42)[0]
+        self.native.create_topic_thread.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            await prepare(self.service, 42, route, route.title)
+        with self.assertRaisesRegex(DesktopError, "sem ID"):
+            await prepare(self.service, 42, route, route.title)
+        self.native.create_topic_thread.assert_awaited_once()
+
     async def test_reverse_assist_create_replay_and_reopen(self):
         from bot.topic_origin import respond
         from bot.topic_sync import configure

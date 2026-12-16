@@ -39,6 +39,14 @@ No Windows, abra **Contas e tópicos → Tópicos**, escolha grupo e conta, digi
 
 Cada item passa por nova verificação da sessão, da árvore original, do grupo e da conta. Se uma criação falhar, o lote para e mantém os vínculos concluídos. Antes de repetir, confira se o Telegram criou um tópico sem vínculo. Nesse caso, use `/vincular` dentro dele. Um aviso de falha apenas no fixado permite usar `/refresh` no próprio tópico.
 
+## Tópicos exclusivos por conta
+
+Em **/topicos** no privado, confira o grupo e toque em **🔒 Tópicos exclusivos por conta**. Ative a retomada automática e autorize o envio para as contas desejadas no projeto. Escolha uma conta ou **Todas as contas restantes**. A confirmação mostra os destinos. Cada tópico publica o título e os limites no grupo.
+
+Cada par de projeto e conta tem uma única [conversa exclusiva](COMANDOS.md#conversas-exclusivas). O grupo recebe um tópico vinculado à conversa existente ou a uma nova, inicialmente vazia. A importação e a sincronização automáticas não incluem essas conversas. Use a opção explícita nos outros grupos do projeto. Desvincular um tópico não exclui a conversa nem permite trocar sua conta.
+
+O comando **/account** mostra a conta fixa. Se o lote parar, reabra o menu para concluir as restantes. Caso o Telegram não tenha confirmado a criação, confira se o tópico existe antes de usar **/vincular** nele com a mesma conversa aberta no privado. Uma tentativa sem ID confirmado pelo Codex fica bloqueada para conferência no PC. O bot nunca adota uma conversa apenas por ter o mesmo título.
+
 ## Conta padrão por grupo
 
 No privado, abra **/topicos**, confira o nome do grupo e a pasta, toque em **Conta padrão do grupo**, escolha uma conta autorizada no projeto e confirme. No Windows, em **Contas e tópicos → Tópicos**, selecione o grupo e a conta, ajuste as duas direções e clique em **Aplicar ao grupo**. Uma conta de sincronização da versão anterior passa a ser a conta padrão daquele grupo. Se a sessão mudar, configure novamente. Para remover o padrão, use **Conta padrão do grupo → Remover padrão e voltar ao manual**.

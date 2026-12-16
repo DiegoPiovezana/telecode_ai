@@ -18,7 +18,8 @@ from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
-from core.telegram_settings import capacity_threshold, forums, preferences, priority_thread, rename, set_switch, save_selection
+from core.telegram_settings import (capacity_threshold, forums, preferences, priority_thread, rename,
+                                    set_switch, save_selection)
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
@@ -60,16 +61,19 @@ async def manage(req):
     selected = prefs.get("selection") or {}
     auto = key in prefs.get("auto_switch", [])
     restoring = prefs.get("auto_restore", True)
+    exclusive = set(prefs.get("exclusive_chats", {}).values()) - {None}
+
     def can_prioritize(saved):
         route = ids.get(saved.get("account"))
-        return bool(enabled and restoring and route and route.granted and saved.get("thread_id") and saved.get("tree"))
+        return bool(enabled and restoring and route and route.granted and saved.get("thread_id")
+                    and saved["thread_id"] not in exclusive and saved.get("tree"))
 
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group, list(local), plans, threshold])
+         [a.tag for a in accounts], group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -119,7 +123,7 @@ async def manage(req):
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
-                    privateReady=can_prioritize(selected),
+                    privateReady=can_prioritize(selected), privateExclusive=selected.get("thread_id") in exclusive,
                     privatePriority=can_prioritize(selected) and priority_thread(gate, owner, scope, key, selected),
                     group=str(group["chat"]) if group else "",
                     sync=(group or {}).get("sync", "assist"),
@@ -129,9 +133,10 @@ async def manage(req):
                     syncId=((group or {}).get("sync_account") or {}).get("account"),
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, recovery=bool(row.get("recovery")),
-                                 priority=bool(row.get("priority")),
+                                 priority=bool(row.get("priority")), exclusive=row["saved"]["thread_id"] in exclusive,
                                  canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery"),
-                                 name=("⚡ " if row.get("priority") else "") +
+                                 name=("🔒 Exclusiva · " if row["saved"]["thread_id"] in exclusive else "") +
+                                 ("⚡ " if row.get("priority") else "") +
                                  ("🔒 Histórico pendente · " if row.get("recovery") else "") +
                                  ("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
@@ -150,7 +155,7 @@ async def manage(req):
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
     value = data.get("value", "")
-    if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach", "topic_priority"):
+    if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach", "topic_priority", "exclusive_topic"):
         raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
     if action in ("models", "model_save"):
         from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
@@ -186,7 +191,15 @@ async def manage(req):
     if action == "add":
         require(value in login_destinations())
         await enroll(gate, owner, scope, destination=value, confirm_local=True)
+    elif action == "exclusive_private":
+        from bot.exclusive import prepare
+        require(enabled and restoring and route and route.granted)
+        active, view, _ = await prepare(service, owner, route, route.title)
+        require((preferences(gate, owner, scope).get("selection") or {}) == selected)
+        save_selection(gate, owner, scope, snapshot(active, owner, scope, view))
+        return dict(message="Conversa exclusiva selecionada. Abra /refresh no privado.")
     elif action == "select":
+        require(selected.get("thread_id") not in exclusive, "A conta desta conversa é fixa.")
         require(enabled and restoring and route and route.granted,
                 "A seleção requer envio autorizado e retomada automática.")
         await service.choose(owner, route)
@@ -221,6 +234,8 @@ async def manage(req):
             with registration_lock():
                 row = next(a for a in accounts if a.tag == route.tag)
                 rename(gate, owner, scope, row, value.strip() or None)
+            if any(ref[64:] == row.tag for ref in preferences(gate, owner, scope).get("exclusive_renames", [])):
+                return dict(message="Apelido salvo. O bot atualizará a conversa exclusiva e os tópicos ao conectar.")
         elif action == "permission":
             require(enabled or route.granted)
             await service.permission(owner, route, not route.granted)
@@ -251,6 +266,18 @@ async def manage(req):
                     await unregister(bot, owner, current["chat"])
             except Exception:
                 return dict(message="Grupo desvinculado. Não foi possível confirmar a remoção das sugestões.")
+        elif action == "exclusive_topic":
+            from bot.exclusive import bind
+            require(enabled and restoring and current and not current.get("plain") and route and route.granted)
+            async with Bot(req["token"]) as bot:
+                forum.bot = bot
+                name = await inspect_group(bot, owner, current["chat"])
+                notice = (f"Grupo · {name}\nProjeto · {project.name}\nConta · {route.title}\n\n"
+                          "Criar ou vincular a conversa exclusiva? O grupo verá título e limites. "
+                          "A conta será fixa. Nenhum prompt será enviado.")
+                require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Tópico exclusivo"), "Cancelado.")
+                result = await bind(forum, owner, current["key"], route, route.title)
+                return dict(message=result or "A conversa exclusiva já está vinculada neste grupo.")
         elif action == "topic_priority":
             row = topics.get(value)
             require(current and row and can_prioritize(row["saved"]) and not row.get("native_topic")
@@ -331,6 +358,8 @@ async def manage(req):
             require(enabled and current and route and route.granted and restoring,
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
+            if action == "change":
+                require(topics[value]["saved"]["thread_id"] not in exclusive, "A conta deste tópico é fixa.")
             old = topics.get(value) if action == "change" else None
             require(not (old or {}).get("recovery"), "Recupere o histórico antes de trocar a conta.")
             service.topic_origin = (old or {}).get("origin")

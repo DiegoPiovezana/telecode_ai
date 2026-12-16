@@ -135,8 +135,24 @@ async def show_chats(update, context, cursor=None):
     context.user_data.pop("target", None)
     chats, older = await service.chats(update.effective_user.id, cursor)
     current = context.user_data.get("selected")
-    buttons = [(("📌 " if tid == current else "") + " ".join(name.split())[:60], ("read", tid, None, 0))
-               for tid, name in chats]
+    buttons = []
+    locked = {}
+    if isinstance(service, AccountDesktop):
+        from core.telegram_settings import exclusive_chats, exclusive_key
+        owner = update.effective_user.id
+        bindings = exclusive_chats(service.gate, owner, scope_for(service.gate, owner))
+        locked = {tid: ref for ref, tid in bindings.items() if tid}
+    for tid, name in chats:
+        action = ("read", tid, None, 0)
+        label = " ".join(name.split())[:56 if tid in locked else 60]
+        if tid in locked:
+            label = "🔒 " + label
+            if not service.route or exclusive_key(service.route) != locked[tid]:
+                action = ("exclusive", None)
+        buttons.append((("📌 " if tid == current else "") + label, action))
+    if isinstance(service, AccountDesktop) and not cursor:
+        from bot.exclusive import PRIVATE
+        buttons.insert(0, PRIVATE)
     if older:
         buttons.append(("Mais conversas ›", ("list", older)))
     if cursor:
@@ -211,7 +227,9 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         buttons.append(("Turno anterior", ("read", tid, older, 0)))
     refresh = "Atualizar disponibilidade" if account_mode and not cursor else "Atualizar e ir ao mais recente"
     buttons.append((refresh, ("read", tid, None, 0)))
-    if account_mode and not choose_account and not cursor and not receipt:
+    if account_mode and service.exclusive(update.effective_user.id, tid):
+        title += "\n🔒 Exclusiva desta conta"
+    elif account_mode and not choose_account and not cursor and not receipt:
         active = uses_priority(service, update.effective_user.id, revision)
         buttons.append((PRIORITY_OFF if active else PRIORITY_ON, ("priority", revision, not active)))
         if active:
@@ -437,6 +455,8 @@ async def confirm_account(update, context, revision, text, name, notice=None):
         raise DesktopError("A seleção mudou. Reabra a conversa.")
     from core.prompt_usage import title
     from core.project_access import indicator
+    if service.exclusive(update.effective_user.id, revision.thread_id, enforce=True):
+        notice = "🔒 Conversa exclusiva desta conta"
     prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
@@ -579,6 +599,9 @@ async def dispatch(update, context):
             return await show_login_options(update, context, panel, args[0])
         if action == "enroll":
             return await usage_command(update, context, enrollment_scope=args[0], destination=args[1])
+        if action == "exclusive" and isinstance(service, AccountDesktop):
+            from bot.exclusive import menu
+            return await menu(update, context, *args)
         if action == "priority" and isinstance(service, AccountDesktop):
             return await priority_setting(update, context, panel, *args)
         if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):

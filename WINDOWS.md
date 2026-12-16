@@ -34,6 +34,12 @@ Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o m
 
 Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hooks complementares são opcionais. A instalação solicita confirmação e preserva configurações de hooks preexistentes. Se já existir outra definição em `~/.codex/hooks.json`, o assistente não a substitui. Revise o comando no Codex antes de confiar. Para remover os hooks do aplicativo, desmarque a opção antes de excluir a pasta do projeto. O aplicativo só remove uma configuração que corresponde integralmente à que ele gerou.
 
+## Conversas exclusivas por conta
+
+Em **Contas e tópicos → Contas**, selecione uma conta autorizada e clique em **Conversa exclusiva**. A confirmação seleciona a conversa no privado. Para ler, use **/refresh** no Telegram. Em **Tópicos**, confira o grupo com tópicos e a conta de envio antes de clicar em **Criar ou vincular tópico exclusivo**. Para criar em lote, use o [menu privado do Telegram](TOPICOS.md#tópicos-exclusivos-por-conta).
+
+A seleção manual de outra conta e a prioridade automática ficam indisponíveis para esses vínculos. O botão **Salvar apelido** agenda a atualização do título no Codex e nos tópicos. O bot processa a alteração quando reconecta e o projeto está acessível. A exclusividade permanece registrada nas preferências assinadas do pareamento, mesmo ao desligar a retomada.
+
 ## Central de Segurança
 
 Abra **Segurança** no Windows para controlar o bot instalado, inclusive grupos e tópicos. No privado, **/seguranca** mostra o nível ativo. Somente o PC permite mudar o nível e liberar sessões.

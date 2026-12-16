@@ -111,6 +111,29 @@ class LocalRPC:
         await self._request("thread/unsubscribe", {"threadId": tid})
         return tid
 
+    async def rename_exclusive(self, project, tid, name, guard):
+        """Operação restrita. Nunca autorizar thread/name/set no transporte genérico."""
+        from core.security import policy
+        if (not self.allow_input or not canonical_id(tid) or not name.strip()
+                or len(name) > 20 or not project.is_dir()):
+            raise DesktopError("Renomeação não autorizada.")
+
+        async def current():
+            thread = (await self.call("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]
+            if (thread.get("id") != tid or thread.get("sessionId") != tid or thread.get("archived")
+                    or thread.get("ephemeral") or thread.get("parentThreadId") or thread.get("forkedFromId")
+                    or thread.get("attachedToThreadId") or not thread.get("cwd")
+                    or not project.samefile(thread["cwd"]) or thread.get("status", {}).get("type") == "active"):
+                raise DesktopError("A conversa original não está disponível para renomeação.")
+            return thread.get("name")
+
+        if await current() != name:
+            guard()
+            policy.require()
+            await self._request("thread/name/set", {"threadId": tid, "name": name})
+            if await current() != name:
+                raise DesktopError("O Codex ainda não confirmou o novo título.")
+
     async def restore_archived(self, tid):
         """Apenas no perfil nativo. Não há operação de arquivamento no bot."""
         if not self.allow_input or self._restored or not canonical_id(tid):

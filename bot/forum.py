@@ -297,6 +297,8 @@ class Forum:
     def set_priority(self, owner, key, topic, version, enabled, *, saved=None):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
+        if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
+            raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
         if (row.get("recovery") or row.get("native_topic") or self.group.get("migration")
                 or self.desktop.running or self.desktop.outbox.busy()
                 or (saved is None and row.get("priority", False) == enabled)
@@ -322,6 +324,9 @@ class Forum:
         group = await self.check(owner, key)
         if self.selection(owner, context, service) != expected or service.outbox.busy() or service.running:
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
+        exclusive = service.exclusive(owner, expected["thread_id"], enforce=True)
+        if exclusive and (recovery or version is not None):
+            raise DesktopError("🔒 Conversa exclusiva. A conta não pode ser alterada.")
         if recovery:
             from bot.topic_recovery import metadata
             job = group.get("job") or {}
@@ -593,6 +598,7 @@ class Forum:
             buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
                             ("topics_pick_search", key)))
         if not plain:
+            buttons.append(("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key))))
             buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
                             ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
                             ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
@@ -645,6 +651,8 @@ class Forum:
             if row.get("recovery"):
                 lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
                              else "🔒 Histórico pendente · envio bloqueado")
+            elif self.desktop.exclusive(owner, saved["thread_id"]):
+                lines.append("🔒 Exclusiva desta conta")
             elif tid == saved["thread_id"]:
                 buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
                                 ("topics_preview", key, topic, row["version"])))

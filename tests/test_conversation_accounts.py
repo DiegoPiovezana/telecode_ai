@@ -58,7 +58,21 @@ class Server(Account):
 
 class Accounts(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        directory = tempfile.TemporaryDirectory()
+        self.root = Path(directory.name)
+
+        async def cleanup():
+            # O Windows pode reter a pasta por instantes depois de remover o último arquivo.
+            for attempt in range(11):
+                try:
+                    directory.cleanup()
+                    return
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) not in (32, 145) or attempt == 10:
+                        raise
+                    await asyncio.sleep(.1)
+
+        self.addAsyncCleanup(cleanup)
         self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "42:sample"))
         self.enterContext(patch("core.usage_profiles.usage_root", return_value=self.root))
         self.enterContext(patch("core.conversation_routes.registration_lock", return_value=nullcontext()))

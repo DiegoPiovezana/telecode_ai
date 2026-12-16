@@ -121,6 +121,16 @@ No chat privado do bot, acesse **/accounts → 🎯 Prazos de consumo → conta*
 
 Responda em até cinco minutos. A resposta durante a edição fica fora da conversa do Codex. Consulte a prioridade em /accounts e a [previsão de consumo](LIMITES.md#prazo-e-ritmo-por-conta) em /usage. Os avisos de risco seguem a preferência de alertas em Permissões.
 
+## Conversas exclusivas
+
+Abra **/chats** ou **/accounts → 🔒 Conversas exclusivas**. Escolha a conta autorizada e confirme **Criar ou abrir no privado**. A primeira vez cria uma conversa vazia no Codex com o apelido da conta. As próximas abrem a mesma conversa neste projeto. Nenhum prompt é enviado durante a criação.
+
+Para levar a conversa ao grupo, use **/topicos → 🔒 Tópicos exclusivos por conta**. Escolha uma conta ou todas as restantes e confira o grupo antes de confirmar. Consulte os [detalhes de criação e retomada](TOPICOS.md#tópicos-exclusivos-por-conta).
+
+A conta fica fixa no Telecode AI. A escolha manual, a prioridade por conversa e a troca por esgotamento não podem substituir a conta de uma conversa exclusiva. Para usar outra, abra outra conversa. Se a autorização for revogada, o envio fica bloqueado. O Codex Desktop e outros clientes externos não são controlados por essa regra.
+
+Ao alterar o apelido pelo Telegram ou pelo Windows, o bot atualiza a conversa, os tópicos vinculados e os fixados correspondentes. Remover o apelido restaura o nome padrão da conta. Os identificadores e o histórico são mantidos. Se a conversa estiver em uso ou o Telegram não confirmar a alteração, o bot tenta de novo nos ciclos de sincronização usando o apelido mais recente.
+
 ## Prioridade por conversa
 
 No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. Em um grupo, use **/account → Escolher conta** e confirme a preferência no privado. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.

@@ -53,6 +53,8 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.rpc.thread.update(id=self.tid, historyMode="paginated", path=str(self.path))
         self.gate = MagicMock()
         self.gate.paired_user_id.return_value = 42
+        self.gate.usage_scope.return_value = "a" * 64
+        self.enterContext(patch("core.usage_profiles.usage_root", return_value=base))
         self.gate.desktop_accounts.return_value = (("tag",), "tag")
         self.writer = MagicMock(return_value=True)
         for module in ("account_desktop", "conversation_release"):

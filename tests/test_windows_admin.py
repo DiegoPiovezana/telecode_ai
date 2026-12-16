@@ -164,6 +164,32 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             bot.return_value.__aenter__.return_value.delete_my_commands.assert_awaited_once()
         self.assertNotIn("forum", preferences(self.gate, 42, self.scope))
 
+    async def test_exclusive_locked_windows_and_rename(self):
+        from core.telegram_settings import reserve_exclusive
+        key = admin.project_key(self.project)
+        self.records["c"*64]["projects"] = [key]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        route = admin.AccountDesktop(self.project, True).routes(42)[0]
+        for tid in (None, "exclusive"):
+            reserve_exclusive(self.gate, 42, route, tid)
+        saved = dict(thread_id="exclusive", account=panel["rows"][0]["id"], tree="f"*64, session="b"*64)
+        admin.save_selection(self.gate, 42, self.scope, saved)
+        row = dict(saved=saved, version="first", pin=12)
+        save_forum(self.gate, 42, self.scope, dict(chat=-100123, project=key, key="safe", topics={"7": row}))
+        locked = await self.call("panel")
+        self.assertTrue(locked["privateExclusive"])
+        self.assertFalse(locked["privateReady"])
+        self.assertTrue(locked["topics"][0]["exclusive"])
+        self.assertFalse(locked["topics"][0]["canPrioritize"])
+        for op in ("change", "select", "topic_priority", "private_priority"):
+            with self.assertRaises(admin.PanelError):
+                await self.call(op, locked, "7")
+        await self.call("rename", locked, "Estudo")
+        prefs = preferences(self.gate, 42, self.scope)
+        self.assertEqual(prefs["selection"], saved)
+        self.assertEqual(prefs["exclusive_renames"], [key + route.tag])
+
     async def test_priority_windows_scoped_private_topic_and_stale_panel(self):
         key = admin.project_key(self.project)
         self.records["c"*64]["projects"] = [key]

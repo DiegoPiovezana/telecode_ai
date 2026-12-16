@@ -17,8 +17,8 @@ from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
 from core.consumption import observed
 from core.limit_display import order_key
-from core.usage_profiles import checked_limits, registration_lock
-from core.telegram_settings import switch_enabled
+from core.usage_profiles import checked_limits, registration_lock, scope_for
+from core.telegram_settings import EXCLUSIVE, exclusive_chats, exclusive_key, switch_enabled
 from core.usage_rpc import profile_connection
 
 logger = logging.getLogger(__name__)
@@ -70,6 +70,22 @@ class AccountDesktop(Desktop):
 
     def routes(self, owner):
         return choices(self.gate, owner, self.project)
+
+    def exclusive(self, owner, tid, *, enforce=False):
+        bindings = exclusive_chats(self.gate, owner, scope_for(self.gate, owner))
+        if not tid or tid not in bindings.values():
+            return False
+        if enforce:
+            if not self.route or bindings.get(exclusive_key(self.route)) != tid:
+                raise DesktopError(EXCLUSIVE)
+            self._check(owner, self.route)
+        return True
+
+    async def topic_candidates(self, owner, query="", cursor=None, *, since=None):
+        # Uma conversa exclusiva só é publicada pela escolha explícita do proprietário.
+        rows, cursor = await super().topic_candidates(owner, query, cursor, since=since)
+        locked = set(exclusive_chats(self.gate, owner, scope_for(self.gate, owner)).values())
+        return [row for row in rows if row[0] not in locked], cursor
 
     def _check(self, owner, route):
         if not self.allow_input:
@@ -133,6 +149,10 @@ class AccountDesktop(Desktop):
     async def replacement(self, owner, expected, *, after_reply=False, priority=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
         source = self.route
+        if source and self.exclusive(owner, expected.thread_id, enforce=True):
+            if priority:
+                raise DesktopError(EXCLUSIVE)
+            return None
         if self.native_topic or not source or not (priority or switch_enabled(
                 self.gate, owner, source.scope, source.project_key)):
             return None
@@ -257,7 +277,7 @@ class AccountDesktop(Desktop):
                 return
         await super()._visible(rpc, tid, archived=archived)
 
-    async def create_topic(self, owner, name, reserve, guard):
+    async def create_topic(self, owner, name, reserve, guard, *, exclusive=False):
         check_visible(name)
         if self._lock.locked() or self.running or self.outbox.busy() or not self.route:
             raise DesktopError("Aguarde a conclusão da operação em andamento.")
@@ -267,8 +287,38 @@ class AccountDesktop(Desktop):
             await guard()
             self._check(owner, self.route)
             async with self.connector(allow_input=True) as client:
+                if exclusive:
+                    from core.telegram_settings import reserve_exclusive
+                    from core.security import policy
+                    self._check(owner, self.route)
+                    policy.require()
+                    reserve_exclusive(self.gate, owner, self.route, None)
                 self.topic_origin = await client.create_topic_thread(self.project, name, reserve)
         return self.topic_origin
+
+    async def rename_exclusive(self, owner, tid):
+        route = self.route
+
+        def guard():
+            if (self.running or self.outbox.busy() or not self.exclusive(owner, tid, enforce=True)
+                    or self.route != route or not any(r == route and r.name == route.name for r in self.routes(owner))):
+                raise DesktopError(EXCLUSIVE)
+
+        guard()
+        if self._lock.locked():
+            raise DesktopError("Aguarde o fim da operação atual.")
+        async with self._lock:
+            view, name, _, _ = await self.history(owner, tid, structured=True)
+            if view.availability != "available":
+                raise DesktopError("Aguarde a liberação da conversa para sincronizar o apelido.")
+            if name != route.name:
+                async with self.connector(allow_input=True) as client:
+                    await client.rename_exclusive(self.project, tid, route.name, guard)
+                view, name, _, _ = await self.history(owner, tid, previous=view, structured=True)
+            guard()
+            if name != route.name:
+                raise DesktopError("Sincronização do título pendente.")
+            return view
 
     async def _latest_view(self, rpc, thread, view):
         # Executar na mesma conexão, dentro das verificações de identidade do histórico.
@@ -298,8 +348,13 @@ class AccountDesktop(Desktop):
 
     async def history(self, user_id, thread_id, cursor=None, *, previous=None, structured=False):
         route = self.route
+        locked = self.exclusive(user_id, thread_id, enforce=True)
+        if locked:
+            self.topic_origin = thread_id
         view, name, body, older = await super().history(user_id, thread_id, cursor,
                                                        previous=previous, structured=structured)
+        if locked and (view.thread_id != thread_id or view.session != thread_id):
+            raise DesktopError(EXCLUSIVE)
         if route != self.route:
             raise DesktopError("Seleção alterada. Use /refresh.")
         if route:
@@ -309,6 +364,8 @@ class AccountDesktop(Desktop):
 
     async def _check_head(self, rpc, owner, route, expected, *, resumed=False):
         tid = expected.thread_id
+        if self.exclusive(owner, tid, enforce=True) and expected.session != tid:
+            raise DesktopError(EXCLUSIVE)
         account = await self._bound(rpc, owner, route)
         if not resumed:
             await self._visible(rpc, tid)
@@ -339,6 +396,8 @@ class AccountDesktop(Desktop):
             self._check(user_id, self.route)
             if self.running or self.outbox.busy():
                 raise DesktopError("Já há uma mensagem em acompanhamento. Consulte /status.")
+            if self.exclusive(user_id, expected.thread_id, enforce=True) and expected.session != expected.thread_id:
+                raise DesktopError(EXCLUSIVE)
             receipt = self.outbox.reserve(expected.thread_id, self.route.tag)
             accepted = asyncio.get_running_loop().create_future()
             task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted, review))
@@ -426,6 +485,7 @@ class AccountDesktop(Desktop):
                         # ainda não é tentativa de envio e deve liberar o recibo.
                         from core.security import policy
                         policy.require()
+                        self.exclusive(owner, tid, enforce=True)
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         if run:

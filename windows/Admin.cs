@@ -9,6 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool exclusive { get; set; }
         public bool priority { get; set; }
         public bool canPrioritize { get; set; }
         public bool recovery { get; set; }
@@ -45,6 +46,7 @@ namespace Telecode {
         public bool plain { get; set; }
         public string project { get; set; }
         public bool restoring { get; set; }
+        public bool privateExclusive { get; set; }
         public bool privateReady { get; set; }
         public bool privatePriority { get; set; }
         public bool automatic { get; set; }
@@ -210,7 +212,8 @@ namespace Telecode {
             Find<TextBox>("Deadline").Text = row == null ? "" : row.deadline ?? "";
             mode.IsEnabled = Btn("SaveDeadline").IsEnabled = row != null && !row.archived;
             Btn("Rename").IsEnabled = ok;
-            Btn("SelectPrivate").IsEnabled = ok && row.granted && panel.restoring && profile.Input;
+            Btn("ExclusivePrivate").IsEnabled = ok && row.granted && panel.restoring && profile.Input;
+            Btn("SelectPrivate").IsEnabled = Btn("ExclusivePrivate").IsEnabled && !panel.privateExclusive;
             Btn("Grant").IsEnabled = ok && (profile.Input || row.granted);
             Btn("Grant").Content = ok && row.granted ? "Revogar envio" : "Autorizar envio";
         }
@@ -459,7 +462,8 @@ namespace Telecode {
             Btn("RecoverTopic").IsEnabled = pending && profile.Input && panel.restoring;
             Btn("TopicPriority").IsEnabled = topic != null && topic.canPrioritize;
             Btn("TopicPriority").Content = topic != null && topic.priority ? "Manter conta atual" : "Sempre usar a mais prioritária";
-            Btn("Change").IsEnabled = topic != null && !pending && Selected("TopicAccount") != null && profile.Input && panel.restoring;
+            Btn("ExclusiveTopic").IsEnabled = !panel.plain && Selected("TopicAccount") != null && profile.Input && panel.restoring;
+            Btn("Change").IsEnabled = topic != null && !topic.exclusive && !pending && Selected("TopicAccount") != null && profile.Input && panel.restoring;
         }
         void BindAdmin() {
             ListBoxFor("TopicList").SelectionChanged += (s,e) => { if (panel != null) TopicActions(); };
@@ -507,6 +511,10 @@ namespace Telecode {
                 panel.privatePriority ? null : "Conversa atual do privado. " + PriorityConsent));
             Bind("TopicPriority",()=>Change("topic_priority", Selected("TopicList").id, null, null,
                 Selected("TopicList").priority ? null : Selected("TopicList").name + ". " + PriorityConsent));
+            Bind("ExclusivePrivate",()=>Change("exclusive_private", "", Selected("AccountList"), null,
+                "Criar ou abrir no privado a conversa exclusiva de " + Selected("AccountList").Title +
+                "? A conta será fixa neste projeto. Nenhum prompt será enviado."));
+            Bind("ExclusiveTopic",()=>Change("exclusive_topic", "", Selected("TopicAccount")));
             Bind("SelectPrivate",()=>Change("select","",Selected("AccountList"),null,
                 "Usar " + Selected("AccountList").Title + " no privado? A próxima mensagem confirmada poderá compartilhar o contexto original da conversa com essa conta e espaço."));
             Bind("Grant",()=>Change("permission","",Selected("AccountList")));

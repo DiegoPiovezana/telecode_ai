@@ -268,13 +268,22 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(empty.turn_id, "")
         self.assertEqual(empty.method, "turn/start")
         self.assertIn("primeira mensagem", body)
+        from core.telegram_settings import reserve_exclusive, rename
+        from core.usage_profiles import list_accounts
+        for value in (None, new_id):
+            reserve_exclusive(gate, 42, fresh.route, value)
+        scope = scope_for(gate, 42)
+        rename(gate, 42, scope, next(a for a in list_accounts(gate, 42, scope) if a.tag == tag), "Trabalho")
+        fresh.route = fresh.routes(42)[0]
+        empty = await fresh.rename_exclusive(42, new_id)
+        self.assertEqual(len(calls), 6)
         cid = await fresh.send(42, empty, "primeiro-turno")
         if fresh.running:
             await asyncio.wait_for(fresh.running[1], timeout=35)
         self.assertEqual(await fresh.status(42, new_id, cid), ("completed", "sintetico-7"))
         self.assertEqual(len(calls), 7)
         view, name, body, _ = await service.history(42, new_id)
-        self.assertEqual(name, "Novo tópico")
+        self.assertEqual(name, "Trabalho")
         self.assertIn("primeiro-turno", body)
         self.assertNotEqual(view.turn_id, "")
         # Uma recuperação só lê o histórico já existente e nunca consulta o modelo.
