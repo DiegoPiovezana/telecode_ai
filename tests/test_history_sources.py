@@ -56,6 +56,32 @@ class Sources(unittest.TestCase):
         self.assertEqual(self.source.stat().st_nlink, 1)
         self.assertFalse(list(self.home.rglob("*.jsonl")))
 
+    def test_segmented_history_returns_to_first_file_under_same_lock(self):
+        from compression import zstd
+        latest, previous = str(uuid4()), str(uuid4())
+        initial = self.target.with_suffix(".jsonl.zst")
+        self.write(self.target, self.tid, self.project)
+        initial.write_bytes(zstd.compress(self.target.read_bytes()))
+        self.target.unlink()
+        middle = self.folder / f"rollout-2026-{self.tid}_{previous}.jsonl"
+        self.write(middle, self.tid, self.project, dict(thread_id=self.tid, end_byte_offset=1))
+        middle.with_suffix(".jsonl.zst").write_bytes(zstd.compress(middle.read_bytes()))
+        middle.unlink()
+        self.target = self.folder / f"rollout-2026-{self.tid}_{latest}.jsonl"
+        self.write(self.target, self.tid, self.project, dict(thread_id=previous, end_byte_offset=1))
+        self.busy.return_value = True
+        with ExitStack() as stack:
+            links = self.open(stack)
+            self.assertEqual(len(links), 2)
+            for original, alias, _ in links:
+                self.assertFalse(self.target.samefile(alias))
+                with self.assertRaises(PermissionError), original.open("ab"):
+                    pass
+        self.assertTrue(all(not link.exists() for _, link, _ in links))
+        self.write(self.target, self.tid, self.project, dict(thread_id=latest, end_byte_offset=1))
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
+
     def test_archived_compressed_read_only(self):
         from compression import zstd
         archived = self.root / "archived_sessions" / (self.source.name + ".zst")

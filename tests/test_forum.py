@@ -345,6 +345,25 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.watches())
         self.b.start_turn.assert_not_called()
 
+    async def test_locked_watch_revalidates_stale_history_without_activating(self):
+        from bot.history_audit import update, Changed
+        from unittest.mock import PropertyMock
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=382, count=382))
+        await self.group("/acompanhar")
+        with (patch.object(type(self.service), "isolated_topics", new_callable=PropertyMock, return_value=True),
+              patch("bot.history_audit.inspect_page", side_effect=Changed("mudou")) as inspect,
+              patch("bot.topic_recovery.recover") as activate):
+            await self.poll_watch(locked=True)
+            inspect.assert_awaited_once()
+            activate.assert_not_called()
+        updated = self.forum.group["topics"]["12"]
+        self.assertEqual(updated["audit"], {})
+        self.assertIn("recovery", updated)
+        self.assertTrue(self.watches())
+        self.b.start_turn.assert_not_called()
+
     async def test_watch_unavailable_group_never_receives_notice(self):
         await self.create()
         await self.group("/acompanhar")

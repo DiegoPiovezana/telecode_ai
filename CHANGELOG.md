@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.21.1 · Histórico de conversas longas
+
+- O bot reconhece segmentos compactados da própria conversa e distingue arquivos antigos de ciclos reais.
+- O envio continua bloqueado enquanto o PC mantém a trava de escrita. Use /acompanhar para receber um aviso no tópico.
+- A liberação informa quando falta uma origem ou outra conversa está ocupada.
+
 ## 1.21.0 · Conta por tópico
 
 - Use /account no tópico para fixar uma conta, trocar ao esgotar ou priorizar a cada pedido.

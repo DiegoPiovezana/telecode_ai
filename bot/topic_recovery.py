@@ -13,7 +13,8 @@ from bot.telegram_rich import content, send_rich
 from bot.forum import STALE, title_forum
 from bot.selection import snapshot
 from bot.topic_sync import isolated
-from core.conversation_rpc import history_stamp
+from core.conversation_rpc import history_stamp, MissingHistory
+from core.history_sources import SourceError
 from core.conversation_lock import writer_in_use
 from core.desktop import revision
 from core.desktop_rpc import DesktopError
@@ -93,7 +94,7 @@ async def refresh_notice(forum, owner, key, topic, version):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
     if row.get("audit", {}).get("done"):
-        text = "📖 Histórico verificado · /history\n🔒 Confirme a conta do tópico no Desktop e toque em 🔓 Liberar."
+        text = "📖 Histórico verificado · /history\n🔒 Toque em 🔓 Liberar ou use /acompanhar."
         label, action = "🔓 Liberar", "recover:"
     elif "audit" in row:
         text = "📚 Verificação pendente\n🔒 Envio bloqueado · consulte /status"
@@ -213,7 +214,13 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
                     return "🔒 A origem ou a disponibilidade mudou. Confira /history e tente novamente."
             else:
                 view, name = await verify(service, owner, forum.scope, saved, row["recovery"])
-    except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+    except SourceError as exc:
+        return "🔒 " + str(exc)
+    except MissingHistory:
+        return "🔒 O Codex não encontrou uma origem do histórico. O envio continua bloqueado.\n\nAguarde a sincronização e use /refresh."
+    except TimeoutError:
+        return "⏳ A verificação demorou demais. Use /acompanhar para tentar em segundo plano."
+    except (DesktopError, OSError, ValueError, KeyError, TypeError):
         return FAILED
     group = await forum.check(owner, key)
     if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.busy()
@@ -261,7 +268,7 @@ async def probe(forum, owner, row):
         return "🔒 Confira a autorização da conta no privado em /accounts.", "blocked"
     route = routes[0]
     count = f"{row['audit']['count']:,}".replace(",", ".")
-    header = f"📖 {count} turnos verificados · somente leitura\n👤 {route.title}\n\n"
+    header = f"📖 {count} turnos na última verificação · somente leitura\n👤 {route.title}\n\n"
     try:
         local = forum.desktop.isolated_topics
         if local:
@@ -295,13 +302,14 @@ async def probe(forum, owner, row):
     if locked:
         activity = ("Servidor local ocioso." if state == "idle" else
                     "O servidor local não confirmou a atividade da janela do PC.")
+        if local:
+            activity = "O perfil isolado não consegue confirmar se a tarefa do PC terminou."
         return header + activity + "\n\n" + LOCKED_PC, "locked"
     return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada.", "free"
 
 
 LOCKED_PC = ("🔒 O PC mantém a trava de escrita. Isso pode acontecer mesmo com a conversa ociosa.\n\n"
-             "Se houver uma tarefa, aguarde o fim. Se estiver ociosa, feche apenas a aba dessa conversa "
-             "no PC, se houver. Trocar de conversa pode manter a trava.")
+             "Aguarde o término da tarefa. Use /acompanhar para receber um aviso sem repetir o pedido.")
 
 
 async def attempt(forum, owner, key, topic, version, row):
@@ -321,8 +329,8 @@ async def attempt(forum, owner, key, topic, version, row):
     if result == FAILED:
         detail, state = await probe(forum, owner, row)
         if state == "free":
-            return ("🔒 A conta foi confirmada, mas a sessão original não passou na validação. "
-                    "Confira /history e /accounts antes de tentar novamente."), False
+            return ("🔒 A conta foi confirmada, mas a retomada do histórico falhou. "
+                    "Use /acompanhar para repetir a verificação em segundo plano."), False
         return detail, state == "locked"
     return result, False
 
@@ -348,7 +356,7 @@ async def watch(forum, owner, key, topic, version, row, token):
                 break
         else:
             text = ("🔒 O PC ainda mantém a trava após 2 minutos.\n\n"
-                    "Se a sessão estiver ociosa, prepare a liberação abaixo antes de arquivar. "
+                    "Use /acompanhar para receber um aviso quando a conversa estiver disponível. "
                     "Nenhuma tarefa foi interrompida.")
         if forum.release_watches.get(topic) is token:
             await report(forum, owner, key, topic, row, text)
@@ -374,7 +382,7 @@ async def handle(forum, owner, group, topic, query, message, command, context):
                                "Esse painel mudou. Veja a situação atual no tópico.")
             if verified:
                 count = f"{row['audit']['count']:,}".replace(",", ".")
-                text = (f"📖 {count} turnos verificados · somente leitura\n\n"
+                text = (f"📖 {count} turnos na última verificação · somente leitura\n\n"
                         "🔒 Confira o diagnóstico antes de liberar o envio.")
             else:
                 text = progress_text(forum, owner, group, row)
@@ -445,7 +453,12 @@ async def report(forum, owner, key, topic, row, text):
         rows = [[("📖 Abrir histórico", "read:" + version)],
                 [("🔓 Liberar envio", "recover:" + version)],
                 [("🔍 Ver diagnóstico", "diagnose:" + version)]]
-        if topic in forum.release_watches:
+        from bot.release_watch import matches
+        item = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
+        if item and matches(current, item):
+            text += "\n\n🔔 Acompanhamento ativo · /cancelar_aviso"
+            markup = quick_keys(rows, "topic")
+        elif topic in forum.release_watches:
             from bot.topic_release import assist_keys
             markup = assist_keys(version, rows)
         else:
