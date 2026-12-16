@@ -154,12 +154,16 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("forum", app.bot_data)
         self.assertIn(-2, app.handlers)
         self.assertIn("🗂 Tópicos", self.keys(await self.command("/menu")))
-        session = await self.create()
+        with patch("bot.topic.send_rich", return_value=None) as rich:
+            session = await self.create()
+        self.assertFalse(any(call.kwargs.get("disable_notification") for call in rich.await_args_list))
         mid = self.forum.group["topics"]["12"]["pin"]
         pin = self.sent[mid]
         self.assertTrue(pin["protect_content"])
         self.assertEqual(pin["message_thread_id"], 12)
         self.assertIn("Original", pin["text"])
+        self.assertLessEqual(len(pin["text"].splitlines()), 2)
+        self.assertEqual(sum(map(len, pin["reply_markup"].inline_keyboard)), 1)
         self.assertNotIn("Mensagem original", pin["text"])
         self.bot.pin_chat_message.assert_awaited_with(chat_id=-100222, message_id=mid, disable_notification=True)
         await self.prepare(0)

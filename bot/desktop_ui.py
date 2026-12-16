@@ -7,7 +7,7 @@ from itertools import chain
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity
 from telegram.error import BadRequest
 
-from bot.telegram_rich import Block, content, edit_rich, inline, reply_rich, rich_body
+from bot.telegram_rich import Block, content, edit_rich, inline, reply_rich, rich_body, send_rich
 from core.desktop import check_visible
 from core.telegram_settings import copy_allowed
 
@@ -48,11 +48,11 @@ def account_summary(tags, limits):
             elif short is not None and week is not None:
                 available += 1
     unknown = len(tags) - available - exhausted
-    summary = f"Total · {len(tags)}\n🟢 Disponíveis · {available}   🔴 Esgotadas · {exhausted}"
+    summary = f"Total · {len(tags)}\n🟢 Disponíveis · {available}\n🔴 Esgotadas · {exhausted}"
     if unknown:
         summary += f"\n⚪ Não verificadas · {unknown}"
     from core.capacity import compact
-    return summary + ("\n" + compact(tags, limits) if limits else "")
+    return summary + ("\n\n" + compact(tags, limits) if limits else "")
 
 
 def account_status(status):
@@ -264,6 +264,14 @@ def styled(text, *, body=None):
     if body is not None:
         entities.extend(MessageEntity(kind, offset + start, end - start) for kind, start, end in body.spans)
     return dict(entities=entities[:100], parse_mode=None, disable_web_page_preview=True)
+
+
+async def send_panel(bot, text, **options):
+    """Aviso privado com os mesmos botões e proteção nos dois formatos."""
+    sent = await send_rich(bot, content(text), **options)
+    if sent is not None:
+        return sent
+    return await bot.send_message(text=text, **options, **styled(text))
 
 
 async def edit(message, text, *, gate, owner, body=None, **kwargs):

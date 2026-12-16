@@ -10,8 +10,9 @@ from pathlib import Path
 from telegram.ext import ApplicationHandlerStop
 
 from bot.desktop_panels import panel
-from bot.desktop_ui import CHATS, HOME, styled
+from bot.desktop_ui import CHATS, HOME, send_panel
 from bot.selection import account_proof, snapshot
+from bot.telegram_rich import content, send_rich
 from bot.topic import Topic
 from bot.group_commands import COMMANDS, HELP, register, unregister
 from core.conversation_routes import project_key
@@ -215,7 +216,7 @@ class Forum:
 
     async def private(self, owner, text):
         verify_scope(self.gate, owner, self.scope)
-        await self.bot.send_message(chat_id=owner, text=text, protect_content=not copy_allowed(self.gate, owner), **styled(text))
+        await send_panel(self.bot, text, chat_id=owner, protect_content=not copy_allowed(self.gate, owner))
 
     async def request_link(self, owner, chat, topic):
         group = self.load(owner)
@@ -685,8 +686,11 @@ class Forum:
                 return
         if command == "/help" and group:
             await self.check(owner, group["key"])
-            return await self.bot.send_message(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None,
-                                               text=HELP, protect_content=self.protect(owner))
+            options = dict(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None)
+            if sent := await send_rich(self.bot, content(HELP), protect_content=self.protect(owner), **options):
+                return sent
+            await self.check(owner, group["key"])
+            return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
         if group and command in ("/account", "/usage", "/model") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")

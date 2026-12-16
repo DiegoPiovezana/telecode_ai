@@ -5,7 +5,7 @@ import logging
 import time
 
 from bot.limit_cards import limit_card
-from bot.telegram_rich import limits_html, reply_rich
+from bot.telegram_rich import DIVIDER, content, reply_rich
 from bot.private_menu import pin_target, refresh_pin
 from bot.desktop_ui import ACCOUNTS, HOME, order_button, ordering, quick_keys, styled
 from core.conversation_routes import project_key
@@ -23,7 +23,7 @@ PROMPT_INTERVAL = 30
 
 async def respond(message, gate, owner, text, keyboard=None, *, limits=False):
     protect = not copy_allowed(gate, owner)
-    if limits and await reply_rich(message, limits_html(text), protect, keyboard):
+    if await reply_rich(message, content(text, limits=limits), protect, keyboard):
         return
     await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
 
@@ -38,7 +38,7 @@ def pages(blocks, priority=True, summary=""):
         if sep:
             origin, sep, details = rest.partition("\n")
             block = f"👤 {title}\n{origin}" + ("\n\n" + details if sep else "")
-        divider = "\n\n━━━━━━━━━━━━━━\n\n"
+        divider = f"\n\n{DIVIDER}\n\n"
         if len((body + divider + block).encode("utf-16-le")) > 7600:
             yield body
             body = "📊 Limites do Codex · continuação"

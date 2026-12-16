@@ -14,7 +14,7 @@ from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.limit_cards import limit_card
-from bot.telegram_rich import content as rich_content, reply_rich
+from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
@@ -92,25 +92,26 @@ async def show_privacy(update, context):
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
                 "A cópia libera também o encaminhamento de todos os painéis privados, inclusive e-mails "
-                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado. "
-                "Grupos continuam protegidos. Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
+                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado."
+                "\n\nCada grupo tem sua própria permissão de cópia em /topicos.\n\n"
+                "Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
                 buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
 
 
 async def show_help(update, context):
-    topics = "🗂 /topicos · Vincule um grupo privado e crie tópicos por conversa.\n" if "forum" in context.bot_data else ""
+    topics = "🗂 /topicos · Vincule um grupo privado e crie tópicos por conversa.\n\n" if "forum" in context.bot_data else ""
     await panel(update, context,
                 "❔ Como continuar no Telegram\n\n"
                 "👤 1. Escolha a conta\n/accounts · Adicione o login no PC, defina um apelido e autorize o projeto.\n\n"
-                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n"
+                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n\n"
                 "/refresh · Confira o último turno e a disponibilidade.\n\n"
                 "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
-                "toque em 🔓 Liberar conversa do PC.\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
-                "🧠 /model · Modelo e esforço por conversa.\n"
-                "📈 /consumo · Gráficos, ranking e comparação semanal.\n"
-                "📊 /usage · Consulte limites e renovações.\n"
-                f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n"
-                "🔐 /lock · Revogue o pareamento.\n🏠 /menu · Volte ao início.",
+                "toque em 🔓 Liberar conversa do PC.\n\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
+                "🧠 /model · Modelo e esforço por conversa.\n\n"
+                "📈 /consumo · Gráficos, ranking e comparação semanal.\n\n"
+                "📊 /usage · Consulte limites e renovações.\n\n"
+                f"{topics}📋 Permissões · Escolha se deseja copiar e encaminhar mensagens.\n\n"
+                "🔐 /lock · Revogue o pareamento.\n\n🏠 /menu · Volte ao início.",
                 [CHATS, ACCOUNTS, PRIVACY, HOME])
 
 
@@ -255,8 +256,9 @@ async def show_accounts(update, context, page=None):
         row = f"{title} · {workspace_label(category)}"
         if index > count:
             row += " · Só limites"
-        lines.extend(["", f"✅ {row} · Ativa no servidor local" if index == number else "🔹 " + row,
-                      "📧 " + (email or emails.get(tag) or "E-mail indisponível"), account_status(limits.get(tag))])
+        lines.extend(["", DIVIDER, "", f"✅ {row} · Ativa no servidor local" if index == number else "🔹 " + row,
+                      "📧 " + (email or emails.get(tag) or "E-mail indisponível"), "", account_status(limits.get(tag))])
+    lines.extend(["", DIVIDER])
     label, key = order_button(priority, "accounts")
     buttons.append((label, NAV[key]))
     if last:
@@ -337,7 +339,7 @@ async def show_status(update, context, tid):
                   f"📊 Limites da conta\n{details}")
         if route:
             from core.prompt_usage import pin_detail
-            header += "\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
+            header += "\n\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
             buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
@@ -726,8 +728,9 @@ async def safe_dispatch(update, context):
         notice = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a operação local."
         text = "⚠️ Não foi possível concluir\n\n" + notice + "\n\nConfira /status antes de repetir qualquer envio."
         gate = context.bot_data["desktop"].gate
-        await update.effective_message.reply_text(text, protect_content=not copy_allowed(gate, update.effective_user.id),
-                                                  **styled(text))
+        protect = not copy_allowed(gate, update.effective_user.id)
+        if not await reply_rich(update.effective_message, rich_content(text), protect):
+            await update.effective_message.reply_text(text, protect_content=protect, **styled(text))
 
 
 def build_desktop_application(token, desktop):

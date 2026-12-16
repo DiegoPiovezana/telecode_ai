@@ -11,7 +11,7 @@ from telegram.error import BadRequest
 from bot.conversation_accounts import track
 from bot.desktop_panels import PAGE_TTL
 from bot.limit_cards import limit_card
-from bot.telegram_rich import content as rich_content, send_rich
+from bot.telegram_rich import content as rich_content, edit_rich_at, send_rich
 from bot.desktop_ui import body_pages, quick_keys, styled
 from bot.private_menu import AUTO_INTERVAL, can_release, pin_state, pin_text, selected_limits
 from bot.selection import restore_snapshot, snapshot
@@ -71,15 +71,16 @@ class Topic:
         self.use(self.service.route, self.service.session, view, title)
         return body, older
 
-    async def post(self, text, *, keyboard=None, body=None, reply=None, silent=False, limits=False):
+    async def post(self, text, *, keyboard=None, body=None, reply=None, silent=False, limits=False, pin=False):
         await self.guard()
         check_visible(text)
         options = dict(chat_id=self.chat, message_thread_id=self.destination, reply_markup=keyboard,
                        protect_content=self.forum.protect(self.owner), disable_notification=silent,
                        reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None)
-        msg = await send_rich(self.bot, rich_content(text, body, limits=limits), **options)
+        html = "" if pin else rich_content(text, body, limits=limits)
+        msg = await send_rich(self.bot, html, **options) if html else None
         if msg is None:
-            if limits or (body and body.html):
+            if html:
                 await self.guard()
                 options["protect_content"] = self.forum.protect(self.owner)
             msg = await self.bot.send_message(text=text, **options, **styled(text, body=body))
@@ -144,7 +145,7 @@ class Topic:
                     elif "message is not modified" not in reason:
                         raise
             if not mid:
-                mid = await self.post(text, keyboard=keyboard, silent=True)
+                mid = await self.post(text, keyboard=keyboard, silent=True, pin=True)
                 row = self.validate()
                 group = self.forum.group
                 topics = {**group["topics"], str(self.topic): dict(row, pin=mid)}
@@ -194,7 +195,7 @@ class Topic:
         details = limit_card(limits, dates=False) if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
         from core.prompt_usage import pin_detail
-        await self.post(text + "\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
+        await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
         await self.pin(limits.remaining if limits else (None, None))
@@ -234,6 +235,11 @@ class Topic:
 
     async def progress(self, mid, text):
         await self.guard()
+        html = rich_content(text)
+        if html:
+            if await edit_rich_at(self.bot, self.chat, mid, html):
+                return
+            await self.guard()
         await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text))
 
     async def submit(self, view, text, mid):

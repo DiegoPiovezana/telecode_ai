@@ -18,6 +18,7 @@ def _pace(goal, now, dates):
     if goal.start > now:
         lines.append("A partir da renovação de 5h")
     lines.append(f"Meta · {fmt(goal.rate)} pp/h · {fmt(goal.rate*24)} pp/dia")
+    lines.append("")
     if goal.actual:
         speed, hours = goal.actual
         gap = speed - goal.rate
@@ -28,8 +29,8 @@ def _pace(goal, now, dates):
     else:
         lines.append("Real · aguardando 2h de leituras")
     lines += ["", "🗓 Metas acumuladas"]
-    for first, second in ((1, 5), (24, 48)):
-        lines.append("    ".join(f"{h}h · {fmt(goal.amount(now+h*3600))} pp" for h in (first, second)))
+    for h in (1, 5, 24, 48):
+        lines.append(f"{h}h · {fmt(goal.amount(now+h*3600))} pp")
     lines += ["", "📈 Previsão semanal", f"Sobra no prazo · {fmt(goal.left)} pp"]
     if not goal.left and goal.forecast > 0:
         end = goal.start + goal.balance * 3600 / goal.forecast
@@ -71,6 +72,7 @@ def limit_card(status, now=None, *, dates=True):
         lines += ["", *_pace(status.goal, now, dates)]
     if status.target and week:
         source = "observado" if status.measured else "inicial"
+        lines.append("")
         lines.append(f"Ritmo {source} · {fmt(status.hours_full)}h para 100%")
     if status.risk:
         lines += ["", status.risk]

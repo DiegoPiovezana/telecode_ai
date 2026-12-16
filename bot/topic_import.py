@@ -5,7 +5,8 @@ import secrets
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
-from bot.desktop_ui import styled
+from bot.desktop_ui import send_panel, styled
+from bot.telegram_rich import content, edit_rich_at
 from bot.forum import STALE, MissingPermissions, title_hash
 from telegram.error import BadRequest, NetworkError, RetryAfter
 from core.usage_rpc import LoginRequired
@@ -145,12 +146,12 @@ def control(forum, owner, key, token, op):
 
 async def report(forum, owner, job, detail="", *, cancelled=False):
     text = notice(forum, job, detail, cancelled=cancelled)
-    options = dict(chat_id=owner, text=text, **styled(text))
     try:
         protect = not copy_allowed(forum.gate, owner)
         if job["mid"] and job.get("protected") == protect:
             try:
-                await forum.bot.edit_message_text(message_id=job["mid"], **options)
+                if not await edit_rich_at(forum.bot, owner, job["mid"], content(text)):
+                    await forum.bot.edit_message_text(chat_id=owner, message_id=job["mid"], text=text, **styled(text))
                 return job
             except BadRequest as exc:
                 error = str(exc).lower()
@@ -158,7 +159,7 @@ async def report(forum, owner, job, detail="", *, cancelled=False):
                     return job
                 if "message to edit not found" not in error and "message can't be edited" not in error:
                     raise
-        msg = await forum.bot.send_message(**options, protect_content=protect, disable_notification=True)
+        msg = await send_panel(forum.bot, text, chat_id=owner, protect_content=protect, disable_notification=True)
         return dict(job, mid=msg.message_id, protected=protect)
     except Exception:
         logger.warning("Não foi possível atualizar o aviso de importação.")

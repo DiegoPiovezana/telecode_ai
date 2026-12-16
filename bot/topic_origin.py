@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from bot.desktop_ui import send_panel
 from bot.forum import STALE, title_forum, title_hash
 from bot.selection import snapshot
 from bot.topic_sync import isolated
@@ -46,12 +47,11 @@ async def incoming(forum, owner, topic, raw_name):
     forum.offers[topic] = (token, time.monotonic() + 600, key, title, proof, mode)
     keyboard = [[InlineKeyboardButton(label, callback_data=f"origin:{op}:{token}")
                  for op, label in (("yes", "➕ Criar conversa"), ("no", "Ignorar"))]]
-    warning = "Há conversas com título semelhante.\n" if conflict else ""
-    await forum.bot.send_message(chat_id=owner, text=f"📲 Novo tópico\n\n{header}\n\n{warning}"
-                                 "Criar uma conversa vazia no Codex? Para usar uma existente, "
-                                 "envie /vincular no tópico. Nenhuma mensagem será enviada ao modelo.",
-                                 reply_markup=InlineKeyboardMarkup(keyboard),
-                                 protect_content=not copy_allowed(forum.gate, owner))
+    warning = "⚠️ Há conversas com título semelhante.\n\n" if conflict else ""
+    text = (f"📲 Novo tópico\n\n{header}\n\n{warning}Criar uma conversa vazia no Codex?\n\n"
+            "Para usar uma existente, envie /vincular no tópico. Nenhuma mensagem será enviada ao modelo.")
+    await send_panel(forum.bot, text, chat_id=owner, reply_markup=InlineKeyboardMarkup(keyboard),
+                     protect_content=not copy_allowed(forum.gate, owner))
 
 
 async def respond(root, owner, data):

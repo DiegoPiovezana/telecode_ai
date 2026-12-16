@@ -5,8 +5,9 @@ import logging
 import time
 
 from bot.account_names import account_tools
-from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, edit, order_button, ordering, quick_keys
+from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, edit, order_button, ordering, quick_keys, send_panel
 from bot.selection import forget_route, remember
+from bot.telegram_rich import DIVIDER
 from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
 from core.conversation_routes import project_key, verify_route
@@ -61,7 +62,7 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     if not permissions:
         project = project_key(service.project)
         enabled = switch_enabled(service.gate, owner, scope, project)
-        lines.insert(1, account_summary([row.tag for row in rows], limits))
+        lines.extend(["", account_summary([row.tag for row in rows], limits), ""])
         lines.append("🔁 Troca automática · " + ("ativa" if enabled else "desativada"))
         if enabled:
             if selected:
@@ -70,14 +71,19 @@ async def show_routes(update, context, page, panel, *, permissions=False):
             else:
                 prediction = "Escolha a conta atual"
             lines.append(f"⏭️ Próxima conta · {prediction}")
-        lines.append("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
+        lines.extend(["", "⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido"])
+        if last:
+            lines.append(f"Página {page+1} de {last+1}")
     buttons = []
     for row in visible:
+        if not permissions:
+            lines.extend(["", DIVIDER])
         lines.extend(["", ("✅ " if selected == row else "🔹 ") + row.title])
         if not permissions:
             lines.append("📧 " + emails.get(row.tag, "E-mail indisponível"))
-            lines.append(account_status(limits.get(row.tag)))
         lines.append("Conversas e limites" if row.granted else "Só limites · requer autorização no PC")
+        if not permissions:
+            lines.extend(["", account_status(limits.get(row.tag))])
         if permissions:
             verb = "Revogar" if row.granted else "Autorizar"
             buttons.append((f"{verb} {row.name} · {workspace_label(row.kind)}", ("permission", row, not row.granted)))
@@ -94,6 +100,7 @@ async def show_routes(update, context, page, panel, *, permissions=False):
     if permissions:
         return await panel(update, context, "\n".join(lines), buttons + [PRIVACY, ACCOUNTS, HOME])
     if rows:
+        lines.extend(["", DIVIDER])
         lines.append("\nO envio pode compartilhar o contexto original com o espaço escolhido. "
                      "A conta do Desktop continua a mesma.")
     else:
@@ -271,5 +278,5 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                 except DesktopError:
                     notice = None
                 if notice and context.bot_data.get("interaction") is interaction:
-                    await context.bot.send_message(chat_id=owner, protect_content=not copy_allowed(service.gate, owner),
-                                                   text=notice + "\n\nUse /refresh para continuar.")
+                    await send_panel(context.bot, notice + "\n\nUse /refresh para continuar.", chat_id=owner,
+                                     protect_content=not copy_allowed(service.gate, owner))

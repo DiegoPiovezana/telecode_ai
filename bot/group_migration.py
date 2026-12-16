@@ -5,7 +5,7 @@ import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from bot.desktop_panels import panel
-from bot.desktop_ui import HOME
+from bot.desktop_ui import HOME, send_panel
 from bot.forum import TOPICS, STALE, MissingPermissions, inspect_group, title_forum, title_hash
 from bot.selection import account_proof, restore_snapshot, snapshot
 from core.conversation_routes import project_key
@@ -68,8 +68,8 @@ async def notify(forum, owner):
     if forum.migration_notice == stamp:
         return
     button = InlineKeyboardButton(label, callback_data="migrate:" + move["token"])
-    await forum.bot.send_message(chat_id=owner, text=text, reply_markup=InlineKeyboardMarkup([[button]]),
-                                 protect_content=not copy_allowed(forum.gate, owner))
+    await send_panel(forum.bot, text, chat_id=owner, reply_markup=InlineKeyboardMarkup([[button]]),
+                     protect_content=not copy_allowed(forum.gate, owner))
     forum.migration_notice = stamp
 
 

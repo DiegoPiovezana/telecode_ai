@@ -9,7 +9,7 @@ from collections import deque
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
-from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, styled
+from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel
 from core.consumption import risk_notice
 from core.limit_display import renewal
 from core.account_desktop import AccountDesktop
@@ -330,8 +330,8 @@ class Alerts:
         text = (f"🔋 Capacidade baixa · alerta de {threshold}%\n\nUsável no projeto\n"
                 f"⏳ 5h · {five}\n📆 Semanal · {week}\n\nConfira /usage.")
         try:
-            await self.app.bot.send_message(chat_id=owner, text=text,
-                                            protect_content=not copy_allowed(service.gate, owner), **styled(text))
+            await send_panel(self.app.bot, text, chat_id=owner,
+                             protect_content=not copy_allowed(service.gate, owner))
         except TelegramError as exc:
             logger.warning("Alerta geral não confirmado (%s)", type(exc).__name__)
 
@@ -369,14 +369,14 @@ class Alerts:
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
                 if notify:
                     due = renewal(status.target, time.time()) if status.target > time.time() else "já vencido"
-                    text += f"\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n{status.risk}"
+                    text += f"\n\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n\n{status.risk}"
                     if getattr(status, "goal", None):
                         text += "\n\n" + "\n".join(status.goal.lines(time.time()))
                 keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
-                await self.app.bot.send_message(chat_id=owner, text=text,
-                                                protect_content=not copy_allowed(service.gate, owner),
-                                                reply_markup=keyboard, **styled(text))
+                await send_panel(self.app.bot, text, chat_id=owner,
+                                 protect_content=not copy_allowed(service.gate, owner),
+                                 reply_markup=keyboard)
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
                     if self.app.bot_data.get("capacity_notice"):

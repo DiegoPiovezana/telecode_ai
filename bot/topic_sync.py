@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.desktop_ui import send_panel
 from bot.forum import title_forum, title_hash, STALE
 from bot.selection import account_proof, snapshot
 from core.desktop_rpc import DesktopError
@@ -156,9 +157,9 @@ async def scan(forum, owner):
     pending[token] = dict(saved=saved, title=title_hash(title), until=int(time.time()) + 7*86400)
     buttons = [[InlineKeyboardButton(label, callback_data=f"suggest:{op}:{token}")
                 for op, label in (("yes", "➕ Criar tópico"), ("no", "Ignorar"))]]
-    await forum.bot.send_message(chat_id=owner, text=f"💬 Nova conversa\n\n{info}\n\nCriar tópico com título e limites?",
-                                 reply_markup=InlineKeyboardMarkup(buttons),
-                                 protect_content=not copy_allowed(forum.gate, owner))
+    text = f"💬 Nova conversa\n\n{info}\n\nCriar tópico com título e limites?"
+    await send_panel(forum.bot, text, chat_id=owner, reply_markup=InlineKeyboardMarkup(buttons),
+                     protect_content=not copy_allowed(forum.gate, owner))
     forum.save(owner, dict(updated, suggestions=pending))
 
 

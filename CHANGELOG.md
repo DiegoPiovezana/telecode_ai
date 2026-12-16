@@ -1,5 +1,16 @@
 # Telecode AI
 
+## 1.12.3 · Contas e painéis mais fáceis de ler
+
+- Veja a conta de envio, o resumo dos saldos e a próxima conta da troca automática no topo de /accounts.
+- Confira cada conta em um bloco separado. A renovação aparece abaixo do saldo de cada limite.
+- Os painéis, alertas e históricos ganharam mais espaço entre seções. As tabelas usam linhas mais altas e o fixado mantém um único botão.
+
+## 1.12.2 · Limites e respostas com Rich Text
+
+- Consulte /usage para ver os limites e expandir as metas e a previsão de consumo.
+- Leia tabelas, títulos, citações e listas nas respostas do Codex.
+
 ## 1.12.1 · Continuar conversas recuperadas
 
 - Use /refresh e toque em Liberar envio no tópico verificado. O bot confere o perfil do Desktop e a sessão autorizada, preserva o ID original e pede confirmação para cada envio.

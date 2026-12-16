@@ -45,6 +45,10 @@ Em **/topicos → Gerenciar importação**, use **Criar tópicos das pendentes**
 
 ## Menu e mensagem fixada
 
+Em **/accounts**, consulte no topo a conta de envio, a quantidade de contas por situação e o saldo médio. Com a troca automática ativa, veja também a próxima conta prevista. Cada conta tem um bloco separado com e-mail, permissão do projeto e disponibilidade. A renovação fica abaixo do saldo na tabela quando há uma previsão.
+
+Os painéis, alertas, históricos e respostas usam Rich Text do Telegram. Em **/usage**, abra **Metas e previsão de consumo** para conferir o ritmo real e as metas de 1h, 5h, 24h e 48h. Os avisos de risco ficam visíveis mesmo com a seção fechada. Se a API recusar o formato, o bot usa texto com destaques e mantém os botões. O fixado continua compacto.
+
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O círculo representa o saldo da conta. O cadeado ao lado indica que a conversa está ocupada ou há um envio pendente. Por exemplo, **🟢🔒 45% / 25% · Planejamento** indica saldo disponível com a conversa bloqueada. O botão único indica se é possível abrir a conversa, conferir o estado, escolher conta, acompanhar um envio ou iniciar a liberação. O indicador reflete a última verificação. Use /refresh para consultar novamente. Uma conversa livre não fica reservada.
 
 Se o último turno terminou e a trava permanece no PC, **🔓 Liberar conversa do PC** abre a [confirmação no privado](CONVERSAS.md#liberar-conversa-do-pc). Nos tópicos, **🔓 Acompanhar liberação** verifica a trava por até dois minutos e atualiza o fixado. Para uma trava persistente, use a mesma conversa em /chats no privado. Nenhum desses botões interrompe tarefas ou força o arquivamento.

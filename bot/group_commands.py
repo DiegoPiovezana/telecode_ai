@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from telegram import BotCommand, BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.desktop_panels import panel
-from bot.desktop_ui import HOME
+from bot.desktop_ui import HOME, send_panel
 from bot.selection import account_proof, snapshot
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import copy_allowed
@@ -24,7 +24,7 @@ COMMANDS = (
     BotCommand("vincular", "🔗 Solicitar vínculo no privado"),
     BotCommand("help", "❓ Ajuda do grupo"),
 )
-HELP = ("🗂 Comandos do grupo\n\n" + "\n".join(f"/{c.command} · {c.description}" for c in COMMANDS)
+HELP = ("🗂 Comandos do grupo\n\n" + "\n\n".join(f"/{c.command} · {c.description}" for c in COMMANDS)
         + "\n\nUse os comandos na conversa vinculada. No Geral, use /vincular para iniciar o cadastro. "
           "Gerencie contas e permissões no privado.")
 STALE = "Vínculo alterado. Use /account novamente na conversa de origem."
@@ -77,14 +77,14 @@ async def account(topic):
     code = f"ga:{topic.chat}:{topic.topic}:{topic.version}"
     button = InlineKeyboardButton("👤 Escolher conta", callback_data=code)
     where = "" if group.get("plain") else f"Tópico {topic.topic} · "
-    await forum.bot.send_message(chat_id=owner, text=f"👤 {name}\n📁 {forum.desktop.project.name}\n"
-                                 f"{where}🗂 {forum.group_name}\n\nA troca vale só para esta conversa.",
-                                 protect_content=not copy_allowed(forum.gate, owner),
-                                 reply_markup=InlineKeyboardMarkup([[button]]))
+    text = (f"👤 {name}\n📁 {forum.desktop.project.name}\n\n{where}🗂 {forum.group_name}\n\n"
+            "A troca vale só para esta conversa.")
+    await send_panel(forum.bot, text, chat_id=owner, protect_content=not copy_allowed(forum.gate, owner),
+                     reply_markup=InlineKeyboardMarkup([[button]]))
     await forum.check(owner, topic.key)
     forum.binding(owner, topic.key, topic.topic, topic.version)
     await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination, protect_content=forum.protect(owner),
-                                 text=f"👤 {name}\nEnviei a opção de troca no privado.")
+                                 text=f"👤 {name}\n\nEnviei a opção de troca no privado.")
 
 
 async def choose(update, context, chat, topic, version, page=0, route=None, confirmed=None):

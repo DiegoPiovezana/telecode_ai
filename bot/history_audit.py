@@ -8,6 +8,7 @@ from functools import partial
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
 from bot.desktop_ui import body_pages, quick_keys, styled
+from bot.telegram_rich import content, send_rich
 from bot.topic_recovery import binding, chain, digest, head, history_stamp, snapshot, FAILED
 from bot.topic_sync import isolated
 from bot.selection import account_proof
@@ -153,9 +154,14 @@ async def show(forum, owner, key, topic, row, query, message):
     text = check_visible(f"📖 Histórico · {index+1}/{len(pages)}\n🔒 Somente leitura\n\n" + part.text)
     await forum.check(owner, key)
     require(binding(forum, owner, key, topic, row["version"]) == row)
-    msg = await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=text,
-        protect_content=forum.protect(owner), reply_markup=quick_keys([[(k, v)] for k, v in keys.items()], "topic"),
-        **styled(text, body=part))
+    options = dict(chat_id=forum.chat, message_thread_id=topic, protect_content=forum.protect(owner),
+                   reply_markup=quick_keys([[(k, v)] for k, v in keys.items()], "topic"))
+    msg = await send_rich(forum.bot, content(text, part), **options)
+    if msg is None:
+        await forum.check(owner, key)
+        require(binding(forum, owner, key, topic, row["version"]) == row)
+        options["protect_content"] = forum.protect(owner)
+        msg = await forum.bot.send_message(text=text, **options, **styled(text, body=part))
     require(msg.chat_id == forum.chat and msg.message_thread_id == topic)
     for label, action in actions.items():
         nav[topic, msg.message_id, "topic:" + keys[label]] = (key, row["version"], *action)

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from telegram.error import BadRequest
 
 from bot.desktop_ui import quick_keys, styled
+from bot.telegram_rich import content, send_rich
 from bot.forum import STALE, title_forum
 from bot.selection import snapshot
 from bot.topic_sync import isolated
@@ -262,7 +263,12 @@ async def handle(forum, owner, group, topic, query, message, command):
         markup = quick_keys([[("📖 Abrir histórico", "read:" + version)],
                              [("🔓 Liberar envio", "recover:" + version)],
                              [("🔍 Ver diagnóstico", "diagnose:" + version)]], "topic")
-    msg = await forum.bot.send_message(chat_id=forum.chat, message_thread_id=topic, text=text,
-            reply_markup=markup, protect_content=forum.protect(owner), **styled(text))
+    options = dict(chat_id=forum.chat, message_thread_id=topic, reply_markup=markup)
+    msg = await send_rich(forum.bot, content(text), protect_content=forum.protect(owner), **options)
+    if msg is None:
+        checked = await forum.check(owner, group["key"])
+        if checked["topics"].get(str(topic)) != current["topics"][str(topic)]:
+            raise DesktopError(STALE)
+        msg = await forum.bot.send_message(text=text, protect_content=forum.protect(owner), **options, **styled(text))
     if markup and msg.chat_id == forum.chat and msg.message_thread_id == topic:
         forum.recovery_panels[topic] = (group["key"], row["version"], msg.message_id)

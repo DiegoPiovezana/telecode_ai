@@ -120,6 +120,35 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Telecode AI", (await self.click("nav:home")).args[0])
         self.assertIn("Telecode AI", (await self.command("/menu")).args[0])
 
+    async def test_accounts_and_menu_use_telegram_rich_transport(self):
+        from telegram import Message
+        from telegram.ext import ExtBot
+        from telegram.request import BaseRequest
+        request = AsyncMock(spec=BaseRequest)
+        bot = ExtBot("123456:TEST", request=request)
+        data = dict(message_id=23, date=1, chat=dict(id=42, type="private"), has_protected_content=True)
+        request.post.return_value = data
+        self.update.effective_message = Message.de_json(data, bot)
+        await self.command("/accounts")
+        sent = request.post.await_args.kwargs
+        self.assertTrue(sent["url"].endswith("/sendRichMessage"))
+        payload = sent["request_data"].json_parameters
+        self.assertEqual(payload["protect_content"], "true")
+        self.assertEqual(payload["chat_id"], "42")
+        html = json.loads(payload["rich_message"])["html"]
+        self.assertIn("<h3>👤 Minhas contas</h3>", html)
+        self.assertIn("<table bordered striped>", html)
+        self.assertIn("nav:home", payload["reply_markup"])
+        self.update.callback_query = SimpleNamespace(message=self.update.effective_message, data="nav:home")
+        await panel(self.update, self.ctx, "🏠 Telecode AI\n\n📁 Projeto", [("👤 Contas", ("accounts",))])
+        edited = request.post.await_args.kwargs
+        self.assertTrue(edited["url"].endswith("/editMessageText"))
+        payload = edited["request_data"].json_parameters
+        self.assertEqual(payload["message_id"], "23")
+        self.assertIn("nav:accounts", payload["reply_markup"])
+        self.assertNotIn("📧", json.loads(payload["rich_message"])["html"])
+        self.assertEqual(request.post.await_count, 2)
+
     async def test_accounts_weekly_and_credit_deadlines(self):
         import time
         now = int(time.time())
@@ -132,6 +161,14 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(text.count("renova em 5d"), 2)
         self.assertEqual(text.count("Resets bancados"), 1)
         self.assertIn("Resets bancados · 1 · expira em 2h", text)
+        from bot.telegram_rich import content
+        html = content(text)
+        self.assertIn("<h3>👤 Minhas contas</h3>", html)
+        self.assertEqual(html.count("<h4>"), 2)
+        self.assertEqual(html.count("📧 "), 2)
+        self.assertIn("Expira em 2h", html)
+        self.assertIn("<th>Semanal</th>", html)
+        self.assertNotIn("━━━━━━━━", html)
 
     async def test_order_changes_across_panels_without_switching_accounts(self):
         rename(self.gate, 42, self.scope, self.accounts[0], "Zulu")
@@ -168,8 +205,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.12.1", page.args[0])
-        self.assertIn("1.12.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.12.3", page.args[0])
+        self.assertIn("1.12.2", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -961,6 +998,11 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             self.assertIn("⏭️ Próxima conta · Conta 7 · Business", panel.args[0])
             self.assertIn("Disponíveis · 6", panel.args[0])
             self.assertIn("Esgotadas · 1", panel.args[0])
+            from bot.telegram_rich import content
+            overview, cards = content(panel.args[0]).split("<hr/>", 1)
+            self.assertIn("Próxima conta</b> · Conta 7 · Business", overview)
+            self.assertIn("Envio pelo Telegram", overview)
+            self.assertIn("<h4>", cards)
         await self.enter()
         await self.command("novo")
         self.assertEqual(self.service.route.number, 7)

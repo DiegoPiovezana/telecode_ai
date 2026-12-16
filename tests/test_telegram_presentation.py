@@ -73,7 +73,7 @@ class Limits(unittest.TestCase):
         self.assertIn("📆 Semanal · 80% disponível", card)
         self.assertIn("Resets bancados · 1\nExpira em 2h", card)
         self.assertIn("A partir da renovação de 5h", card)
-        self.assertIn("1h · 0 pp    5h · 5,77 pp", card)
+        self.assertIn("1h · 0 pp\n5h · 5,77 pp", card)
         self.assertIn("Real · 1,6 pp/h · 38,4 pp/dia", card)
         self.assertIn("abaixo da meta", card)
         self.assertIn("Sobra no prazo · 0 pp", card)
@@ -107,7 +107,7 @@ class Native(unittest.IsolatedAsyncioTestCase):
         self.assertIn("&lt;tg-button", html)
         self.assertNotIn("<tg-button", html)
         for part in parts:
-            self.assertIn("<table bordered striped compact>", part.html)
+            self.assertIn("<table bordered striped>", part.html)
             self.assertIn("<th>Resultado</th>", part.html)
             self.assertEqual(part.html.count("<table "), part.html.count("</table>"))
 
@@ -132,8 +132,57 @@ class Native(unittest.IsolatedAsyncioTestCase):
         html = limits_html(block)
         self.assertIn("&lt;Nome&gt;", html)
         self.assertIn("Renova em", html.split("<details>")[0])
+        self.assertIn("</p><br><h4>📆 Semanal", html)
+        self.assertIn("</p><br><p><b>Real</b>", html)
+        self.assertIn("pp<br><b>5h</b>", html)
         self.assertIn("Metas acumuladas", html.split("</details>")[0])
         self.assertIn("⚠", html.split("</details>")[1])
+
+    def test_account_cards_keep_labels_breaks_and_escape_values(self):
+        from bot.telegram_rich import DIVIDER, content
+        text = f"👤 Minhas contas\n📁 Exemplo\n\nTotal · 1\n\n{DIVIDER}\n\n" + (
+            "✅ Exemplo & <b> · Pessoal\n📧 a&b@example.org\nConversas e limites\n\n"
+            "🟢 Disponível\n5h · 75% disponível · renova em 2h\nSemanal · 50% disponível · renova em 2d")
+        html = content(text)
+        self.assertIn("<h4>✅ Exemplo &amp; &lt;b&gt; · Pessoal</h4>", html)
+        self.assertIn("a&amp;b@example.org", html)
+        self.assertIn("<td><b>75% disponível</b><br>renova em 2h</td>", html)
+        self.assertIn("<td><b>50% disponível</b><br>renova em 2d</td>", html)
+        self.assertNotIn("compact", html)
+
+    def test_panel_separates_notices_and_preserves_literal_history(self):
+        from bot.telegram_rich import content
+        header = "💬 Exemplo\n\n👤 Conta · Pessoal\n\n⚠️ <aviso>\n\n"
+        body, = body_pages([("Você", "📊 Saldo médio · <a> · &"), ("Codex", "**🧭 teste**")])
+        html = content(header + body.text, body)
+        self.assertIn("</p><br><blockquote>", html)
+        self.assertIn("&lt;aviso&gt;", html)
+        self.assertIn("📊 Saldo médio · &lt;a&gt; · &amp;", html)
+        self.assertIn("<b>🧭 teste</b>", html)
+        self.assertEqual(content("Aviso curto"), "")
+
+    async def test_private_panel_falls_back_only_on_rejected_format(self):
+        from unittest.mock import AsyncMock
+        from telegram.ext import ExtBot
+        from telegram.request import BaseRequest
+        from telegram.error import BadRequest, TimedOut
+        from bot.desktop_ui import send_panel
+        request = AsyncMock(spec=BaseRequest)
+        bot = ExtBot("123456:TEST", request=request)
+        msg = dict(message_id=1, date=1, chat=dict(id=42, type="private"))
+        text = "🔔 Aviso\n\n💬 <Exemplo>"
+        request.post.side_effect = [BadRequest("Can't parse rich message"), msg]
+        await send_panel(bot, text, chat_id=42, protect_content=True)
+        first, second = request.post.await_args_list
+        self.assertIn("&lt;Exemplo&gt;", first.kwargs["request_data"].json_parameters["rich_message"])
+        fallback = second.kwargs["request_data"].json_parameters
+        self.assertEqual(fallback["text"], text)
+        self.assertEqual(fallback["protect_content"], "true")
+        request.post.reset_mock()
+        request.post.side_effect = TimedOut()
+        with self.assertRaises(TimedOut):
+            await send_panel(bot, text, chat_id=42, protect_content=True)
+        request.post.assert_awaited_once()
 
     async def test_telegram_wire_format_and_errors(self):
         from unittest.mock import AsyncMock
