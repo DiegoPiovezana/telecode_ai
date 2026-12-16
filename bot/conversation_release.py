@@ -155,6 +155,7 @@ async def handle_release(update, context, action, args, panel):
                            "Nenhuma tarefa será interrompida ou mensagem enviada à conversa.\n\n"
                            "Confirme em até 60 segundos.",
                            [("Confirmar e acompanhar", ("confirm_pc", check, time.monotonic() + CONFIRM_SECONDS)),
+                            *([_assist_button(service, check)] if service.route else []),
                             ("Cancelar", _back(view))])
     await panel(update, context,
                 f"🔒 Aguardando liberação pelo PC\n{_label(service, check, owner)}\n\n"

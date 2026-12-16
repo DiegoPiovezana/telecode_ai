@@ -343,7 +343,7 @@ class Topic:
                     f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e /refresh antes de repetir o pedido.")
 
     async def watch_release(self):
-        # Somente leitura. Nenhuma autorização de restauração sai do privado.
+        from bot.topic_release import assist_keys
         from bot.conversation_release import POLL_SECONDS, WATCH_SECONDS
         from core.conversation_release import check_release, still_locked
         try:
@@ -354,11 +354,16 @@ class Topic:
                 check = await check_release(self.service, self.owner, view)
                 if check.locked:
                     await self.post("🔒 Em uso no PC\n\nVou acompanhar a trava por até 2 minutos. "
-                                    "Conclua as tarefas e feche a aba dessa conversa, se houver.")
+                                    "Se a sessão estiver ociosa, prepare a liberação antes de arquivar.",
+                                    keyboard=assist_keys(self.version))
                     end = time.monotonic() + WATCH_SECONDS
                     while time.monotonic() < end and await asyncio.to_thread(still_locked, check):
+                        if self.topic in self.forum.release_requests:
+                            return
                         await asyncio.sleep(POLL_SECONDS)
                         self.validate()
+                    if self.topic in self.forum.release_requests:
+                        return
                     await self.guard()
                     await check_release(self.service, self.owner, view, check)
                 await self.read()
@@ -366,12 +371,12 @@ class Topic:
             if self.view.method == "turn/start" and not self.service.outbox.busy():
                 await self.post("🟢 Conversa livre no PC. Confira o saldo no fixado antes de enviar.")
             elif can_release(self.service, self.view):
-                await self.post("🔒 A trava persiste. No privado, abra a mesma conversa em /chats "
-                                "e escolha 🔓 Liberar conversa do PC para a liberação assistida.")
+                await self.post("🔒 O PC manteve a conversa aberta. Prepare a liberação antes de arquivar.",
+                                keyboard=assist_keys(self.version))
             else:
                 await self.post("⚪ Envio indisponível. Confira /status e tente /refresh após a conclusão da tarefa.")
-        except DesktopError:
-            await self.post("⚪ Não foi possível confirmar a liberação. Confira o PC e use /refresh.")
+        except DesktopError as exc:
+            await self.post(f"🔒 Liberação interrompida\n\n{exc}\n\nNão arquive agora. Confira /status.")
         finally:
             self.watching = False
 

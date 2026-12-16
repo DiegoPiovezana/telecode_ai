@@ -181,7 +181,7 @@ async def verify(service, owner, scope, saved, marker):
     return view, name
 
 
-async def recover(forum, owner, key, topic, version):
+async def recover(forum, owner, key, topic, version, *, restoration=None):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
     saved = row["saved"]
@@ -193,7 +193,8 @@ async def recover(forum, owner, key, topic, version):
             if row.get("audit", {}).get("done"):
                 from bot.history_audit import inspect_page, Changed, WaitingAccount
                 try:
-                    latest, revision_seen = await inspect_page(forum, owner, row, display=True, activation=True)
+                    latest, revision_seen = await inspect_page(
+                        forum, owner, row, display=True, activation=True, restoration=restoration)
                 except WaitingAccount:
                     return f"👤 Selecione {service.route.title} no Codex Desktop e tente novamente. Nada enviado."
                 except Changed:
@@ -325,7 +326,7 @@ async def watch(forum, owner, key, topic, version, row, token):
                 break
         else:
             text = ("🔒 O PC ainda mantém a trava após 2 minutos.\n\n"
-                    "Continue no Desktop ou tente Liberar envio novamente quando a sessão estiver livre. "
+                    "Se a sessão estiver ociosa, prepare a liberação abaixo antes de arquivar. "
                     "Nenhuma tarefa foi interrompida.")
         if forum.release_watches.get(topic) is token:
             await report(forum, owner, key, topic, row, text)
@@ -419,9 +420,14 @@ async def report(forum, owner, key, topic, row, text):
     markup = None
     if verified and current["topics"][str(topic)] == row:
         version = row["version"]
-        markup = quick_keys([[("📖 Abrir histórico", "read:" + version)],
-                             [("🔓 Liberar envio", "recover:" + version)],
-                             [("🔍 Ver diagnóstico", "diagnose:" + version)]], "topic")
+        rows = [[("📖 Abrir histórico", "read:" + version)],
+                [("🔓 Liberar envio", "recover:" + version)],
+                [("🔍 Ver diagnóstico", "diagnose:" + version)]]
+        if topic in forum.release_watches:
+            from bot.topic_release import assist_keys
+            markup = assist_keys(version, rows)
+        else:
+            markup = quick_keys(rows, "topic")
     live = current["topics"][str(topic)]
     if live.get("recovery") and not live.get("audit", {}).get("done"):
         markup = quick_keys([[("🔄 Atualizar progresso", "progress:" + live["version"])]], "topic")

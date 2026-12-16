@@ -187,7 +187,7 @@ async def show_chats(update, context, cursor=None):
     await panel(update, context, text, buttons)
 
 
-async def show_history(update, context, tid, cursor=None, index=0, previous=None):
+async def show_history(update, context, tid, cursor=None, index=0, previous=None, *, release=False):
     service = context.bot_data["desktop"]
     context.user_data.pop("target", None)
     link = context.user_data.get("link")
@@ -203,6 +203,8 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     index = min(index, len(pages) - 1)
     context.user_data["selected"] = tid
     remember(context, update.effective_user.id)
+    if release and isinstance(service, AccountDesktop) and can_release(service, revision):
+        return await handle_release(update, context, "free_pc", (revision,), panel)
     receipt = service.outbox.pending(tid)
     account_mode = isinstance(service, AccountDesktop)
     choose_account = account_mode and not service.route
@@ -810,6 +812,8 @@ async def dispatch(update, context):
     if cmd == "/chats":
         return await show_chats(update, context)
     tid = context.user_data.get("selected")
+    if cmd == "/liberar" and tid:
+        return await show_history(update, context, tid, release=True)
     if cmd == "/status" and tid:
         return await show_status(update, context, tid)
     if cmd in ("/refresh", "/history") and tid:
@@ -884,7 +888,7 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "liberar", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         history = application.bot_data.pop("history_task", None)

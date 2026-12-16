@@ -23,13 +23,28 @@ O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele l
 
 ## Liberar conversa do PC
 
-Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/accounts` e abra a conversa desejada em `/chats`. Se o último turno estiver concluído e o Windows confirmar a trava, toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
+### No tópico ou grupo vinculado
+
+Envie `/liberar` no próprio tópico ou grupo. Se o fixado mostrar **🔓 Liberar**, você também pode tocar nele para acompanhar a liberação natural por até 2 minutos. A opção **📦 Preparar liberação pelo PC** abre a conferência sem esperar o prazo. Um histórico ainda pendente mostra o progresso. Para conversas recuperadas, mantenha a conta e o espaço do tópico ativos no Codex Desktop.
+
+1. **Aguarde o painel 📦 Liberação pelo PC antes de arquivar.** Confira o projeto, a conta e o título. Se houver ambiguidade, atividade, terminal em uso, automação, fila ou conversas vinculadas, cancele.
+2. Se a sessão estiver ociosa, escolha **⋯ → Arquivar** no Codex Desktop apenas nessa conversa. A posição na barra lateral pode mudar.
+3. Em até 3 minutos, toque em **✅ Já arquivei · restaurar** na mesma mensagem do Telegram. O bot revalida o vínculo e os participantes e solicita a restauração do ID original pela API local. Se a confirmação falhar ou expirar, verifique as arquivadas e restaure pelo PC.
+4. Aguarde o fixado atualizado. Se o histórico mudou, consulte `/status` e aguarde a nova conferência. Quando a conversa estiver disponível, confira a conta e o saldo, digite sua mensagem e confirme o envio.
+
+A confirmação vale uma vez e só no grupo, tópico, mensagem e vínculo de origem. O bot não remove arquivos de trava, não arquiva outras sessões e não repete mensagens. A restauração verificada pode alterar a hora de modificação do arquivo. Para reaproveitar a auditoria, o bot exige o mesmo conteúdo, a mesma identidade do arquivo, a mesma sessão nativa e a mesma sequência de turnos e estados.
+
+### No privado
+
+Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/accounts` e abra a conversa desejada em `/chats`. Se o último turno estiver concluído e o Windows confirmar a trava, envie `/liberar` ou toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
 
 1. Confira o projeto, a conversa e a conta. Toque em **Confirmar e acompanhar** em até 60 segundos. **Cancelar** volta ao histórico.
 2. Aguarde até 2 minutos no mesmo painel ou toque em **Verificar agora**. Se o PC soltar a trava, o bot confere o histórico e mostra **🟢 Disponível**. Toque em **Continuar conversa original** e confira a linha **Envio** antes de escrever. Nada é enviado automaticamente.
-3. Se a trava persistir, toque em **Trava persistente · liberar no PC**. Essa opção exige uma conta autorizada para o projeto. Aguarde a tela **Liberação assistida** antes de arquivar, pois o bot precisa registrar a identidade do arquivo original enquanto a conversa ainda está visível.
+3. Se a trava persistir, toque em **Trava persistente · liberar no PC**. Você pode escolher essa opção já na primeira confirmação. Essa opção exige uma conta autorizada para o projeto. Aguarde a tela **Liberação assistida** antes de arquivar, pois o bot precisa registrar a identidade do arquivo original enquanto a conversa ainda está visível.
 4. No Desktop, confira novamente se é a conversa certa e se está ociosa. Se houver título ambíguo, tarefa, terminal ativo, mensagem na fila, automação ou conversa vinculada, cancele. O [Codex pode arquivar conversas filhas junto com a principal](https://learn.chatgpt.com/docs/app-server#archive-a-thread). Se estiver tudo livre, abra o menu da conversa e escolha **Arquivar**. A posição na barra lateral pode mudar.
 5. No mesmo painel do Telegram, toque em **Já arquivei · confirmar restauração** em até 3 minutos. O bot confere a conversa arquivada, solicita ao servidor local a restauração daquele ID e verifica a integridade de novo. Só prossiga com **🟢 Disponível**. Se aparecer outra trava, aguarde e use `/refresh`.
+
+### Segurança e confirmação
 
 **Se o painel expirar, o bot reiniciar ou a confirmação falhar**, confira a lista de conversas e as arquivadas no PC. Se a original continuar arquivada, desarquive-a pelo Desktop. Volte por `/chats` e confira o último turno. Não repita o arquivamento para recuperar uma confirmação perdida.
 

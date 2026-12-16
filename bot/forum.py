@@ -115,6 +115,7 @@ class Forum:
         self.linked_titles = {}
         self.recovery_due = {}
         self.release_watches = {}
+        self.release_requests = {}
         self.recovery_panels = {}
         self.audit_nav = {}
         self.menu_key, self.menu_due = None, 0
@@ -128,6 +129,7 @@ class Forum:
         self.audit_nav.clear()
         self.recovery_panels.clear()
         self.release_watches.clear()
+        self.release_requests.clear()
         self.offers.clear()
         self.topic_names.clear()
         self.linked_titles.clear()
@@ -178,6 +180,7 @@ class Forum:
         for session in self.sessions.values():
             session.clear()
         self.sessions.clear()
+        self.release_requests.clear()
         self.request = None
         self.offers.clear()
         self.topic_names.clear()
@@ -870,7 +873,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
-        if group and command in ("/account", "/usage", "/model") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/liberar") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
@@ -882,6 +885,14 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
+        pending = self.release_requests.get(topic)
+        if pending and (time.monotonic() > pending.request.expires or pending.key != group["key"]
+                        or pending.row != group["topics"][str(topic)]):
+            self.release_requests.pop(topic)
+        if ((not query and command == "/liberar") or
+                (query and (query.data or "").startswith("topic:release:"))):
+            from bot.topic_release import handle_release
+            return await handle_release(self, owner, group, topic, query, message)
         if group["topics"][str(topic)].get("recovery"):
             from bot.topic_recovery import handle
             return await handle(self, owner, group, topic, query, message, command, context)

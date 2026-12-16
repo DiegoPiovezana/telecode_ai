@@ -84,10 +84,10 @@ def _check_pending(tid):
         raise DesktopError(ACTIVE)
 
 
-def _fingerprint(thread, archived_from=None):
+def _fingerprint(thread, archived_from=None, *, native=False):
     home = Path.home() / ".codex"
     if archived_from is None:
-        path = original_file(thread, home)
+        path = original_file(thread, home, reading=native)
     else:
         path = home / "archived_sessions" / archived_from.name
         if (path.resolve(strict=True) != path or not path.samefile(thread["path"])
@@ -114,6 +114,7 @@ def _check_access(service, owner, view):
         raise DesktopError("Há um envio em acompanhamento. Confira /status.")
     if service.route:
         service._check(owner, service.route)
+        service.exclusive(owner, view.thread_id, enforce=True)
         stamp = (service.route.tag, service.session)
     else:
         stamp = service.selected
@@ -147,7 +148,10 @@ async def _snapshot(service, rpc, account, view, scope, *, restored=False):
     if data.get("data") != [] or data.get("nextCursor") is not None or goal.get("goal", False) is not None:
         raise DesktopError(ACTIVE)
     name = check_visible(thread.get("name") or tid[:8])
-    path, file_id, modified, digest = await asyncio.to_thread(_fingerprint, thread)
+    native = bool(service.native_topic)
+    if native:
+        service._native_stamp(thread, rpc)
+    path, file_id, modified, digest = await asyncio.to_thread(_fingerprint, thread, native=native)
     locked = await asyncio.to_thread(writer_in_use, tid)
     return ReleaseCheck(view, name, path, file_id, modified, digest, locked or current.status[0] == "idle", scope)
 
@@ -195,9 +199,18 @@ async def prepare_restore(service, owner, check):
     tid = check.view.thread_id
     async with service.connector(allow_input=False) as local:
         account = await profile(service.gate, owner, local)
-        if not account.number:
+        if not account.number or (service.native_topic and account.active != service.route.tag):
             raise DesktopError("Conta local sem autorização. Conclua a liberação no PC.")
         await service._visible(local, tid)
+        # O perfil de envio pode ver notLoaded enquanto o servidor nativo executa uma tarefa.
+        thread, turn, _ = await service._read(local, tid, full=False)
+        state = thread.get("status") or {}
+        if (state.get("type") not in ("idle", "notLoaded") or state.get("activeFlags")
+                or turn.get("status") != "completed"):
+            raise DesktopError(ACTIVE)
+        if (turn.get("id") != check.view.turn_id or thread.get("sessionId") != check.view.session
+                or thread.get("modelProvider") != check.view.provider or thread.get("archived")):
+            raise DesktopError(CHANGED)
         if account != await profile(service.gate, owner, local):
             raise DesktopError(CHANGED)
     updated = await check_release(service, owner, check.view, check)
@@ -223,7 +236,7 @@ async def _archived_file(service, rpc, account, check):
         raise DesktopError(CHANGED)
 
 
-async def restore_confirmed(service, owner, request):
+async def restore_confirmed(service, owner, request, *, guard=None):
     """Só restaurar após o usuário confirmar o arquivamento manual dessa mesma conversa."""
     check = request.check
     tid = check.view.thread_id
@@ -249,6 +262,8 @@ async def restore_confirmed(service, owner, request):
                             raise DesktopError(CHANGED)
                         await service._visible(local, tid, archived=True)
                         await _archived_file(service, rpc, account, check)
+                        if guard:
+                            await guard()
                         await service._bound(rpc, owner, service.route)
                         if native != await profile(service.gate, owner, local):
                             raise DesktopError(CHANGED)

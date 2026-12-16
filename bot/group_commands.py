@@ -16,6 +16,7 @@ from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
 COMMANDS = (
+    BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
     BotCommand("refresh", "🔄 Atualizar conversa e fixado"),
     BotCommand("history", "💬 Consultar histórico"),
     BotCommand("status", "📊 Verificar conversa e envio"),

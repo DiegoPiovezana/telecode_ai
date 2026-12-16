@@ -21,6 +21,7 @@ DESKTOP_COMMANDS = [
     BotCommand("menu", "🏠 Menu principal"),
     BotCommand("topicos", "🗂 Grupo privado e tópicos das conversas"),
     BotCommand("chats", "💬 Escolher uma conversa do PC"),
+    BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
     BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
     BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),
     BotCommand("accounts", "👤 Adicionar, nomear e escolher contas"),
@@ -99,7 +100,7 @@ def pin_state(service, view, route, balances, *, topic=False):
     check = "open" if topic else "current"
     if view.availability == "busy":
         if can_release(service, view):
-            return True, (("🔓 Monitorar", "watch") if topic else ("🔓 Liberar", "release"))
+            return True, (("🔓 Liberar", "watch") if topic else ("🔓 Liberar", "release"))
         return True, ("🔄 Verificar", check)
     if hasattr(service, "route") and (not route or 0 in balances[:2]):
         return False, (("👤 Conta", "account") if topic else ("👤 Contas", "accounts"))

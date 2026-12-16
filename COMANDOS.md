@@ -12,6 +12,7 @@
 | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
+| `/liberar` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
 | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
@@ -62,7 +63,7 @@ Os painéis, alertas, históricos e respostas seguem o [guia de formatação com
 
 Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O círculo representa o saldo da conta. O cadeado ao lado indica que a conversa está ocupada ou há um envio pendente. Por exemplo, **🟢🔒 45% / 25% · Planejamento** indica saldo disponível com a conversa bloqueada. O botão único indica se é possível abrir a conversa, conferir o estado, escolher conta, acompanhar um envio ou iniciar a liberação. O indicador reflete a última verificação. Use /refresh para consultar novamente. Uma conversa livre não fica reservada.
 
-No fixado, **💬 Abrir** abre a conversa disponível. Se o último turno terminou e a trava permanece no PC, **🔓 Liberar** abre a [confirmação no privado](CONVERSAS.md#liberar-conversa-do-pc). Nos tópicos, **🔓 Monitorar** verifica a trava por até dois minutos e atualiza o fixado. Para uma trava persistente, use a mesma conversa em /chats no privado. Nenhum desses botões interrompe tarefas ou força o arquivamento.
+No fixado, **💬 Abrir** abre a conversa disponível. Se o último turno terminou e a trava permanece no PC, **🔓 Liberar** abre a [confirmação no privado](CONVERSAS.md#liberar-conversa-do-pc). Nos tópicos, **🔓 Liberar** acompanha a trava por até dois minutos. Toque em **📦 Preparar liberação pelo PC** ou use `/liberar` no próprio tópico para iniciar a conferência sem esperar. Nenhum desses botões interrompe tarefas ou força o arquivamento.
 
 A segunda linha mostra modelo, esforço, tokens observados na conversa nas últimas 24h e variação aproximada da cota semanal da conta de envio. **1×** indica uma preferência temporária. **—** indica falta de dados. A variação inclui apenas janelas de envio medidas pelo bot e pode incluir consumo simultâneo de outras conversas.
 

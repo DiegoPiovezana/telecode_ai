@@ -3,6 +3,7 @@ import asyncio
 import logging
 import secrets
 import time
+from dataclasses import replace
 from functools import partial
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
@@ -67,7 +68,18 @@ def advance(ids, old, page, stamp, limit):
                 limit=min(56, limit + 2))
 
 
-async def inspect_page(forum, owner, row, *, display=False, cursor=None, activation=False):
+def restored_origin(before, tid, latest, stamp, restoration):
+    """Aceitar só a mudança de horário observada na restauração desse arquivo."""
+    request, restored = restoration
+    original = request.check
+    require(stamp == request.local_stamp and original.locked and not restored.locked
+            and replace(restored, locked=True, modified=original.modified) == original
+            and latest == original.view.turn_id and tid == original.view.thread_id
+            and before[1] == (restored.path, *restored.file_id, restored.modified, restored.name))
+    return before[0], (original.path, *original.file_id, original.modified, original.name)
+
+
+async def inspect_page(forum, owner, row, *, display=False, cursor=None, activation=False, restoration=None):
     saved, marker = row["saved"], row["recovery"]
     tid = saved["thread_id"]
     old = row.get("audit", {})
@@ -101,7 +113,13 @@ async def inspect_page(forum, owner, row, *, display=False, cursor=None, activat
         latest = await identity()
         ids = await chain(rpc, tid, "notLoaded")
         require(ids[0][0] == latest and any(digest(uid) == marker["turn"] for uid, _ in ids))
-        stamp = digest(repr((sorted(saved.items()), sorted(marker.items()), account.stamp, before, ids)))
+        # Só a restauração confirmada pode alterar o mtime sem invalidar uma auditoria.
+        # Confira o arquivo atual e reconstrua a prova antiga com os mesmos IDs e estados.
+        proof = before
+        if restoration is not None:
+            require(display and activation)
+            proof = restored_origin(before, tid, latest, account.stamp, restoration)
+        stamp = digest(repr((sorted(saved.items()), sorted(marker.items()), account.stamp, proof, ids)))
         if display:
             if not old.get("done") or stamp != old.get("stamp"):
                 raise Changed(FAILED)

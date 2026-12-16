@@ -121,6 +121,12 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.path.read_bytes(), b"historico original")
         self.assertTrue(all(call.args == (self.tid,) for call in self.writer.call_args_list))
 
+    async def test_private_release_command_is_never_a_prompt(self):
+        self.update.message.text = "/liberar"
+        await dispatch(self.update, self.ctx)
+        self.assertIn("Liberar conversa do PC?", self.update.effective_message.reply_text.await_args.args[0])
+        self.assertNotIn("target", self.data)
+
     async def test_cancel_and_old_confirmation_cannot_restart(self):
         await self.press("🔓 Liberar conversa do PC")
         expired = self.button("Confirmar e acompanhar")
@@ -279,6 +285,60 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.query.answer.await_args.kwargs["show_alert"])
         self.restore.assert_awaited_once_with(self.tid)
         self.assertEqual(self.path.read_bytes(), b"historico original")
+
+    async def test_native_activity_blocks_instructions_even_if_worker_reports_idle(self):
+        from core.conversation_release import prepare_restore
+        check = await check_release(self.service, 42, self.view)
+        self.service.route = SimpleNamespace(tag=self.view.stamp[0], profile_id="test")
+        self.service.session = self.view.stamp[1]
+        self.service._check = MagicMock()
+        self.rpc.thread["status"] = {"type": "active"}
+        with self.assertRaisesRegex(DesktopError, "atividade"):
+            await prepare_restore(self.service, 42, check)
+
+    async def test_segmented_file_only_accepted_for_verified_native_reader(self):
+        import json
+        from core.conversation_release import _fingerprint
+        session = str(uuid4())
+        target = self.path.with_name(f"rollout-2026-11-04T12-00-00-{self.tid}_{session}.jsonl")
+        self.path.rename(target)
+        self.rpc.thread.update(path=str(target), sessionId=session)
+        with closing(sqlite3.connect(self.index, isolation_level=None)) as db:
+            db.execute("UPDATE threads SET rollout_path=?", (str(target),))
+        target.write_text(json.dumps(dict(type="session_meta", payload=dict(id=self.tid, session_id=session))))
+        self.assertEqual(_fingerprint(self.rpc.thread, native=True)[0], target)
+        with self.assertRaises(DesktopError):
+            _fingerprint(self.rpc.thread)
+        self.rpc.thread["sessionId"] = str(uuid4())
+        with self.assertRaises(DesktopError):
+            _fingerprint(self.rpc.thread, native=True)
+
+    async def test_membership_guard_can_stop_restore_before_write(self):
+        from core.conversation_release import restore_confirmed
+        await self.assist()
+        request = next(a[1] for a in self.data["panel"][2] if a[0] == "restore_pc")
+        guard = AsyncMock(side_effect=DesktopError("Grupo alterado"))
+        with self.assertRaisesRegex(DesktopError, "Grupo alterado"):
+            await restore_confirmed(self.service, 42, request, guard=guard)
+        guard.assert_awaited_once()
+        self.restore.assert_not_awaited()
+
+    async def test_restored_audit_only_accepts_verified_mtime_change(self):
+        from dataclasses import replace
+        from bot.history_audit import restored_origin
+        await self.assist()
+        request = next(a[1] for a in self.data["panel"][2] if a[0] == "restore_pc")
+        check = request.check
+        restored = replace(check, modified=check.modified+7, locked=False)
+        current = (check.path, *check.file_id, restored.modified, check.name)
+        args = (("anchor", current), self.tid, check.view.turn_id, request.local_stamp)
+        self.assertEqual(restored_origin(*args, (request, restored)),
+                         ("anchor", (check.path, *check.file_id, check.modified, check.name)))
+        for changed in (dict(digest=b"modified"), dict(locked=True), dict(modified=0)):
+            with self.assertRaises(DesktopError):
+                restored_origin(*args, (request, replace(restored, **changed)))
+        with self.assertRaises(DesktopError):
+            restored_origin(*args[:3], ("other", "session"), (request, restored))
 
     async def test_restore_stops_if_new_child_is_linked(self):
         await self.assist()

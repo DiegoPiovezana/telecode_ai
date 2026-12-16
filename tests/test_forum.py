@@ -130,7 +130,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.group("/refresh")
         call = self.bot.edit_message_text.await_args
         self.assertIn("🟢🔒", call.kwargs["text"])
-        self.assertEqual(self.keys(call), {"🔓 Monitorar": "topic:watch"})
+        self.assertEqual(self.keys(call), {"🔓 Liberar": "topic:watch"})
         async def inspect(service, owner, view, previous=None):
             self.assertEqual(view.thread_id, topic.tid)
             self.writer.return_value = False
@@ -145,6 +145,112 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(topic.watching)
         self.assertNotIn("🔒", self.bot.edit_message_text.await_args.kwargs["text"])
         self.assertIn("Conversa livre", list(self.sent.values())[-1]["text"])
+        self.b.start_turn.assert_not_called()
+
+    async def test_release_from_topic_revalidates_binding_and_restores_once(self):
+        topic = await self.create()
+        self.writer.return_value = True
+        check = NS(locked=True, name="Original", view=topic.view)
+        request = NS(check=check, expires=time.monotonic()+180)
+
+        async def restore(service, owner, actual, *, guard):
+            self.assertIs(request, actual)
+            self.assertEqual(service.route, topic.service.route)
+            await guard()
+            self.writer.return_value = False
+            return NS(locked=False, view=check.view)
+
+        with (patch("bot.topic_release.check_release", return_value=check),
+              patch("bot.topic_release.prepare_restore", return_value=request),
+              patch("bot.topic_release.restore_confirmed", side_effect=restore) as restored):
+            await self.group("/liberar")
+            mid = max(self.sent)
+            self.assertIn("Arquivar", self.sent[mid]["text"])
+            data = self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data
+            await self.callback(mid+1, data)
+            await self.callback(mid, data, uid=7)
+            restored.assert_not_awaited()
+            await self.callback(mid, data)
+            self.assertIn("Conversa disponível", self.sent[max(self.sent)]["text"])
+            await self.callback(mid, data)
+            restored.assert_awaited_once()
+        self.assertFalse(self.forum.release_requests)
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_release_cancel_and_rebind_invalidate_confirmation(self):
+        topic = await self.create()
+        self.writer.return_value = True
+        check = NS(locked=True, name="Original", view=topic.view)
+        with (patch("bot.topic_release.check_release", return_value=check),
+              patch("bot.topic_release.prepare_restore",
+                    side_effect=lambda *_: NS(check=check, expires=time.monotonic() + 180)),
+              patch("bot.topic_release.restore_confirmed") as restored):
+            for action in ("cancel", "expire", "rebind"):
+                await self.group("/liberar")
+                mid = max(self.sent)
+                buttons = self.sent[mid]["reply_markup"].inline_keyboard
+                if action == "cancel":
+                    await self.callback(mid, buttons[1][0].callback_data)
+                elif action == "expire":
+                    self.forum.release_requests[12].request.expires = time.monotonic() - 1
+                else:
+                    self.forum.set_priority(42, topic.key, topic.topic, topic.version, True)
+                await self.callback(mid, buttons[0][0].callback_data)
+                self.assertNotIn(12, self.forum.release_requests)
+            restored.assert_not_awaited()
+        self.b.start_turn.assert_not_called()
+
+    async def test_release_recovered_topic_requires_revalidation_before_activation(self):
+        from bot.history_audit import update
+        from bot.selection import restore_snapshot
+        from dataclasses import replace
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        self.broken = False
+        self.writer.return_value = True
+
+        async def read(service, *args, **kw):
+            self.assertEqual(service.native_topic["tid"], row["saved"]["thread_id"])
+            service.native_topic, marker = None, service.native_topic
+            try:
+                return await restore_snapshot(service, *args, **kw)
+            finally:
+                service.native_topic = marker
+
+        async def inspect(service, owner, view):
+            return NS(locked=True, name="Original", view=view)
+
+        async def prepare(service, owner, check):
+            return NS(check=check, expires=time.monotonic()+180)
+
+        async def restore(service, owner, req, *, guard):
+            await guard()
+            return NS(locked=False, view=replace(req.check.view, writer_locked=False))
+
+        with (patch("bot.topic_release.restore_snapshot", side_effect=read),
+              patch("bot.topic_release.check_release", side_effect=inspect),
+              patch("bot.topic_release.prepare_restore", side_effect=prepare),
+              patch("bot.topic_release.restore_confirmed", side_effect=restore),
+              patch("bot.topic_recovery.recover", return_value="Reverificação pendente") as recover):
+            await self.group("/liberar")
+            mid = max(self.sent)
+            data = self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data
+            await self.callback(mid, data)
+            recover.assert_awaited_once()
+            request, result = recover.await_args.kwargs["restoration"]
+            self.assertEqual(request.check.view.thread_id, result.view.thread_id)
+            self.assertIn("recovery", self.forum.group["topics"]["12"])
+            self.assertIn("Reverificação pendente", self.sent[max(self.sent)]["text"])
+        self.b.start_turn.assert_not_called()
+
+    async def test_release_command_never_skips_pending_history(self):
+        await self.reserve_pending()
+        with patch("bot.topic_release.prepare_restore") as prepare:
+            await self.group("/liberar")
+            prepare.assert_not_called()
+        self.assertIn("Verificação do histórico", self.sent[max(self.sent)]["text"])
         self.b.start_turn.assert_not_called()
 
     async def test_group_copy_is_separate_confirmed_and_reversible(self):
@@ -796,7 +902,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         args = self.bot.set_my_commands.await_args
         self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help"})
+                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)
