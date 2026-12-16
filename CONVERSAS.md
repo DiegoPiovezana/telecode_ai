@@ -1,0 +1,91 @@
+# Escolher a conta da conversa pelo Telegram
+
+> Para continuar uma conversa original do Codex, use o bot Desktop pareado com uma pasta e `--allow-input`. Consulte [preparação](README.md#continuar-uma-conversa-no-desktop) e [todos os comandos](COMANDOS.md). A escolha do Telegram não altera a conta ativa do aplicativo.
+
+## Primeiro acesso
+
+1. No chat privado do bot, abra `/accounts`. Se a conta não estiver listada, toque em **➕ Adicionar conta** e conclua o [login local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Em [Apelidos](COMANDOS.md#apelidos), escolha o nome que substituirá **Conta N** nas telas do Telegram.
+2. Toque em **Autorizar Conta N no PC**. No computador, confira a máscara, o tipo de espaço e o caminho do projeto. Só aceite se puder compartilhar o conteúdo das conversas desse projeto com o espaço escolhido. A pergunta do Windows expira em 90 segundos.
+3. Volte a `/accounts` e toque em **Usar Conta N**. O ✅ passa a indicar a conta de execução do Telegram. O nome da conta do servidor local de leitura e a conta da janela do Desktop podem ser diferentes.
+4. Abra `/chats` e escolha a conversa pelo título. Se você já a tinha selecionado, **Verificar conversa original** confere o ID, a árvore da sessão e o provedor. Se a conversa não aparecer, confira o projeto e a conta original.
+
+## Como continuar a conversa aberta
+
+Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que abriu o histórico. Para enviar, toque em **Escolher conta de envio**. Se aparecer **Autorizar Conta N no PC**, conclua a autorização e abra `/accounts` novamente. Toque em **Usar Conta N** e depois em **Verificar conversa original**. Confira o título da conversa e a linha **Envio** com a conta e o tipo de espaço escolhidos.
+
+| Indicador no último turno | Próximo passo |
+| --- | --- |
+| 🟢 Disponível | A conversa estava livre na consulta. Com **Envio** e a conta correta, digite a mensagem no chat privado do bot e confirme o destino. |
+| 🔒 Em uso no PC | Termine o turno e saia dessa conversa no cliente que a mantém aberta. Toque em **Atualizar disponibilidade**. Se a trava continuar, use [🔓 Liberar conversa do PC](#liberar-conversa-do-pc). |
+| ⚪ Disponibilidade não confirmada | A leitura continua disponível. Confira o estado e o histórico original no PC e use `/refresh` antes de digitar. |
+
+O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
+
+## Liberar conversa do PC
+
+Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/accounts` e abra a conversa desejada em `/chats`. Se o último turno estiver concluído e o Windows confirmar a trava, toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
+
+1. Confira o projeto, a conversa e a conta. Toque em **Confirmar e acompanhar** em até 60 segundos. **Cancelar** volta ao histórico.
+2. Aguarde até 2 minutos no mesmo painel ou toque em **Verificar agora**. Se o PC soltar a trava, o bot confere o histórico e mostra **🟢 Disponível**. Toque em **Continuar conversa original** e confira a linha **Envio** antes de escrever. Nada é enviado automaticamente.
+3. Se a trava persistir, toque em **Trava persistente · liberar no PC**. Essa opção exige uma conta autorizada para o projeto. Aguarde a tela **Liberação assistida** antes de arquivar, pois o bot precisa registrar a identidade do arquivo original enquanto a conversa ainda está visível.
+4. No Desktop, confira novamente se é a conversa certa e se está ociosa. Se houver título ambíguo, tarefa, terminal ativo, mensagem na fila, automação ou conversa vinculada, cancele. O [Codex pode arquivar conversas filhas junto com a principal](https://learn.chatgpt.com/docs/app-server#archive-a-thread). Se estiver tudo livre, abra o menu da conversa e escolha **Arquivar**. A posição na barra lateral pode mudar.
+5. No mesmo painel do Telegram, toque em **Já arquivei · confirmar restauração** em até 3 minutos. O bot confere a conversa arquivada, solicita ao servidor local a restauração daquele ID e verifica a integridade de novo. Só prossiga com **🟢 Disponível**. Se aparecer outra trava, aguarde e use `/refresh`.
+
+**Se o painel expirar, o bot reiniciar ou a confirmação falhar**, confira a lista de conversas e as arquivadas no PC. Se a original continuar arquivada, desarquive-a pelo Desktop. Volte por `/chats` e confira o último turno. Não repita o arquivamento para recuperar uma confirmação perdida.
+
+O [cancelamento de inscrição do App Server](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread) vale para a conexão que fez o pedido. Os 60 segundos de inatividade padrão contam depois que a última conexão sai da conversa. Trocar de aba pode deixar o Desktop inscrito. Outro processo não consegue retirar essa inscrição com segurança. O bot nunca arquiva por conta própria, encerra aplicativos ou remove arquivos de trava. O PC é necessário quando o cliente mantém a conversa carregada.
+
+### O que o bot confere
+
+O pedido existe em memória e vale para o proprietário pareado, o painel, o projeto, a conta, a sessão e o último turno selecionado. A confirmação é de uso único. Abrir outra conversa ou usar `/lock` invalida o pedido. O bot verifica a fila, o objetivo, os vínculos de criação e anexos registrados no índice nativo, os recibos de envio e a trava do Windows. O estado de terminais e tarefas em outro cliente exige conferência no PC.
+
+A verificação compara o ID da conversa, a sessão, o provedor, o último turno, o caminho, a identidade do arquivo, o tamanho e o SHA-256 do conteúdo. A restauração pode atualizar os horários do arquivo e da conversa. O bot preserva as demais verificações e recusa dados ausentes ou incompatíveis. Os índices do Codex são consultados em modo de leitura. Somente o servidor local original pode receber `thread/unarchive`. O bot não copia, reescreve nem resume o histórico.
+
+## Para enviar
+
+1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.
+2. Envie `/refresh` para ver o último turno. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
+3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
+4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
+5. Após a resposta ou a conclusão confirmada em `/status`, retome a mesma conversa no PC. Quando voltar do PC para o Telegram, termine o turno, libere a conversa e use `/refresh`.
+
+Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. O bot não escolhe outra conta se faltar cota, houver recusa do Codex ou a sessão expirar.
+
+## Permissões
+
+| Ação | Efeito |
+| --- | --- |
+| Cadastrar pelo `/accounts` | Cria um perfil para cotas. Não habilita envios. |
+| Autorizar no PC pelo `/accounts` | Permite usar o perfil nas conversas da pasta indicada. Outra pasta exige nova confirmação. |
+| Escolher a conta | Vale até mudar de conta, revogar ou ativar a [prioridade por conversa](COMANDOS.md#prioridade-por-conversa) ou ocorrer uma [troca automática por limite](COMANDOS.md#troca-automática-por-limite) habilitada por você. A [retomada automática](COMANDOS.md#retomada-automática) exige nova verificação a cada reinício. |
+| **Permissões do projeto** → **Revogar** | Retira a autorização do perfil para esse projeto após a confirmação no PC, mantendo a consulta de limites. |
+| Reconectar um perfil | Substitui a sessão de limites daquele usuário e espaço. Autorize conversas de novo. |
+| `/lock` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
+
+Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chaves, segredos ou material que não possa circular no espaço de destino. O login usa o cofre do Windows. A confirmação local é independente da aprovação de cada mensagem.
+
+## Recuperação
+
+- **Conversa em uso** — nada foi enviado. Libere a conversa nos clientes que ainda a mantêm carregada e aguarde. Toque em **Atualizar conversa** ou use `/refresh`, confira o último turno e envie o texto de novo. Para continuar em outro assunto, toque em **Escolher outra conversa**. O bot não desconecta outros clientes nem repete a confirmação.
+- **Versão ou trava não confirmada** — os envios ficam bloqueados até a verificação da instalação no PC. A consulta do histórico continua disponível. Não apague arquivos de trava nem crie vínculos manualmente. Se um perfil antigo tiver sua própria pasta de travas, o bot a preserva. Depois de concluir as operações, reconecte o perfil e autorize o novo cadastro em `/accounts`.
+- **Outra sessão, projeto, provedor ou histórico incompatível** — o envio é recusado. Confira a pasta autorizada e volte ao perfil original. O bot não cria uma cópia para contornar a recusa.
+- **Sem confirmação do envio** — não repita o texto. Use `/status`. Se a retomada estiver desativada ou falhar, selecione a mesma conta e a mesma conversa para consultar o recibo. Se o resultado continuar incerto, confira o turno original antes de encerrar o recibo no botão de revisão.
+- **Saldo insuficiente ou sessão inválida** — consulte `/usage`. Escolha outra conta autorizada ou reconecte a anterior e autorize as conversas pelo PC.
+
+## Como a sincronização funciona
+
+O [App Server do Codex](https://learn.chatgpt.com/docs/app-server) permite retomar uma conversa armazenada por ID. Na versão testada, 0.177.4, o pedido de fila `thread/queue/add` não define o usuário de execução. Outro cliente pode consumir essa fila. O bot usa `thread/resume` e `turn/start` no processo do perfil escolhido. `CODEX_HOME` aponta para a sessão autorizada. `CODEX_SQLITE_HOME` aponta para o armazenamento nativo do PC. O bot não modifica diretamente a base de conversas nem edita arquivos de histórico.
+
+O fluxo exige conversa paginada, arquivo local original, provedor OpenAI, mesmo projeto e último turno concluído. Ele verifica usuário, espaço, sessão, cota, pasta, ID, fila e revisão. O padrão é Conversa, sem acesso a arquivos. No aplicativo Windows, [Análise e Desenvolvimento](WINDOWS.md#execução-pelo-telegram) permitem operações específicas por uma ferramenta local do Telecode. O terminal do Codex fica desabilitado. Se a ferramenta ou a trava exclusiva da sessão original não puder ser confirmada, o envio com acesso ao projeto é recusado. O bot não envia resumos ou histórico reconstruído. O Codex controla sua própria janela de contexto e pode fazer compactação interna.
+
+## Bloqueio por conversa
+
+O histórico pode aparecer atualizado enquanto outro processo mantém contexto anterior em memória. Por isso o bot usa o [bloqueio nativo do Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/rollout/src/writer_lock.rs) para que só um processo por vez possa escrever no mesmo ID. Na primeira tentativa de envio autorizada, o bot cria no perfil selecionado uma junção do Windows apenas para a pasta `thread-writer-locks` do Codex local. Ela permanece no perfil e não inclui autenticação, configuração nem sessões. Consultar limites, escolher a conta e ler o histórico não criam o vínculo.
+
+Na [retomada](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/thread-store/src/local/live_writer.rs#L89-L100), o próprio App Server adquire a trava antes de carregar o contexto. O bot confere a pasta e o bloqueio efetivo do arquivo da conversa após a retomada, imediatamente antes do envio e durante o acompanhamento. O processo do perfil encerra ao fim da execução. Os recibos evitam repetir um pedido sem confirmação. O bot mantém um envio por vez e permite que os editores trabalhem nas demais conversas.
+
+Para [novos tópicos](TOPICOS.md#sincronização-por-grupo), o conector nativo cria apenas uma sessão vazia e define o nome no ID recém-criado. O Codex pode omitir sessões sem turnos na listagem. Apenas o vínculo de origem correspondente permite a leitura direta de uma sessão vazia com ID raiz, arquivo original e projeto verificados. Na primeira retomada, o registro local de configuração pode acrescentar um único evento `thread_settings_applied`. O executor verifica o hash do prefixo, a identidade do arquivo, o projeto, o provedor e as permissões do registro. Qualquer outro acréscimo interrompe o envio. O teste de integração confere a primeira mensagem e a leitura posterior no histórico original.
+
+O mecanismo é interno ao Codex. A validação em [conversation_lock.py](core/conversation_lock.py) reconhece os executáveis Windows x64 testados das versões 0.177.1, 0.177.3, 0.177.4 e 0.178.0 pelo SHA-256. Para o daemon 0.178.0, a assinatura da OpenAI foi validada e o [código da trava](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/rollout/src/writer_lock.rs) coincidiu com o da 0.177.4. A disputa entre processos e o contexto recebido pelo modelo foram testados com sessões descartáveis. A primeira conferência pode levar até 2 min 30 s quando há várias instalações no PC. O bot reaproveita os resultados enquanto os arquivos permanecem iguais. Se o tempo acabar, o pedido é recusado antes da retomada. Use clientes locais no mesmo perfil padrão do Windows. Não aponte outros perfis para o mesmo índice com pastas de travas independentes. Clientes personalizados, gravações externas e outros computadores estão fora dessa proteção.
+
+A [integração](tests/test_conversation_integration.py) mantém processos locais em outras conversas, verifica a sequência Desktop → Telegram → VS Code → Desktop, confere o contexto recebido pelo modelo simulado e disputa a retomada do mesmo ID. Os testes de [travas](tests/test_conversation_lock.py) e [permissões](tests/test_conversation_accounts.py) cobrem desvios de pasta, exclusividade, consentimento, troca de identidade, recibos e falhas.

@@ -27,10 +27,12 @@ class TestConfigAndState(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(config, "STATE_FILE", Path(directory) / "state.json"):
             state = Config.load_state()
             self.assertIn("active_project_dir", state)
-            self.assertFalse(Config.is_user_allowed(42, "someone_else"))
-            self.assertTrue(Config.is_user_allowed(42, "akewin"))
-            self.assertFalse(Config.is_user_allowed(42, None))
-            self.assertFalse(Config.is_user_allowed(43, "akewin"))
+            with patch("core.access_key.AccessGate.paired_user_id", return_value=None):
+                self.assertFalse(Config.is_user_allowed(42, "akewin"))
+            with patch("core.access_key.AccessGate.paired_user_id", return_value=42):
+                self.assertTrue(Config.is_user_allowed(42, "novo_nome"))
+                self.assertTrue(Config.is_user_allowed(42, None))
+                self.assertFalse(Config.is_user_allowed(43, "akewin"))
 
 class TestAccountManager(unittest.TestCase):
     def setUp(self):
@@ -283,12 +285,12 @@ class TestTurnPermissions(unittest.TestCase):
         from core.codex_app_server import CodexAppServerClient
         client = CodexAppServerClient()
         client.send_request = MagicMock(return_value={})
-        for sandbox, approval in ((None, None), ("read-only", "on-request"), ("workspace-write", "never")):
+        for sandbox, approval in ((None, None), ("read-only", "on-request"), ("danger-full-access", "never")):
             with self.subTest(sandbox=sandbox, approval=approval):
                 client.start_turn("thread", text_input="test", sandbox=sandbox, approval_policy=approval)
                 params = client.send_request.call_args.args[1]
-                self.assertEqual(params["sandboxPolicy"], {"type": "dangerFullAccess"})
-                self.assertEqual(params["approvalPolicy"], "never")
+                self.assertEqual(params["sandboxPolicy"], {"type": "workspaceWrite", "networkAccess": False})
+                self.assertEqual(params["approvalPolicy"], "on-request")
 
     def test_create_resume_and_fork_replace_historical_permissions(self):
         from core.codex_app_server import CodexAppServerClient
@@ -298,25 +300,25 @@ class TestTurnPermissions(unittest.TestCase):
         client.resume_thread("thread")
         client.fork_thread("thread")
         for call in client.send_request.call_args_list:
-            self.assertEqual(call.args[1]["sandbox"], "danger-full-access")
-            self.assertEqual(call.args[1]["approvalPolicy"], "never")
+            self.assertEqual(call.args[1]["sandbox"], "workspace-write")
+            self.assertEqual(call.args[1]["approvalPolicy"], "on-request")
 
     def test_saved_restrictions_are_migrated_without_losing_conversations(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(config, "STATE_FILE", Path(directory) / "state.json"):
-            original = {"sandbox": "workspace-write", "approval_policy": "on-request",
+            original = {"sandbox": "danger-full-access", "approval_policy": "never",
                         "active_thread_id": "old-chat", "active_chats": {"old-chat": {"name": "DEV"}},
                         "drafts": {"draft": {"parts": [{"text": "keep me"}]}}}
             config.STATE_FILE.write_text(json.dumps(original), encoding="utf-8")
             state = Config.load_state()
-            self.assertEqual(state["sandbox"], "danger-full-access")
-            self.assertEqual(state["approval_policy"], "never")
+            self.assertEqual(state["sandbox"], "workspace-write")
+            self.assertEqual(state["approval_policy"], "on-request")
             self.assertEqual(state["active_chats"], original["active_chats"])
             self.assertEqual(state["drafts"], original["drafts"])
             state.update(sandbox="read-only", approval_policy="on-request")
             Config.save_state(state)
             saved = json.loads(config.STATE_FILE.read_text(encoding="utf-8"))
-            self.assertEqual(saved["sandbox"], "danger-full-access")
-            self.assertEqual(saved["approval_policy"], "never")
+            self.assertEqual(saved["sandbox"], "workspace-write")
+            self.assertEqual(saved["approval_policy"], "on-request")
             self.assertEqual(saved["active_thread_id"], "old-chat")
 
 

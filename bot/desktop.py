@@ -1,0 +1,907 @@
+"""Interface do histórico do PC, sem os comandos do perfil isolado."""
+
+import asyncio
+import logging
+import time
+from dataclasses import replace
+
+from telegram import Update
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
+
+from bot.access import authorize
+from bot.forum import Forum, TOPICS
+from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
+from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
+from bot.desktop_panels import PAGE_TTL, panel, take_action
+from bot.limit_cards import limit_card
+from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
+from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, send_panel, styled
+from bot.selection import fresh_target, remember
+from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
+from core import security
+from core.telegram_settings import copy_allowed, names, preferences, set_alert_previews, set_alerts, set_copy
+from bot.conversation_accounts import PRIORITY_OFF, PRIORITY_ON, priority_setting, uses_priority
+from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
+from bot.conversation_release import handle_release
+from core.account_desktop import AccountDesktop
+from bot.desktop_usage import show_login_options, usage_command
+from core.desktop_profiles import workspace_label
+from core.desktop_rpc import DesktopError
+from core.limit_display import order_key
+from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
+
+logger = logging.getLogger(__name__)
+ACCOUNTS_PER_PAGE = 6
+
+
+def chunks(text, limit=3300):
+    """O Telegram conta unidades UTF-16. Não cortar emojis, descartar espaços ou resumir."""
+    if not text:
+        yield ""
+    for part in body_pages([("", text)], limit):
+        yield part.text
+
+
+async def show_home(update, context):
+    service = context.bot_data["desktop"]
+    context.user_data.pop("target", None)
+    title = context.user_data.get("active_name")
+    lines = ["🏠 Telecode AI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
+    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY, ("✨ Novidades", ("changes",))]
+    if "forum" in context.bot_data:
+        buttons.insert(1, TOPICS)
+    if isinstance(service, AccountDesktop):
+        if service.route and service.route in service.routes(update.effective_user.id):
+            lines.append(f"👤 Envio · {service.route.name} · {workspace_label(service.route.kind)}")
+        else:
+            lines.append("👤 Escolha uma conta em Contas para enviar mensagens.")
+    if title and context.user_data.get("selected"):
+        lines.extend(["", "💬 " + " ".join(title.split())[:75]])
+        buttons.insert(0, ("▶️ Retomar conversa", ("current",)))
+    else:
+        lines.extend(["", "Abra Conversas para escolher um histórico do PC."])
+    await panel(update, context, "\n".join(lines), buttons)
+
+
+async def show_privacy(update, context, section=None):
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    scope = scope_for(service.gate, owner)
+    settings = preferences(service.gate, owner, scope)
+    enabled = not security.policy.level and settings.get("allow_copy", False)
+    alerts = settings.get("alerts", True)
+    previews = not security.policy.level and settings.get("alert_previews", False)
+    preview_status = "👁 Prévias ativadas" if previews else "🙈 Prévias desativadas"
+    preview_action = "🙈 Desativar prévias" if previews else "👁 Ativar prévias"
+    alert_status = "🔔 Alertas ativos" if alerts else "🔕 Alertas desativados"
+    alert_action = "🔕 Desativar alertas" if alerts else "🔔 Ativar alertas"
+    restore = settings.get("auto_restore", True)
+    resume_status = "🟢 Retomada automática ativa" if restore else "⚪ Retomada automática desativada"
+    resume_action = "⏸ Desativar retomada" if restore else "▶️ Ativar retomada"
+    status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
+    action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
+    desktop = isinstance(service, AccountDesktop)
+    if section == "alerts":
+        buttons = [(alert_action, ("set_alerts", scope, not alerts))]
+        if not security.policy.level:
+            buttons.append((preview_action, ("set_alert_previews", scope, not previews)))
+        if desktop:
+            buttons.append(("🔔 Avisos de resets", ("resets", "settings", scope)))
+        return await panel(update, context,
+            f"🔔 Alertas do Desktop\n\n{alert_status}\n"
+            "Avisos de contas e conversas do projeto, mesmo com outra conversa aberta. "
+            "Responda às perguntas e aprove ações no PC.\n\n"
+            f"{preview_status}\n"
+            "Permite incluir até 180 caracteres da resposta final nos alertas privados de conversas "
+            "autorizadas. O trecho pode aparecer na tela bloqueada.",
+            buttons + [PRIVACY, HOME])
+    monitor = settings.get("monitor", True)
+    live_info = "🧠 Acompanhamento em tempo real · " + ("ativo" if monitor else "desativado")
+    if section == "monitor" and desktop:
+        buttons = [("⏸ Desativar acompanhamento" if monitor else "▶️ Ativar acompanhamento",
+                    ("monitor", scope, not monitor))]
+        live_info += "\n\nAtividade, duração e tokens no privado e nos tópicos."
+        if monitor:
+            summaries = not security.policy.level and settings.get("live_summaries", True)
+            live_info += "\n\nResumos do Codex · " + ("quando disponíveis" if summaries else "ocultos")
+            if not security.policy.level:
+                buttons.append(("🙈 Ocultar resumos" if summaries else "💭 Mostrar resumos",
+                                ("live_summaries", scope, not summaries)))
+        return await panel(update, context, live_info, buttons + [PRIVACY, HOME])
+    buttons = [("🛡 Central de Segurança", ("security",)),
+               ("🔔 Alertas do Desktop", ("privacy_alerts",))]
+    if desktop:
+        buttons.extend([("🧠 Acompanhamento", ("privacy_monitor",)),
+                        ("🔐 Permissões do projeto", ("permissions", None))])
+    else:
+        live_info = ""
+    buttons.append((resume_action, ("set_restore", scope, not restore)))
+    if security.policy.level:
+        status += " pela Central de Segurança"
+    else:
+        buttons.append((action, ("set_copy", scope, not enabled)))
+    await panel(update, context,
+                f"🔐 Permissões do Telegram\n\n{alert_status}\n{preview_status}\n"
+                f"{live_info}\n\n{resume_status}\n"
+                "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
+                "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
+                f"{status}\n\n"
+                "A cópia libera também o encaminhamento de todos os painéis privados, inclusive e-mails "
+                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado."
+                "\n\nCada grupo tem sua própria permissão de cópia em /topicos.\n\n"
+                "Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
+                buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
+
+
+async def show_help(update, context):
+    topics = "🗂 /topicos · Use Novo tópico para criar e Gerenciar vínculos para alterar uma conta ou desvincular.\n\n" if "forum" in context.bot_data else ""
+    await panel(update, context,
+                "❔ Como continuar no Telegram\n\n"
+                "👤 1. Escolha a conta\n/accounts · Adicione o login no PC. Em Opções de contas, defina o apelido e autorize o projeto.\n\n"
+                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n\n"
+                "/refresh · Confira o último turno e a disponibilidade.\n\n"
+                "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
+                "toque em 🔓 Liberar conversa do PC.\n\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
+                "🧠 /model · Modelo e esforço por conversa.\n\n"
+                "🔄 /resets · Recargas e créditos dos últimos 90 dias.\n\n"
+                "📈 /consumo · Gráficos, ranking e comparação semanal.\n\n"
+                "📊 /usage · Consulte limites e renovações.\n\n"
+                f"{topics}📋 Permissões · Configure cópia, alertas e acompanhamento.\n\n"
+                "🔐 /lock · Revogue o pareamento.\n\n🏠 /menu · Volte ao início.",
+                [CHATS, ACCOUNTS, PRIVACY, HOME])
+
+
+async def show_chats(update, context, cursor=None):
+    service = context.bot_data["desktop"]
+    context.user_data.pop("target", None)
+    chats, older = await service.chats(update.effective_user.id, cursor)
+    current = context.user_data.get("selected")
+    buttons = []
+    locked = {}
+    if isinstance(service, AccountDesktop):
+        from core.telegram_settings import exclusive_chats, exclusive_key
+        owner = update.effective_user.id
+        bindings = exclusive_chats(service.gate, owner, scope_for(service.gate, owner))
+        locked = {tid: ref for ref, tid in bindings.items() if tid}
+    for tid, name in chats:
+        action = ("read", tid, None, 0)
+        label = " ".join(name.split())[:56 if tid in locked else 60]
+        if tid in locked:
+            label = "🔒 " + label
+            if not service.route or exclusive_key(service.route) != locked[tid]:
+                action = ("exclusive", None)
+        buttons.append((("📌 " if tid == current else "") + label, action))
+    if isinstance(service, AccountDesktop) and not cursor:
+        from bot.exclusive import PRIVATE
+        buttons.insert(0, PRIVATE)
+    if older:
+        buttons.append(("Mais conversas ›", ("list", older)))
+    if cursor:
+        buttons.append(("« Primeiras conversas", ("list", None)))
+    if current:
+        buttons.append(("🔄 Retomar conversa ativa", ("current",)))
+        buttons.append(("📨 Consultar envio", ("active_status",)))
+    buttons.append(HOME)
+    text = ("💬 Conversas do PC\n\nEscolha uma conversa para ler as mensagens originais."
+            if chats else "💬 Conversas do PC\n\nNenhuma conversa disponível neste projeto.")
+    await panel(update, context, text, buttons)
+
+
+async def show_history(update, context, tid, cursor=None, index=0, previous=None):
+    service = context.bot_data["desktop"]
+    context.user_data.pop("target", None)
+    link = context.user_data.get("link")
+    if previous is None and link and link.thread_id == tid:
+        previous = link
+    revision, name, content, older = await service.history(
+        update.effective_user.id, tid, cursor, previous=previous, structured=True)
+    context.user_data.clear()
+    context.user_data["link"] = revision
+    name = " ".join(name.split())
+    context.user_data["active_name"] = name
+    pages = list(body_pages(content))
+    index = min(index, len(pages) - 1)
+    context.user_data["selected"] = tid
+    remember(context, update.effective_user.id)
+    receipt = service.outbox.pending(tid)
+    account_mode = isinstance(service, AccountDesktop)
+    choose_account = account_mode and not service.route
+    account_name = names(service.gate, update.effective_user.id).get(revision.stamp[0], f"Conta {revision.number}")
+    label = f"{account_name} · {workspace_label(revision.workspace_type)}"
+    title = f"💬 {name[:70]}\n👤 {label}"
+    mode = "Somente leitura"
+    buttons = []
+    if account_mode:
+        role = "Leitura" if choose_account else "Envio"
+        title = f"💬 {name[:70]}\n👤 {role} · {label}"
+    if receipt:
+        mode = "Há um envio em acompanhamento. Use /status."
+    elif cursor:
+        mode = "Histórico · volte ao turno mais recente para continuar."
+    elif account_mode:
+        if revision.availability == "busy":
+            mode = "🔒 Em uso no PC\nConclua o trabalho no PC e toque em Atualizar disponibilidade."
+            if can_release(service, revision):
+                mode = "🔒 Em uso no PC\nO último turno terminou. Toque em Liberar conversa do PC para conferir a trava."
+                buttons.append(("🔓 Liberar conversa do PC", ("free_pc", revision)))
+        elif revision.availability != "available":
+            mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
+        elif choose_account:
+            mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
+        elif revision.method == "turn/start":
+            mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            context.user_data["target"] = (revision, name, time.monotonic())
+        if choose_account and revision.availability == "available":
+            buttons.append(("Escolher conta de envio", ("accounts",)))
+    elif service.allow_input and revision.method:
+        context.user_data["target"] = (revision, name, time.monotonic())
+        mode = "Envie texto para revisar antes de confirmar na fila do Codex."
+    elif service.allow_input:
+        mode = "Entrada indisponível. Confira o estado da conversa no PC."
+    if receipt:
+        buttons.append(("Consultar envio", ("status", tid)))
+    if index:
+        buttons.append(("Parte anterior", ("read", tid, cursor, index - 1)))
+    if index + 1 < len(pages):
+        buttons.append(("Próxima parte", ("read", tid, cursor, index + 1)))
+    if older:
+        buttons.append(("Turno anterior", ("read", tid, older, 0)))
+    refresh = "Atualizar disponibilidade" if account_mode and not cursor else "Atualizar e ir ao mais recente"
+    buttons.append((refresh, ("read", tid, None, 0)))
+    if account_mode and service.exclusive(update.effective_user.id, tid):
+        title += "\n🔒 Exclusiva desta conta"
+    elif account_mode and not choose_account and not cursor and not receipt:
+        active = uses_priority(service, update.effective_user.id, revision)
+        buttons.append((PRIORITY_OFF if active else PRIORITY_ON, ("priority", revision, not active)))
+        if active:
+            title += "\n⚡ Prioridade automática"
+    if not choose_account:
+        buttons.append(ACCOUNTS)
+    elif revision.availability != "available":
+        buttons.append(("Escolher conta de envio", ("accounts",)))
+    if "forum" in context.bot_data and service.route:
+        buttons.append(("🗂 Criar ou vincular tópico", ("topics",)))
+    buttons.extend([CHATS, HOME])
+    where = "Histórico" if cursor else "Último turno"
+    body = pages[index]
+    await panel(update, context, f"{title}\n\n{mode}\n\n📖 {where} · {index + 1}/{len(pages)}\n\n{body.text}",
+                buttons, body=body)
+    await refresh_pin(context, update.effective_user.id)
+
+
+async def show_accounts(update, context, page=None):
+    service = context.bot_data["desktop"]
+    context.user_data.pop("target", None)
+    if isinstance(service, AccountDesktop):
+        return await show_routes(update, context, page, panel)
+    owner = update.effective_user.id
+    scope = scope_for(service.gate, owner)
+    account = await service.accounts(owner)
+    verify_scope(service.gate, owner, scope)
+    number = account.number
+    # Os espaços só de limites não recebem um número de autorização de conversas.
+    labels = names(service.gate, owner)
+    account_name = labels.get(account.active, f"Conta {number}")
+    try:
+        accounts = list_accounts(service.gate, owner, scope)
+    except (DesktopError, OSError, ValueError, TypeError):
+        accounts = ()  # Preservar o menu se o cadastro de limites estiver indisponível.
+    extra = tuple(row for row in accounts if row.number is None)
+    count = len(account.tags)
+    last = (count + len(extra) - 1) // ACCOUNTS_PER_PAGE
+    tags = account.tags + tuple(row.tag for row in extra)
+    entries = account.entries + tuple((None, row.kind) for row in extra)
+    priority = ordering(context.bot_data, scope)
+    limits = {}
+    emails = await account_emails(service.gate, owner, scope, accounts, set(tags), limits=limits,
+                                  active=account.active, desktop=service.connector) if accounts else {}
+    indices = sorted(range(len(tags)), key=lambda i: order_key(labels.get(tags[i], f"Conta {i+1}"),
+                                                              limits.get(tags[i]), priority))
+    if page is None:
+        page = 0
+    page = min(page, last)
+    start = page * ACCOUNTS_PER_PAGE
+    visible = indices[start:start + ACCOUNTS_PER_PAGE]
+    verify_scope(service.gate, owner, scope)
+    lines = [f"👤 Contas autorizadas · {count} para conversas", account_summary(tags, limits)]
+    if extra:
+        lines.append(f"Só limites · {len(extra)}")
+    buttons = []
+    for i in visible:
+        email, category = entries[i]
+        index = i + 1
+        tag = tags[index - 1]
+        title = labels.get(tag, f"Conta {index}")
+        row = f"{title} · {workspace_label(category)}"
+        if index > count:
+            row += " · Só limites"
+        lines.extend(["", DIVIDER, "", f"✅ {row} · Ativa no servidor local" if index == number else "🔹 " + row,
+                      "📧 " + (email or emails.get(tag) or "E-mail indisponível"), "", account_status(limits.get(tag))])
+    lines.extend(["", DIVIDER])
+    label, key = order_button(priority, "accounts")
+    buttons.append((label, NAV[key]))
+    if last:
+        lines.append(f"\nPágina {page + 1} de {last + 1}")
+        if page:
+            buttons.append(("Contas anteriores", ("accounts", page - 1)))
+        if page < last:
+            buttons.append(("Mais contas", ("accounts", page + 1)))
+    lines.append("")
+    if number:
+        if number - 1 not in visible:
+            lines.append(f"A {account_name} está ativa no servidor local.")
+        if service.selected == account.stamp:
+            lines.append(f"O bot está usando a {account_name}.")
+            previous = context.user_data.get("link")
+            if previous:
+                buttons.append(("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
+        else:
+            lines.append(f"Confirme a {account_name} para usá-la no Telegram.")
+            buttons.append((f"Confirmar {account_name}", ("select", replace(account, entries=()))))
+    else:
+        lines.append("A conta ativa no servidor local ainda não está autorizada. Use registrar_conta.cmd no PC.")
+    if any(entries[i][1] is None for i in visible if i < count):
+        lines.append("Para atualizar um cadastro antigo, selecione o espaço no PC e execute registrar_conta.cmd.")
+    lines.append("\nO servidor de conversas pode usar uma conta diferente da janela do Codex.")
+    buttons.extend(account_tools(service, owner))
+    lines.append("Para trocar, conclua os envios pendentes, selecione a conta no PC e toque em Verificar conta.")
+    buttons.extend([("Verificar conta", ("accounts",)), USAGE, HOME])
+    await panel(update, context, "\n".join(lines), buttons)
+
+
+STATUS = {
+    "none": "Nenhum envio pendente para esta conversa.",
+    "queued": "Na fila original. Se a conversa estiver fechada, abra-a no PC.",
+    "running": "O Codex está respondendo.",
+    "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
+    "uncertain": "O histórico indica interrupção. Confira o PC, pois o turno pode estar em execução.",
+    "completed": "Resposta recebida. Use /refresh para abrir o turno completo.",
+    "interrupted": "Turno interrompido. Confira o PC.",
+    "failed": "O turno falhou. Confira o PC antes de tentar de novo.",
+}
+
+
+async def show_status(update, context, tid):
+    state, answer = await context.bot_data["desktop"].status(update.effective_user.id, tid)
+    context.user_data.pop("target", None)
+    buttons = [("Abrir conversa", ("read", tid, None, 0))]
+    if state in ("unknown", "uncertain"):
+        pending = context.bot_data["desktop"].outbox.pending(tid)
+        if pending:
+            buttons.append(("Revisar recibo local", ("review", tid, pending.client_id)))
+    if state in ("queued", "running", "uncertain", "unknown"):
+        buttons.insert(0, ("Consultar envio", ("status", tid)))
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    view = context.user_data.get("link")
+    title = context.user_data.get("active_name")
+    header = ""
+    target = None
+    if view and title and tid == view.thread_id == context.user_data.get("selected"):
+        scope = scope_for(service.gate, owner)
+        route = getattr(service, "route", None)
+        target = pin_target(context, owner)
+        started = time.monotonic()
+        try:
+            limits = await selected_limits(service, owner, scope, view, route)
+        except (DesktopError, OSError, ValueError):
+            limits = None
+        verify_scope(service.gate, owner, scope)
+        if route != getattr(service, "route", None) or target != pin_target(context, owner):
+            raise DesktopError("A conta mudou. Consulte /status novamente.")
+        account = route.title if route else (
+            names(service.gate, owner).get(view.stamp[0], f"Conta {view.number}") +
+            " · " + workspace_label(view.workspace_type))
+        role = "Envio" if route else "Leitura"
+        details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
+                  f"📊 Limites da conta\n{details}")
+        if route:
+            from core.prompt_usage import pin_detail
+            header += "\n\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
+            buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
+        cached = context.bot_data.get("capacity")
+        if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
+            header += "\n\n" + cached[3] + " · última consulta"
+        else:
+            header += "\n\n📊 Saldo geral · consulte /usage"
+        balances = limits.remaining if limits else (None, None)
+    # Reservar espaço para o cabeçalho e a navegação de uma resposta longa.
+    room = 4000 - len(header.encode("utf-16-le")) // 2
+    text, body = result_text(state, answer, limit=min(2900, room) if header else 3300)
+    if header:
+        text = header + ("\n\n" + text if body else "")
+    await panel(update, context, text, buttons + [CHATS, HOME], body=body, limits=bool(header))
+    if target:
+        await recheck_pin(context, owner, target)
+        await refresh_pin(context, owner, target=target, started=started, balances=balances)
+        if (state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
+                and pin_target(context, owner) == target and uses_priority(service, owner, view)):
+            current = context.user_data["link"]
+            try:
+                notice = await auto_switch(context, owner, current, interaction=context.bot_data.get("interaction"))
+            except (DesktopError, OSError):
+                logger.warning("Prioridade a verificar no próximo pedido.")
+                return
+            if notice:
+                await send_panel(context.bot, notice + "\n\nUse /refresh para continuar.", chat_id=owner,
+                                 protect_content=not copy_allowed(service.gate, owner))
+
+
+def result_text(state, answer, *, limit=3300):
+    if not answer:
+        return "📨 Situação do envio\n\n" + STATUS[state], None
+    parts = body_pages([("Codex", answer)], limit)
+    first = next(parts)
+    suffix = "\n\nUse /refresh para ler as demais partes." if next(parts, None) else ""
+    return first.text + suffix, first
+
+
+async def receive_reply(service, user_id, tid, client_id, message):
+    """Uma resposta, apenas para o envio confirmado no chat privado. Nunca varrer outras conversas."""
+    try:
+        async with asyncio.timeout(150):
+            while True:
+                await asyncio.sleep(5)
+                state, answer = await service.status(user_id, tid, client_id)
+                if state == "none":
+                    return
+                if state in ("completed", "failed", "interrupted"):
+                    if service.gate.paired_user_id() == user_id:
+                        from bot.prompt_panel import meter_for
+                        meter = meter_for(service, client_id)
+                        summary = "\n\n" + meter.text() if meter and (meter.previous or meter.live) else ""
+                        text, body = result_text(state, answer)
+                        if meter and meter.live and meter.tid == tid and body is not None:
+                            security.policy.require()
+                            protect = not copy_allowed(service.gate, user_id)
+                            # Remover o resumo transitório da confirmação, inclusive com cópia bloqueada.
+                            try:
+                                if protect == bool(getattr(message, "has_protected_content", None)):
+                                    await edit(message, "✅ Resposta recebida" + summary,
+                                               gate=service.gate, owner=user_id)
+                            except Exception:
+                                logger.warning("Não foi possível encerrar o painel ao vivo.")
+                            security.policy.require()
+                            if service.gate.paired_user_id() != user_id:
+                                return
+                            protect = not copy_allowed(service.gate, user_id)
+                            if not await reply_rich(message, rich_content(text, body), protect):
+                                security.policy.require()
+                                if service.gate.paired_user_id() == user_id:
+                                    await message.reply_text(text, protect_content=not copy_allowed(service.gate, user_id),
+                                                             **styled(text, body=body))
+                            return
+                        if summary:
+                            text = summary.strip() + "\n\n" + text
+                        if body is not None and copy_allowed(service.gate, user_id):
+                            if not await reply_rich(message, rich_content(text, body), False):
+                                await message.reply_text(text, protect_content=False, **styled(text, body=body))
+                            if not getattr(message, "has_protected_content", None):
+                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo." + summary,
+                                           gate=service.gate, owner=user_id)
+                        else:
+                            await edit(message, text, gate=service.gate, owner=user_id, body=body)
+                    return
+    except TimeoutError:
+        return  # /status pode ser consultado depois. Não repetir a escrita.
+    except Exception as exc:
+        logger.warning("Recebimento interrompido (%s)", type(exc).__name__)
+
+
+async def confirm_account(update, context, revision, text, name, notice=None):
+    service = context.bot_data["desktop"]
+    row = service.route
+    if not row or revision.stamp != (row.tag, service.session):
+        raise DesktopError("A seleção mudou. Reabra a conversa.")
+    from core.prompt_usage import title
+    from core.project_access import indicator
+    from core.telegram_settings import live_notice
+    tracking = live_notice(service.gate, update.effective_user.id, row.scope)
+    if service.exclusive(update.effective_user.id, revision.thread_id, enforce=True):
+        notice = "🔒 Conversa exclusiva desta conta"
+    prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
+    return await panel(update, context,
+        f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
+        f"{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
+        "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
+        "Desktop e VS Code podem continuar abertos em outras conversas.",
+        [("Enviar e receber esta resposta", ("send_reply", revision, text)),
+         ("Enviar e consultar manualmente", ("send", revision, text)),
+         ("Cancelar", ("read", revision.thread_id, None, 0))])
+
+
+async def dispatch(update, context):
+    context.bot_data["interaction"] = object()
+    query = update.callback_query
+    user_id = update.effective_user.id
+    if query:
+        context.user_data.pop("topic_search", None)
+    if query and query.data == "nav:capacity":
+        from core.telegram_settings import THRESHOLDS, capacity_threshold
+        await query.answer()
+        gate = context.bot_data["desktop"].gate
+        scope = scope_for(gate, user_id)
+        context.user_data.pop("target", None)
+        current = capacity_threshold(gate, user_id, scope)
+        return await panel(update, context, "🔔 Capacidade utilizável\n\nAvisar quando 5h ou semanal chegar "
+                           "ao percentual escolhido. Requer alertas do Desktop ativos e leituras completas.",
+                           [(("✓ " if v == current else "") + (f"{v}%" if v else "Desativado"),
+                             ("capacity_set", scope, v)) for v in THRESHOLDS] + [HOME])
+    if query and isinstance(query.data, str) and query.data.startswith("ga:") and "forum" in context.bot_data:
+        from bot.group_commands import choose
+        await query.answer()
+        context.user_data.pop("editing_deadline", None)
+        context.user_data.pop("editing_alias", None)
+        _, chat, topic, version = query.data.split(":")
+        return await choose(update, context, int(chat), int(topic), version)
+    if query and isinstance(query.data, str) and query.data.startswith("migrate:") and "forum" in context.bot_data:
+        from bot.group_migration import open_notice
+        await query.answer()
+        context.user_data.pop("editing_deadline", None)
+        context.user_data.pop("editing_alias", None)
+        return await open_notice(update, context, query.data)
+    if query and isinstance(query.data, str) and query.data.startswith("origin:") and "forum" in context.bot_data:
+        from bot.topic_origin import respond
+        await query.answer()
+        context.user_data.pop("target", None)
+        result = await respond(context.bot_data["forum"], user_id, query.data)
+        return await panel(update, context, result, [HOME])
+    if query and isinstance(query.data, str) and query.data.startswith("suggest:"):
+        from bot.topic_sync import respond
+        await query.answer()
+        context.user_data.pop("target", None)
+        result = await respond(context.bot_data["forum"], user_id, query.data)
+        return await panel(update, context, result, [HOME])
+    if query and isinstance(query.data, str) and query.data.startswith("alert:"):
+        await query.answer()
+        return await open_alert(update, context, panel, query.data)
+    if query:
+        value = await take_action(update, context)
+        if not value:
+            return
+        action, *args = value
+        service = context.bot_data["desktop"]
+        if action == "security" or (security.policy.level and action in ("set_copy", "set_alert_previews")):
+            from core.project_access import indicator
+            return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
+                               indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+        if action == "resets":
+            from bot.reset_panel import show
+            return await show(update, context, panel, *args)
+        if action in ("privacy_alerts", "privacy_monitor"):
+            return await show_privacy(update, context, action.removeprefix("privacy_"))
+        if action == "live_summaries":
+            from core.telegram_settings import set_live_summaries
+            set_live_summaries(service.gate, user_id, *args)
+            return await show_privacy(update, context, "monitor")
+        if action == "monitor":
+            from core.telegram_settings import set_monitor
+            set_monitor(service.gate, user_id, *args)
+            return await show_privacy(update, context, "monitor")
+        if action == "capacity_set":
+            from core.telegram_settings import capacity_threshold
+            value = capacity_threshold(service.gate, user_id, *args)
+            return await panel(update, context, f"🔔 Alerta geral · {value}%" if value else
+                               "Alerta geral desativado.", [HOME])
+        if action == "order":
+            action, priority = args
+            context.bot_data["account_order"] = scope_for(service.gate, user_id), priority
+            args = []
+        if action == "group_account" and "forum" in context.bot_data:
+            from bot.group_commands import choose
+            return await choose(update, context, *args)
+        if action.startswith("topics") and "forum" in context.bot_data:
+            return await context.bot_data["forum"].menu(update, context, action, *args)
+        if action == "model":
+            from bot.prompt_panel import selector
+            return await selector(context, user_id, action=args, update=update)
+        if action == "changes":
+            from pathlib import Path
+            releases = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
+            index = args[0] if args else 0
+            title, body = releases[index].strip().split("\n", 1)
+            badge = "✨ Última versão" if not index else "📖 Histórico"
+            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + body.strip().replace("- ", "• ").replace("\n", "\n\n")
+            buttons = [(label, ("changes", i)) for label, i in
+                       (("⬅️ Mais recente", index-1), ("Anterior ➡️", index+1)) if 0 <= i < len(releases)]
+            return await panel(update, context, text, buttons + [HOME])
+        if action == "home":
+            return await show_home(update, context)
+        if action == "alert_page":
+            return await open_alert(update, context, panel, *args)
+        if action == "set_alert_previews":
+            set_alert_previews(service.gate, user_id, *args)
+            return await show_privacy(update, context, "alerts")
+        if action in ("privacy", "set_copy", "set_restore", "set_alerts"):
+            if action == "set_alerts":
+                set_alerts(service.gate, user_id, *args)
+                await stop_alerts(context.application)
+                if args[1]:
+                    start_alerts(context.application)
+            if action == "set_restore":
+                remember(context, user_id, scope=args[0], enabled=args[1])
+            if action == "set_copy":
+                set_copy(service.gate, user_id, *args)
+                await refresh_pin(context, user_id)
+            return await show_privacy(update, context, "alerts" if action == "set_alerts" else None)
+        if action == "help":
+            return await show_help(update, context)
+        if action in ("current", "active_status"):
+            tid = context.user_data.get("selected")
+            if not tid:
+                return await show_chats(update, context)
+            if action == "active_status":
+                return await show_status(update, context, tid)
+            return await show_history(update, context, tid)
+        if action == "deadlines":
+            return await show_aliases(update, context, panel, *args, deadlines=True)
+        if action == "deadline":
+            return await deadline_menu(update, context, panel, *args)
+        if action == "aliases":
+            return await show_aliases(update, context, panel, *args)
+        if action == "alias_edit":
+            return await start_alias(update, context, panel, *args)
+        if action == "alias_remove":
+            return await finish_alias(update, context, panel, *args)
+        if action == "login_options":
+            return await show_login_options(update, context, panel, args[0])
+        if action == "enroll":
+            return await usage_command(update, context, enrollment_scope=args[0], destination=args[1])
+        if action == "exclusive" and isinstance(service, AccountDesktop):
+            from bot.exclusive import menu
+            return await menu(update, context, *args)
+        if action == "priority" and isinstance(service, AccountDesktop):
+            return await priority_setting(update, context, panel, *args)
+        if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):
+            return await switch_setting(update, context, panel, action, *args)
+        if action == "permissions" and isinstance(service, AccountDesktop):
+            return await show_routes(update, context, args[0], panel, permissions=True)
+        if action == "list":
+            return await show_chats(update, context, *args)
+        if action == "read":
+            return await show_history(update, context, *args)
+        if action in ("free_pc", "confirm_pc", "check_pc", "assist_pc", "restore_pc"):
+            return await handle_release(update, context, action, args, panel)
+        if action == "lifecycle" and isinstance(service, AccountDesktop):
+            from bot.account_lifecycle import manage_accounts
+            return await manage_accounts(update, context, panel, *args)
+        if action == "account_options" and isinstance(service, AccountDesktop):
+            from bot.conversation_accounts import account_options
+            return await account_options(update, context, panel, *args)
+        if action == "accounts":
+            return await show_accounts(update, context, *args)
+        if action in ("charts", "chart"):
+            from bot.usage_charts import charts
+            return await charts(update, context, panel, *args)
+        if action == "usage":
+            return await usage_command(update, context, mode=args[0] if args else None)
+        if action in ("permission", "choose"):
+            return await handle_route(update, context, action, args, panel)
+        if action == "select":
+            number = await context.bot_data["desktop"].select(user_id, args[0])
+            remember(context, user_id)
+            previous = context.user_data.get("link")
+            context.user_data.pop("target", None)
+            buttons = [("Conversas", ("list", None))]
+            if previous:
+                buttons.insert(0, ("Verificar conversa original", ("read", previous.thread_id, None, 0, previous)))
+            kind = workspace_label(args[0].workspace_type)
+            label = names(service.gate, user_id).get(args[0].active, f"Conta {number}")
+            return await panel(update, context, f"✅ {label} selecionada · {kind}\n\n"
+                               "O histórico só será aberto se o Codex permitir.", buttons)
+        if action == "review":
+            return await panel(update, context,
+                "🧾 Revisar recibo\n\nConfira no PC se o envio saiu da fila e se a execução acabou. "
+                "Encerrar o recibo libera novos envios e não altera a conversa. "
+                "Repetir o mesmo pedido pode duplicar o trabalho.",
+                [("Voltar", ("status", args[0])), ("Conferi no PC, encerrar recibo", ("release", *args))])
+        if action == "release":
+            await context.bot_data["desktop"].acknowledge(user_id, *args)
+            return await panel(update, context, "✅ Recibo local encerrado\n\nNenhum pedido reenviado.",
+                               [("Atualizar", ("read", args[0], None, 0))])
+        if action == "status":
+            return await show_status(update, context, *args)
+        if action in ("send", "send_reply"):
+            # Descartar a confirmação antes do primeiro I/O mutável. Não repetir em caso de dúvida.
+            revision, text = args
+            name = context.user_data.get("active_name")
+            context.user_data.clear()
+            context.user_data["active_name"] = name
+            context.user_data["selected"] = revision.thread_id
+            context.user_data["link"] = revision
+            service = context.bot_data["desktop"]
+            if isinstance(service, AccountDesktop):
+                row = service.route
+                if not row or revision.method != "turn/start" or row.tag != revision.stamp[0]:
+                    raise DesktopError("Conta alterada. Abra /accounts.")
+                notice = await auto_switch(context, user_id, revision)
+                if notice:
+                    return await confirm_account(update, context, context.user_data["link"], text,
+                                                 context.user_data["active_name"], notice)
+                message = await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
+                                      "A primeira verificação do Codex pode levar até 2 min 30 s.")
+                checking = context.user_data["panel"]
+
+                async def on_busy(notice):
+                    # Uma resposta tardia não deve invalidar um painel mais recente.
+                    if context.user_data.get("panel") is not checking:
+                        return await edit(message, notice, gate=service.gate, owner=user_id)
+                    await recheck_pin(context, user_id, pin_target(context, user_id))
+                    if context.user_data.get("panel") is not checking:
+                        return
+                    await refresh_pin(context, user_id)
+                    if context.user_data.get("panel") is not checking:
+                        return
+                    await panel(update, context, notice, [
+                        ("Atualizar conversa", ("read", revision.thread_id, None, 0, revision)),
+                        ("Escolher outra conversa", ("list", None)),
+                    ])
+
+                track(context, send_selected(service, user_id, row, revision, text, message,
+                                             action == "send_reply", receive_reply, on_busy, context,
+                                             context.bot_data["interaction"]))
+                return
+            client_id = await service.send(user_id, revision, text)
+            notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
+            if action == "send_reply":
+                notice += "\nAguardando esta resposta por até 2 min 30 s."
+            message = await panel(update, context, notice, [("Consultar envio", ("status", revision.thread_id))])
+            if action == "send_reply":
+                tasks = context.bot_data.setdefault("reply_tasks", set())
+                task = asyncio.create_task(receive_reply(service, user_id, revision.thread_id, client_id, message))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+            return
+        return
+
+    text = update.message.text or ""
+    cmd = text.split(maxsplit=1)[0].split("@")[0].lower() if text.strip() else ""
+    ready_at = context.bot_data.get("ready_at")
+    if ready_at and not cmd.startswith("/") and update.message.date.timestamp() <= ready_at:
+        return await panel(update, context, "🔄 Nada enviado\n\nMensagem anterior à inicialização. Confira /status.", [CHATS, HOME])
+    search = context.user_data.pop("topic_search", None)
+    if search and not cmd.startswith("/"):
+        key, proof, until = search
+        context.user_data.pop("panel", None)
+        if time.monotonic() > until:
+            raise DesktopError("Pesquisa expirada. Nada enviado ao Codex.")
+        from bot.topic_directory import Browse
+        action = "topics_dir_query" if isinstance(proof, Browse) else "topics_pick_query"
+        return await context.bot_data["forum"].menu(update, context, action, key, proof, text.strip())
+    deadline = context.user_data.pop("editing_deadline", None)
+    if deadline and not cmd.startswith("/"):
+        context.user_data.pop("panel", None)
+        context.user_data.pop("target", None)
+        if time.monotonic() > deadline[-1]:
+            return await panel(update, context, "⌛ Prazo de edição expirado. Nada enviado ao Codex.", [ACCOUNTS])
+        return await finish_deadline(update, context, panel, *deadline[:-1], text)
+    editing = context.user_data.pop("editing_alias", None)
+    if editing and not cmd.startswith("/"):
+        scope, row, expires = editing
+        context.user_data.pop("panel", None)
+        context.user_data.pop("target", None)
+        if time.monotonic() > expires:
+            return await panel(update, context, "⌛ Edição encerrada\n\nEscolha a conta novamente. Nada enviado ao Codex.",
+                               [ACCOUNTS, HOME])
+        return await finish_alias(update, context, panel, scope, row, text)
+    if cmd == "/topicos" and "forum" in context.bot_data:
+        return await context.bot_data["forum"].menu(update, context)
+    if cmd == "/model":
+        from bot.prompt_panel import selector
+        return await selector(context, user_id, update=update)
+    if cmd == "/seguranca":
+        from core.project_access import indicator
+        return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
+                           indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+    if cmd == "/resets":
+        from bot.reset_panel import show
+        return await show(update, context, panel)
+    if cmd == "/consumo":
+        from bot.usage_charts import charts
+        return await charts(update, context, panel)
+    if cmd == "/accounts":
+        return await show_accounts(update, context)
+    if cmd == "/help":
+        context.user_data.pop("target", None)
+        return await show_help(update, context)
+    if cmd in ("/start", "/menu"):
+        return await show_home(update, context)
+    if cmd == "/chats":
+        return await show_chats(update, context)
+    tid = context.user_data.get("selected")
+    if cmd == "/status" and tid:
+        return await show_status(update, context, tid)
+    if cmd in ("/refresh", "/history") and tid:
+        return await show_history(update, context, tid)
+    if cmd.startswith("/") or not text.strip():
+        return await panel(update, context, "💬 Escolha uma conversa\n\nAbra o histórico para continuar ou atualizar.",
+                           [CHATS, HOME])
+    target = context.user_data.pop("target", None)
+    if not target:
+        target = await fresh_target(update, context, user_id)
+    if not target or time.monotonic() - target[2] > PAGE_TTL:
+        service = context.bot_data["desktop"]
+        if isinstance(service, AccountDesktop) and tid:
+            if not service.route:
+                return await panel(update, context, "👤 Nada enviado\n\nEscolha a conta para continuar esta conversa.",
+                                   [("Escolher conta de envio", ("accounts",))])
+            return await panel(update, context, "🔄 Nada enviado\n\nAtualize a conversa antes de digitar de novo.",
+                               [("Atualizar disponibilidade", ("read", tid, None, 0))])
+        return await panel(update, context, "💬 Nada enviado\n\nAbra uma conversa e confira a conta antes de digitar.", [CHATS, HOME])
+    revision, name, _ = target
+    service = context.bot_data["desktop"]
+    if isinstance(service, AccountDesktop):
+        notice = await auto_switch(context, user_id, revision)
+        if notice:
+            revision, name = context.user_data["link"], context.user_data["active_name"]
+        return await confirm_account(update, context, revision, text, name, notice)
+    label = names(service.gate, user_id).get(revision.stamp[0], f"Conta {revision.number}")
+    await panel(update, context,
+                f"📨 Enviar à {label} · {workspace_label(revision.workspace_type)} · {name[:70]}?\n"
+                "O Codex usará o histórico original quando a conversa estiver livre ou for reaberta no PC. "
+                "Confira o texto acima e mantenha esta conta ativa até a conclusão.",
+                [("Enviar e receber esta resposta", ("send_reply", revision, text)),
+                 ("Enviar e consultar manualmente", ("send", revision, text)),
+                 ("Cancelar", ("read", tid, None, 0))])
+
+
+async def safe_dispatch(update, context):
+    try:
+        await dispatch(update, context)
+    except Exception as exc:
+        context.user_data.pop("target", None)
+        context.user_data.pop("panel", None)
+        logger.warning("Operação do Desktop não concluída (%s)", type(exc).__name__)
+        notice = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a operação local."
+        text = "⚠️ Não foi possível concluir\n\n" + notice + "\n\nConfira /status antes de repetir qualquer envio."
+        gate = context.bot_data["desktop"].gate
+        protect = not copy_allowed(gate, update.effective_user.id)
+        if not await reply_rich(update.effective_message, rich_content(text), protect):
+            await update.effective_message.reply_text(text, protect_content=protect, **styled(text))
+
+
+def build_desktop_application(token, desktop):
+    # Atualizações em série evitam que dois toques consumam a mesma confirmação.
+    from bot.security import SecureBot, screen
+    app = Application.builder().bot(SecureBot(token)).concurrent_updates(False).build()
+    app.add_handler(TypeHandler(Update, screen), group=-3)
+    app.bot_data["desktop"] = desktop
+    app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
+                                        if c.command not in ("topicos", "model") or isinstance(desktop, AccountDesktop)]
+    app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
+    if isinstance(desktop, AccountDesktop) and desktop.allow_input:
+        forum = app.bot_data["forum"] = Forum(app.bot, desktop)
+        from bot.topic_sync import schedule
+        schedule(app, forum)
+        from bot.history_audit import schedule as schedule_history
+        schedule_history(app, forum)
+        app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
+        app.add_handler(CommandHandler("topicos", safe_dispatch))
+    app.add_handler(TypeHandler(Update, authorize), group=-1)
+    from bot.project_review import decide
+    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no)$"))
+    app.add_handler(CommandHandler(["usage", "quota"], usage_command))
+    app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
+    app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
+    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
+    async def stop_replies(application):
+        history = application.bot_data.pop("history_task", None)
+        if history:
+            history.cancel()
+            await asyncio.gather(history, return_exceptions=True)
+        await stop_alerts(application)
+        stats = application.bot_data.pop("stats_task", None)
+        if stats:
+            stats.cancel()
+            await asyncio.gather(stats, return_exceptions=True)
+        tasks = list(application.bot_data.get("reply_tasks", ()))
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if isinstance(desktop, AccountDesktop):
+            await desktop.stop_worker()
+
+    app.post_stop = stop_replies
+    return app

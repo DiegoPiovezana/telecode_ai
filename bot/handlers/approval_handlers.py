@@ -19,13 +19,10 @@ class ApprovalManager:
 
     async def handle_server_request(self, request_id: str, method: str, params: Dict[str, Any]) -> None:
         """Encaminha solicitações do servidor ao Telegram."""
-        state = Config.load_state()
-        authorized_users = [state["owner_user_id"]] if state.get("owner_user_id") else []
-        if not authorized_users:
-            logger.warning("Nenhum usuário autorizado para receber a solicitação.")
+        target_user = Config.get_owner_chat_id()
+        if not target_user:
+            logger.warning("Nenhum usuário pareado para receber a solicitação.")
             return
-
-        target_user = authorized_users[0]
 
         if method in ("item/commandExecution/requestApproval", "commandExecutionRequestApproval", "execCommandApproval"):
             cmd = params.get("command") or params.get("cmd") or "Comando desconhecido"

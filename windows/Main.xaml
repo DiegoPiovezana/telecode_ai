@@ -1,0 +1,418 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Telecode AI" Width="850" Height="610" MinWidth="820" MinHeight="600"
+    WindowStartupLocation="CenterScreen" Background="#F5F7FB" FontFamily="Segoe UI" FontSize="14" Foreground="#14243E">
+  <Window.Resources>
+    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="23"/></Style>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#475970"/><Setter Property="Margin" Value="0,0,0,14"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Padding" Value="19,13"/><Setter Property="Margin" Value="0,0,0,14"/>
+      <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="BorderBrush" Value="#DDE4ED"/><Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#E2EAF3"/><Setter Property="Foreground" Value="#183553"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="15,9"/>
+      <Setter Property="Margin" Value="0,0,8,5"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.80"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="0.82"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#00695F"/><Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style TargetType="CheckBox"><Setter Property="Margin" Value="0,6,0,9"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  </Window.Resources>
+  <Grid Background="#F5F7FB">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Background="#10233B" Padding="24,30">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,45">
+            <Image Name="AppLogo" Width="42" Height="42" Source="{Binding}" Stretch="Uniform"
+                   UseLayoutRounding="True" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock Text="Telecode AI" FontWeight="SemiBold" Foreground="White" FontSize="21" VerticalAlignment="Center" Margin="11,0,0,2" LineHeight="30"/>
+          </StackPanel>
+          <TextBlock Name="Section" Text="CONFIGURAÇÃO" Foreground="#8EA9C9" FontSize="11" FontWeight="Bold" Margin="0,0,0,14"/>
+          <StackPanel Name="Menu">
+            <Button Name="GoHome" Content="Meu bot"/>
+            <Button Name="GoAccounts" Content="Contas e tópicos"/>
+            <Button Name="GoCharts" Content="Consumo"/>
+            <Button Name="GoSecurity" Content="Segurança"/>
+            <Button Name="GoVersions" Content="Atualizações"/>
+          </StackPanel>
+          <TextBlock Name="Nav" Foreground="#EAF2FF" FontSize="15" LineHeight="34"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock Text="Windows  ·  x64" Foreground="#A1B6CE" FontSize="12"/>
+          <TextBlock Name="Version" Foreground="#A1B6CE" FontSize="12"/>
+        </StackPanel>
+        <Grid/>
+      </DockPanel>
+    </Border>
+    <DockPanel Grid.Column="1" Margin="30,24,26,18">
+      <StackPanel DockPanel.Dock="Bottom">
+        <ProgressBar Name="Working" Height="3" IsIndeterminate="True" Foreground="#00866E" Visibility="Hidden"/>
+        <Border CornerRadius="8" Background="#E5EEF6" Margin="0,7,0,0" Padding="13,9">
+          <TextBlock Name="Status" FontSize="13" Foreground="#26455F" LineHeight="19"/>
+        </Border>
+      </StackPanel>
+      <ScrollViewer Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Name="Pages" Margin="0,0,5,0">
+          <StackPanel Name="Bot">
+            <TextBlock Style="{StaticResource Heading}" Text="Conecte seu próprio bot"/>
+            <Button Name="Import" HorizontalAlignment="Left" Margin="0,12,0,8" Content="Migrar do script neste PC   →"/>
+            <TextBlock Style="{StaticResource Note}" Text="Você vai usar seu Telegram para acessar as conversas do Codex deste computador."/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="1   Crie um bot no Telegram" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <TextBlock Style="{StaticResource Note}" Text="No @BotFather, envie /newbot e escolha o nome e o usuário. Use um bot exclusivo, sem webhook ou outra instalação ativa."/>
+                <Button Name="Father" HorizontalAlignment="Left" Content="Abrir BotFather ↗"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="2   Cole o token recebido" FontWeight="SemiBold"/>
+                <PasswordBox Name="Token" PasswordChar="●" Padding="10,8" Margin="0,10" BorderBrush="#AEC0D2" MaxLength="160"/>
+                <TextBlock Style="{StaticResource Note}" Text="O Windows protege a chave no seu perfil. Não a compartilhe."/>
+                <Button Name="Verify" Style="{StaticResource Primary}" HorizontalAlignment="Left" Content="Verificar bot   →"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="Pair">
+            <TextBlock Style="{StaticResource Heading}" Text="Vincule seu Telegram"/>
+            <TextBlock Name="BotName" FontSize="17" FontWeight="SemiBold" Foreground="#00695F" Margin="0,4,0,23"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Text="Confirme sua identidade neste PC" Margin="0,0,0,8"/>
+                <TextBlock Style="{StaticResource Note}" Text="Mantenha o Codex Desktop aberto e conectado. Abra o link pessoal e toque em Iniciar no Telegram em até dois minutos."/>
+                <TextBlock Style="{StaticResource Note}" Text="Confira o ID do seu Telegram e a conta do Codex na janela de confirmação. O link expira e deve ficar só com você."/>
+                <WrapPanel><Button Name="Connect" Style="{StaticResource Primary}" Content="Abrir Telegram e vincular ↗"/><Button Name="Back" Content="Voltar"/></WrapPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="Project">
+            <TextBlock Style="{StaticResource Heading}" Text="Defina o acesso ao Codex"/>
+            <TextBlock Style="{StaticResource Note}" Text="O bot ficará restrito à pasta escolhida. Autorize cada conta de envio em /accounts, com confirmação no computador."/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Pasta do projeto" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <DockPanel Margin="0,0,0,10">
+                  <Button Name="Browse" DockPanel.Dock="Right" Content="Escolher…" Margin="8,0,0,0"/>
+                  <TextBox Name="Folder" Padding="9,7" VerticalContentAlignment="Center" BorderBrush="#AEC0D2"/>
+                </DockPanel>
+                <CheckBox Name="Input" Content="Permitir envios confirmados e tópicos privados"/>
+                <CheckBox Name="Startup" Content="Iniciar na bandeja ao entrar no Windows"/>
+                <CheckBox Name="Auto" IsChecked="True" Content="Atualizar automaticamente quando o bot estiver livre"/>
+                <CheckBox Name="Hooks" Content="Configurar hooks de atenção do Codex para este projeto"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Text="Opcional. Os hooks registram apenas sinais técnicos de perguntas e aprovações. Revise-os no Codex antes de confiar."/>
+              </StackPanel>
+            </Border>
+            <WrapPanel><Button Name="Save" Style="{StaticResource Primary}" Content="Salvar e iniciar"/><Button Name="Cancel" Content="Cancelar"/></WrapPanel>
+          </StackPanel>
+          <StackPanel Name="Accounts">
+            <TextBlock Style="{StaticResource Heading}" Text="Contas e tópicos"/>
+            <DockPanel Margin="0,0,0,8">
+              <Button DockPanel.Dock="Right" Name="Reload" Content="Atualizar" Margin="0"/>
+              <TextBlock Name="Counts" VerticalAlignment="Center" Foreground="#475970"/>
+            </DockPanel>
+            <TabControl Name="ManageTabs" Background="#F5F7FB" BorderThickness="0" Padding="0,12,0,0">
+              <TabItem Header="Contas" Padding="20,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Conta cadastrada"/>
+                    <ComboBox Name="AccountList" Margin="0,6,0,6" Padding="8" DisplayMemberPath="Title"/>
+                    <TextBlock Name="Details" Foreground="#475970" Margin="0,0,0,8"/>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Name="Rename" Content="Salvar apelido" Margin="8,0,0,0"/>
+                      <TextBox Name="Alias" MaxLength="20" Padding="8" ToolTip="Deixe em branco para remover o apelido"/>
+                    </DockPanel>
+                    <WrapPanel Margin="0,10,0,0">
+                      <Button Name="ExclusivePrivate" Content="Conversa exclusiva" ToolTip="Criar ou abrir a conversa privada fixa desta conta"/>
+                      <Button Name="PrivatePriority" Content="Prioridade da conversa" Visibility="Collapsed"/>
+                      <Button Name="SelectPrivate" Content="Usar no privado" Style="{StaticResource Primary}"/>
+                      <Button Name="Grant" Content="Autorizar envio"/>
+                      <Button Name="ArchiveAccount" Content="Arquivar"/>
+                      <Button Name="ForgetAccount" Content="Remover" Foreground="#932F41"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Prazo de consumo da conta selecionada"/>
+                    <DockPanel Margin="0,7,0,4">
+                      <ComboBox Name="DeadlineMode" DockPanel.Dock="Left" Padding="7" Width="165">
+                        <ComboBoxItem Content="Renovação real"/>
+                        <ComboBoxItem Content="Data fixa"/>
+                        <ComboBoxItem Content="Antecipar sempre"/>
+                      </ComboBox>
+                      <Button DockPanel.Dock="Right" Name="SaveDeadline" Content="Salvar prazo" Margin="0"/>
+                      <TextBox Name="Deadline" MaxLength="16" Padding="7" Margin="8,0"/>
+                    </DockPanel>
+                    <TextBlock Name="DeadlineHint" FontSize="12" Foreground="#475970"/>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Adicionar ou reconectar"/>
+                    <DockPanel Margin="0,6,0,0">
+                      <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Conectar" Margin="8,0,0,0"/>
+                      <ComboBox Name="Browser" DisplayMemberPath="name" Padding="8"/>
+                    </DockPanel>
+                  </StackPanel></Border>
+                  <Button Name="Switch" HorizontalAlignment="Left" Content="Troca automática"/>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="Limites" Padding="20,8">
+                <StackPanel>
+                  <DockPanel Margin="0,4,0,8">
+                    <Button Name="SaveThreshold" Content="Salvar" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                    <TextBlock Text="Alerta de capacidade" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <ComboBox Name="Threshold" SelectedIndex="2" Padding="5">
+                      <ComboBoxItem Content="Desativado"/><ComboBoxItem Content="10%"/>
+                      <ComboBoxItem Content="20%"/><ComboBoxItem Content="30%"/>
+                      <ComboBoxItem Content="40%"/><ComboBoxItem Content="50%"/>
+                    </ComboBox>
+                  </DockPanel>
+                  <TextBlock Name="QuotaTime" Style="{StaticResource Note}"/>
+                  <StackPanel Name="QuotaRows"/>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="Tópicos" Padding="20,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Name="Topics" FontWeight="SemiBold"/>
+                    <ComboBox Name="GroupList" DisplayMemberPath="name" Padding="7" Margin="0,6,0,2"/>
+                    <TextBlock Name="TopicHelp" Style="{StaticResource Note}" Margin="0,6,0,8"/>
+                    <DockPanel>
+                      <Button Name="GroupAction" DockPanel.Dock="Right" Content="Vincular grupo" Margin="8,0,0,0"/>
+                      <TextBox Name="GroupId" MaxLength="19" Padding="8" ToolTip="ID negativo do grupo"/>
+                    </DockPanel>
+                  </StackPanel></Border>
+                  <StackPanel Name="TopicTools">
+                    <Border Style="{StaticResource Card}"><StackPanel>
+                      <TextBlock Text="Conta de envio · aplique para usar como padrão" FontWeight="SemiBold"/>
+                      <ComboBox Name="TopicAccount" DisplayMemberPath="Title" Padding="7" Margin="0,6,0,10"/>
+                      <StackPanel Name="SyncTools">
+                        <Button Name="ExclusiveTopic" HorizontalAlignment="Left" Content="Criar ou vincular tópico exclusivo" Margin="0,0,0,10"/>
+                        <TextBlock Name="SyncLabel" Style="{StaticResource Note}" Margin="0,0,0,6"/>
+                        <TextBlock Text="Codex → Telegram" Margin="0,0,0,4"/>
+                        <ComboBox Name="SyncMode" Padding="7" Margin="0,0,0,8">
+                          <ComboBoxItem Content="Assistida · perguntar no privado"/>
+                          <ComboBoxItem Content="Automática · criar tópicos"/>
+                          <ComboBoxItem Content="Manual"/>
+                        </ComboBox>
+                        <TextBlock Text="Telegram → Codex" Margin="0,0,0,4"/>
+                        <DockPanel Margin="0,0,0,12">
+                          <Button DockPanel.Dock="Right" Name="SaveSync" Content="Aplicar ao grupo" Margin="8,0,0,0"/>
+                          <ComboBox Name="ReverseMode" Padding="7">
+                            <ComboBoxItem Content="Assistida · perguntar no privado"/>
+                            <ComboBoxItem Content="Automática · criar conversas"/>
+                            <ComboBoxItem Content="Manual"/>
+                          </ComboBox>
+                        </DockPanel>
+                        <TextBlock Name="ImportStatus" Style="{StaticResource Note}"/>
+                        <WrapPanel Margin="0,0,0,12">
+                          <Button Name="ImportAll" Content="Importar conversas existentes"/>
+                          <Button Name="ReserveImport" Visibility="Collapsed" Content="Criar tópicos bloqueados" Margin="6,0,0,0"/>
+                          <Button Name="SkipImport" Content="Ignorar item" Margin="6,0,0,0"/>
+                          <Button Name="CancelImport" Content="Cancelar importação" Margin="6,0,0,0"/>
+                        </WrapPanel>
+                      </StackPanel>
+                      <TextBlock Text="Pesquisar conversas pelo título" FontWeight="SemiBold"/>
+                      <DockPanel Margin="0,6,0,6">
+                        <Button DockPanel.Dock="Right" Name="Chats" Content="Pesquisar" Margin="8,0,0,0"/>
+                        <TextBox Name="ChatQuery" MaxLength="120" Padding="7" ToolTip="Em branco para listar as recentes"/>
+                      </DockPanel>
+                      <TextBlock Name="Picked" Style="{StaticResource Note}" Margin="0,0,0,6"/>
+                      <ListBox Name="ChatList" SelectionMode="Multiple" DisplayMemberPath="name" MaxHeight="165" MinHeight="40" Padding="4"/>
+                      <Button Name="More" Content="Mais conversas" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                      <Button Name="CreateTopic" Style="{StaticResource Primary}" Content="Criar tópico com o nome da conversa" HorizontalAlignment="Left" Margin="0,10,0,8"/>
+                      <StackPanel Name="ExistingTopic">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Name="Attach" Content="Vincular tópico existente" Margin="8,0,0,0"/>
+                        <TextBox Name="TopicId" MaxLength="10" Padding="7" ToolTip="Número do tópico existente"/>
+                      </DockPanel>
+                      <TextBlock Text="Para um tópico existente, informe o número do tópico." FontSize="12"/>
+                      </StackPanel>
+                    </StackPanel></Border>
+                    <Border Style="{StaticResource Card}"><StackPanel>
+                      <TextBlock Name="LinkedTopics" Text="Tópicos vinculados" FontWeight="SemiBold"/>
+                      <ComboBox Name="TopicList" DisplayMemberPath="name" Padding="7" Margin="0,6,0,10"/>
+                      <WrapPanel><Button Name="RecoverTopic" Visibility="Collapsed" Content="Recuperar histórico"/><Button Name="TopicPriority" Content="Prioridade automática"/><Button Name="Change" Content="Usar conta escolhida"/><Button Name="Detach" Content="Desvincular tópico"/></WrapPanel>
+                    </StackPanel></Border>
+                  </StackPanel>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="Modelo" Padding="14,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Modelo e esforço por conversa"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Escolha a conta para consultar os modelos. A preferência acompanha a conversa e será validada na conta de envio."/>
+                    <ComboBox Name="ModelAccount" DisplayMemberPath="Title" Padding="6" Margin="0,8"/>
+                    <DockPanel>
+                      <Button Name="ModelSearch" DockPanel.Dock="Right" Content="Pesquisar" Margin="8,0,0,0"/>
+                      <TextBox Name="ModelQuery" MaxLength="120" Padding="6" ToolTip="Título da conversa"/>
+                    </DockPanel>
+                    <ListBox Name="ModelChats" DisplayMemberPath="name" MaxHeight="130" MinHeight="42" Margin="0,8"/>
+                    <WrapPanel><Button Name="ModelMore" Content="Mais conversas"/><Button Name="ModelLoad" Content="Consultar modelos"/></WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Name="ModelInfo" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <ComboBox Name="ModelPairs" DisplayMemberPath="name" Padding="6" Margin="0,8"/>
+                    <ComboBox Name="ModelMode" SelectedIndex="0" Padding="6">
+                      <ComboBoxItem Content="Fixar para os envios desta conversa"/>
+                      <ComboBoxItem Content="Somente no próximo envio"/>
+                      <ComboBoxItem Content="Voltar ao padrão do Codex"/>
+                    </ComboBox>
+                    <Button Name="ModelSave" Content="Salvar preferência" Style="{StaticResource Primary}" Margin="0,10,0,0"/>
+                  </StackPanel></Border>
+                </StackPanel>
+              </TabItem>
+            </TabControl>
+          </StackPanel>
+          <StackPanel Name="Versions">
+            <TextBlock Style="{StaticResource Heading}" Text="Atualizações"/>
+            <TextBlock Style="{StaticResource Note}" Name="Installed"/>
+            <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
+              <TextBlock Text="NOVIDADES  ·  ÚLTIMA VERSÃO" FontWeight="Bold" Foreground="#00695F"/>
+              <TextBlock Name="LatestTitle" FontSize="18" FontWeight="SemiBold" Margin="0,6,0,6"/>
+              <TextBlock Name="LatestBody" TextWrapping="Wrap" LineHeight="21"/>
+            </StackPanel></Border>
+            <Expander Header="Histórico de versões" Margin="4,4,4,10">
+              <StackPanel Name="PastVersions"/>
+            </Expander>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock FontWeight="SemiBold" FontSize="16" Text="Atualização automática"/>
+              <CheckBox Name="Automatic" Content="Atualizar quando o bot estiver livre"/>
+              <TextBlock Style="{StaticResource Note}" Text="Com o bot conectado, a verificação ocorre após dois minutos e depois a cada 12 horas. O aplicativo confere a assinatura antes de instalar."/>
+              <Button Name="SaveAuto" HorizontalAlignment="Left" Content="Salvar preferência"/>
+            </StackPanel></Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Name="Result" Text="A verificação manual instala a versão mais recente se o bot estiver livre." Margin="0,0,0,10"/>
+              <Button Name="CheckNow" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Buscar atualização"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <StackPanel Name="Charts">
+            <TextBlock Style="{StaticResource Heading}" Text="Consumo"/>
+            <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
+              <TextBlock Text="PROMPT  ·  TELEGRAM" FontWeight="Bold" Foreground="#00695F"/>
+              <TextBlock Name="PromptLive" Text="Aguardando um envio pelo bot." Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21"/>
+            </StackPanel></Border>
+            <Grid Margin="0,3,0,10">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="0.7*"/></Grid.ColumnDefinitions>
+              <ComboBox Name="ChartMode" Padding="7" Margin="0,0,6,0" SelectedIndex="0">
+                <ComboBoxItem Content="Modelo"/><ComboBoxItem Content="Esforço"/>
+                <ComboBoxItem Content="Modelo + esforço"/><ComboBoxItem Content="Semanas"/>
+                <ComboBoxItem Content="Chats"/><ComboBoxItem Content="Contas"/>
+                <ComboBoxItem Content="Horários"/><ComboBoxItem Content="Cotas"/>
+                <ComboBoxItem Content="Ciclos"/><ComboBoxItem Content="Capacidade"/><ComboBoxItem Content="Metas"/><ComboBoxItem Content="Prompts"/><ComboBoxItem Content="Resets · 90 dias"/><ComboBoxItem Content="Evolução do saldo"/>
+              </ComboBox>
+              <ComboBox Name="ChartAccount" Grid.Column="1" Padding="7" Margin="0,0,6,0" DisplayMemberPath="name"/>
+              <ComboBox Name="ChartDays" Grid.Column="2" Padding="7" SelectedIndex="0">
+                <ComboBoxItem Content="14 dias"/><ComboBoxItem Content="7 dias"/>
+              </ComboBox>
+            </Grid>
+            <WrapPanel>
+              <Button Name="DrawChart" Style="{StaticResource Primary}" Content="Gerar gráfico"/>
+              <Button Name="SaveChart" Content="Salvar PNG" IsEnabled="False"/>
+            </WrapPanel>
+            <Image Name="ChartImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,8,0,0"/>
+          </StackPanel>
+          <StackPanel Name="Security">
+            <TextBlock Style="{StaticResource Heading}" Text="Central de Segurança"/>
+            <Border Background="#102C46" CornerRadius="10" Padding="18,13" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock Text="ACESSO PELO TELEGRAM" Foreground="#74DDD2" FontSize="12" FontWeight="Bold"/>
+                <TextBlock Name="SecurityState" Foreground="White" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,9"/>
+                <WrapPanel>
+                  <Button Name="Pause15" Content="Pausar 15 min"/>
+                  <Button Name="Pause60" Content="Pausar 1 hora"/>
+                  <Button Name="PauseManual" Content="Bloquear até liberar"/>
+                  <Button Name="ResumeAccess" Style="{StaticResource Primary}" Content="Liberar no PC"/>
+                </WrapPanel>
+                <TextBlock Foreground="#CEE3F4" FontSize="13" Margin="0,5,0,0" Text="A pausa preserva o pareamento. Ao voltar, o bot descarta atualizações pendentes do Telegram."/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Nível de proteção" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para o privado e todos os grupos. Mensagens antigas mantêm a proteção original."/>
+                <RadioButton Name="Standard" GroupName="Protection" FontWeight="SemiBold" Content="Padrão"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Usa suas preferências de cópia e prévias."/>
+                <RadioButton Name="Protected" GroupName="Protection" FontWeight="SemiBold" Content="Protegido"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Protege novas mensagens contra cópia e encaminhamento e oculta prévias dos alertas."/>
+                <RadioButton Name="Strict" GroupName="Protection" FontWeight="SemiBold" Content="Restrito"/>
+                <TextBlock Style="{StaticResource Note}" Margin="19,0,0,8" Text="Inclui o nível Protegido. Cada sessão exige liberação no PC e dura até 15 minutos."/>
+                <Button Name="ApplyProtection" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Aplicar nível"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Execução pelo Telegram" FontWeight="SemiBold" FontSize="17"/>
+                <TextBlock Name="ExecutionFolder" Foreground="#126A69" Margin="0,5,0,8"/>
+                <TextBlock Name="ActiveMode" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <ComboBox Name="ProjectMode" Padding="8" Margin="0,0,0,8">
+                  <ComboBoxItem Content="Conversa · somente texto"/>
+                  <ComboBoxItem Content="Análise · listar, pesquisar e ler código"/>
+                  <ComboBoxItem Content="Desenvolvimento · editar e solicitar comandos"/>
+                </ComboBox>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. Edições exigem aprovação no privado. Testes, builds e commits exigem confirmação no PC."/>
+                <Button Name="SaveMode" Style="{StaticResource Primary}" Content="Aplicar ao projeto" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <DockPanel>
+                  <Button Name="ReadAudit" DockPanel.Dock="Right" Content="Atualizar"/>
+                  <TextBlock Text="Auditoria de acessos" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Note}" Text="Últimos 500 eventos em até 30 dias. A identidade confirmada não garante que a ação foi executada."/>
+                <TextBlock Name="AuditTotals" Foreground="#126A69" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                <ListBox Name="Events" Height="200" BorderThickness="0" Background="#F5F8FC" Padding="6"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Credencial da instalação anterior" FontWeight="SemiBold" FontSize="17"/>
+                <TextBlock Style="{StaticResource Note}" Text="Selecione a pasta do script antigo para comparar o .env com o perfil protegido deste Windows. A remoção exige confirmação."/>
+                <Button Name="CleanLegacy" HorizontalAlignment="Left" Content="Verificar pasta antiga…"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="Home">
+            <TextBlock Style="{StaticResource Heading}" Text="Seu Telecode AI"/>
+            <TextBlock Name="Identity" Style="{StaticResource Note}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Name="State" FontWeight="SemiBold" FontSize="17" Foreground="#00695F"/>
+                <TextBlock Name="Destination" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,5,0,12"/>
+                <WrapPanel><Button Name="Toggle" Style="{StaticResource Primary}"/><Button Name="Telegram" Content="Abrir Telegram ↗"/><Button Name="Settings" Content="Configurar"/></WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Text="Próximos passos no chat privado"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,6,0,0" Text="/accounts   Conecte suas contas e autorize o projeto.&#10;/chats          Escolha uma conversa original do PC.&#10;/topicos      Vincule o grupo privado e crie tópicos."/>
+              </StackPanel>
+            </Border>
+            <WrapPanel>
+              <Button Name="Update" Content="Buscar atualização"/><Button Name="Diagnostics" Content="Diagnóstico"/>
+              <Button Name="Revoke" Foreground="#932F41" Content="Desvincular"/>
+            </WrapPanel>
+            <TextBlock Name="Updates" Style="{StaticResource Note}" FontSize="13" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</Window>

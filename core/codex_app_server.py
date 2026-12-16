@@ -64,8 +64,8 @@ class CodexAppServerClient:
                 command.extend(["-c", override])
             # Mantém credenciais e SQLite neste perfil, inclusive após reiniciar.
             # Fixa as permissões após os ajustes para preservar a política do bot.
-            command.extend(["-c", 'sandbox_mode="danger-full-access"',
-                            "-c", 'approval_policy="never"',
+            command.extend(["-c", f'sandbox_mode="{Config.DEFAULT_SANDBOX}"',
+                            "-c", f'approval_policy="{Config.DEFAULT_APPROVAL_POLICY}"',
                             "-c", 'cli_auth_credentials_store="file"',
                             "-c", "sqlite_home=" + json.dumps(self.codex_home.as_posix())])
             environment = os.environ.copy()
@@ -74,7 +74,7 @@ class CodexAppServerClient:
             environment["CODEX_SQLITE_HOME"] = str(self.codex_home)
             for key in ("CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY",
                         "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE",
-                        "CODEX_THREAD_ID", "CODEX_TURN_ID"):
+                        "CODEX_THREAD_ID", "CODEX_TURN_ID", "TELEGRAM_BOT_TOKEN"):
                 environment.pop(key, None)
             self.process = subprocess.Popen(
                 command,
@@ -280,7 +280,9 @@ class CodexAppServerClient:
     def send_response(self, request_id: str, result: Dict[str, Any]) -> None:
         """Responde a uma requisição do servidor, como aprovação ou pergunta."""
         request = self.pending_server_requests.pop(request_id, None)
-        original_id = request.get("id", request_id) if request else request_id
+        if not request:
+            raise ValueError("Solicitação expirada ou já respondida.")
+        original_id = request["id"]
         payload = {
             "jsonrpc": "2.0",
             "id": original_id,
@@ -335,7 +337,7 @@ class CodexAppServerClient:
         sandbox: Optional[str] = None,
         approval_policy: Optional[str] = None
     ) -> str:
-        """Inicia uma conversa com acesso total, mantendo argumentos antigos."""
+        """Inicia uma conversa com a política do perfil isolado."""
         params: Dict[str, Any] = {
             "sandbox": Config.DEFAULT_SANDBOX,
             "approvalPolicy": Config.DEFAULT_APPROVAL_POLICY,
@@ -386,7 +388,7 @@ class CodexAppServerClient:
         inputs: Optional[List[Dict[str, Any]]] = None,
         multi_agent: bool = False
     ) -> Dict[str, Any]:
-        """Inicia um turno com acesso total."""
+        """Inicia um turno limitado ao projeto."""
         inputs = list(inputs or [])
         if text_input:
             inputs.append({"type": "text", "text": text_input})
@@ -397,7 +399,7 @@ class CodexAppServerClient:
             "threadId": thread_id,
             "input": inputs,
             "approvalPolicy": Config.DEFAULT_APPROVAL_POLICY,
-            "sandboxPolicy": {"type": "dangerFullAccess"},
+            "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": False},
         }
         if multi_agent:
             params["additionalContext"] = {"telegram_agents": {"kind": "application", "value":

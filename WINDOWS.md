@@ -1,0 +1,153 @@
+# Telecode AI para Windows
+
+> Um bot exclusivo por pessoa, instalado no perfil do Windows. A interface inclui configuração, bandeja, diagnóstico, inicialização opcional com o Windows e atualização assinada. O aplicativo usa o [modo Desktop](README.md#continuar-uma-conversa-no-desktop) com um projeto de administração por vez e grupos independentes por projeto.
+
+## Instalar e conectar
+
+1. Use Windows 10 ou 11 x64 com .NET Framework 4.8 e o Codex Desktop conectado. Instale `TelecodeAI-Setup.exe` de uma fonte que você conhece e confira o SHA-256 recebido por um canal confiável. O pacote inclui Python e as bibliotecas do bot. O instalador atual não tem assinatura Authenticode. A assinatura das atualizações tem outra finalidade.
+2. Abra **Telecode AI** no menu Iniciar. No [BotFather](https://t.me/BotFather), use `/newbot` e crie um bot só seu. Cole o token no campo protegido e clique em **Verificar bot**. O assistente rejeita bots com webhook. Não compartilhe o token e não mantenha outra instalação usando esse mesmo bot.
+3. Clique em **Abrir Telegram e vincular**. Toque em **Iniciar** na conversa privada aberta pelo link temporário. Em até dois minutos o aplicativo deve identificar o pedido. Confirme no PC apenas se o ID do Telegram, a conta e o espaço do Codex estiverem corretos. Cancele se houver dúvida. O link sozinho não autoriza acesso.
+4. Selecione a pasta local do projeto. O padrão é somente leitura. Para conversar pelo Telegram, marque **Permitir envios confirmados e tópicos privados**. Escolha se deseja iniciar com o Windows, manter as atualizações automáticas e configurar os hooks opcionais. Clique em **Salvar e iniciar**.
+5. Abra o Telegram pelo painel. Use `/accounts` para adicionar logins, definir apelidos e autorizar o envio por projeto no PC. Use `/chats` para abrir a conversa original. Consulte os [comandos e permissões](COMANDOS.md), o [cadastro de contas](LIMITES.md) e o [guia de tópicos privados](TOPICOS.md). A disponibilidade de envio também depende de versões do Codex validadas para as travas.
+
+## Usar a bandeja
+
+Use os botões laterais para alternar entre **Meu bot**, **Contas e tópicos** e **Atualizações**. Em **Atualizações**, salve a preferência automática ou busque uma versão manualmente.
+
+### Consumo no Windows
+
+Em **Consumo**, escolha o gráfico, a conta e o período. Clique em **Gerar gráfico** e depois em **Salvar PNG**. Confira [como interpretar e exportar os gráficos](CONSUMO.md).
+
+### Administrar contas, limites e tópicos no Windows
+
+Em **Contas e tópicos**, use as três abas sem precisar enviar comandos ao bot. O painel atua no projeto e no proprietário pareados. As consultas mantêm a conexão. Para gravar alterações o aplicativo pede uma parada segura, aguarda a fila ficar livre e volta a conectar se estava em execução. Se a parada for recusada, aguarde a tarefa terminar e tente novamente. Durante o cadastro o bot pode ficar pausado até a conclusão do login ou o tempo limite de dez minutos.
+
+- **Contas** permite conectar um espaço no navegador do PC ou copiar o link temporário, definir ou limpar o apelido, autorizar ou revogar envios e ativar a troca automática. O cadastro concede apenas consulta de limites. Reconectar o mesmo espaço substitui a sessão e exige nova autorização para enviar. Na lista de contas, use **Arquivar**, **Restaurar** ou **Remover**. Veja as [regras de arquivamento e remoção](COMANDOS.md#arquivar-restaurar-ou-remover-contas). A sessão do Desktop não é encerrada.
+- **Usar no privado** requer retomada automática e permissão de envio. A seleção só muda se a mesma conversa e árvore de histórico puderem ser validadas na conta escolhida. Não envia mensagens. As contas dos tópicos são independentes.
+- Em **Contas**, selecione a conta e escolha **Data fixa** (DD/MM/AAAA HH:MM no horário local), **Antecipar sempre** (1 a 167 horas) ou **Renovação real** para remover a meta. Clique em **Salvar prazo**. O mesmo [prazo de consumo](COMANDOS.md#prazo-de-consumo) pode ser administrado exclusivamente no Telegram.
+- **Limites** apresenta a [capacidade geral e os alertas](LIMITES.md#capacidade-geral). Para consultar o histórico, abra **Consumo → Capacidade**. A guia de limites mostra a ordem de prioridade, o ritmo previsto e o risco de sobrar saldo. A tela consulta os perfis cadastrados ao abrir a aba e permite atualizar após um minuto. A leitura usa a mesma rotina de `/usage`, incluindo janelas de 5h e semanal, renovação, barras e resets bancados. Se a sessão expirar, reconecte a conta. A consulta não consome resets.
+- **Tópicos** mostra os grupos do projeto selecionado. Escolha um grupo ou **Vincular outro grupo** e informe o ID negativo. O grupo precisa ser privado, apenas com você como proprietário e o bot como administrador com permissão de fixar e, se for um fórum, gerenciar tópicos. Confira o projeto e o destino na confirmação. Grupos comuns recebem uma conversa por vez. Em fóruns, pesquise pelo título e marque até cinco conversas por lote ou vincule um número existente. Escolha os modos **Codex → Telegram** e **Telegram → Codex** e clique em **Aplicar ao grupo** para salvar a conta padrão e os modos. Use **Importar conversas existentes** para incluir as sessões pendentes. Confirme a prévia e mantenha o bot ativo. Atualize o painel para acompanhar, pausar, retomar ou cancelar. Para trocar de conta, escolha o destino, a conta autorizada e **Usar conta escolhida**. Desvincular mantém mensagens e fixados. Se a criação falhar parcialmente, confira o grupo antes de repetir. Veja [Grupos privados por projeto](TOPICOS.md).
+
+Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o menu de contexto para mostrar o painel, parar ou iniciar o bot, buscar atualização ou sair. **Configurar** interrompe a conexão antes de editar o projeto. O aplicativo posterga uma parada se houver recibo, operação ou cadastro pendente. Confira `/status` e aguarde antes de repetir. Reiniciar o Windows, matar o processo ou desligar o computador pode interromper uma tarefa.
+
+**Diagnóstico** mostra o estado do processo, a pasta selecionada e a presença do servidor do Codex e do diretório de extensões do VS Code. Ele não comprova o funcionamento de cada cliente. Se o vínculo falhar, verifique a sessão do Codex e o canal local com `codex app-server daemon version`. Se o bot tiver sido revogado por `/lock`, pare e inicie o bot para refazer o vínculo.
+
+Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hooks complementares são opcionais. A instalação solicita confirmação e preserva configurações de hooks preexistentes. Se já existir outra definição em `~/.codex/hooks.json`, o assistente não a substitui. Revise o comando no Codex antes de confiar. Para remover os hooks do aplicativo, desmarque a opção antes de excluir a pasta do projeto. O aplicativo só remove uma configuração que corresponde integralmente à que ele gerou.
+
+## Conversas exclusivas por conta
+
+Em **Contas e tópicos → Contas**, selecione uma conta autorizada e clique em **Conversa exclusiva**. A confirmação seleciona a conversa no privado. Para ler, use **/refresh** no Telegram. Em **Tópicos**, confira o grupo com tópicos e a conta de envio antes de clicar em **Criar ou vincular tópico exclusivo**. Para criar em lote, use o [menu privado do Telegram](TOPICOS.md#tópicos-exclusivos-por-conta).
+
+A seleção manual de outra conta e a prioridade automática ficam indisponíveis para esses vínculos. O botão **Salvar apelido** agenda a atualização do título no Codex e nos tópicos. O bot processa a alteração quando reconecta e o projeto está acessível. A exclusividade permanece registrada nas preferências assinadas do pareamento, mesmo ao desligar a retomada.
+
+## Central de Segurança
+
+Abra **Segurança** no Windows para controlar o bot instalado, inclusive grupos e tópicos. No privado, **/seguranca** mostra o nível ativo. Somente o PC permite mudar o nível e liberar sessões.
+
+| Nível | Comportamento |
+| --- | --- |
+| Padrão | Nível inicial, inclusive na atualização. Mantém as preferências privadas e de cada grupo. |
+| Protegido | Solicita proteção contra cópia e encaminhamento nas novas mensagens, omite prévias de respostas nos alertas e recusa mensagens privadas encaminhadas ou enviadas por outros bots. |
+| Restrito | Inclui as proteções anteriores. Clique em **Liberar por 15 min** no PC. Encerrar o aplicativo cancela essa autorização. |
+
+Selecione o nível, clique em **Aplicar nível** e confirme. As preferências voltam a valer no Padrão. Mensagens existentes e fixados antigos conservam a proteção original. A opção de cópia não impede fotografias nem torna a conversa um chat secreto. Consulte a [explicação do Telegram sobre chats na nuvem](https://telegram.org/faq#q-how-do-you-encrypt-data).
+
+**Pausar 15 min** e **Pausar 1 hora** suspendem o bot e seus alertas com retomada automática no Padrão e no Protegido. **Bloquear até liberar** aguarda a liberação no PC. O bloqueio é salvo no perfil do Windows e preserva contas, pareamento e conversas. Se o bot estiver ocupado, a pausa ou troca será recusada. Aguarde a conclusão e tente novamente.
+
+Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot descarta as atualizações pendentes do Telegram, inclusive cliques e comandos. Confira os vínculos se fez mudanças no grupo durante a pausa. Ao expirar a sessão restrita, o bot bloqueia novos pedidos e publicações e tenta parar quando estiver livre. Pedidos já transmitidos podem ser concluídos. Confira **/status** após liberar novamente. Para revogar o pareamento, desvincule no PC ou envie **/lock** no privado enquanto o bot estiver ativo.
+
+### Execução pelo Telegram
+
+1. Em **Meu bot → Configurar**, escolha a pasta exata do projeto e habilite o envio. Em **Contas**, autorize a conta para essa pasta. Use primeiro uma pasta descartável sem credenciais.
+2. Em **Segurança → Execução pelo Telegram**, confira a pasta, escolha um modo e clique em **Aplicar ao projeto**. A mudança exige o bot livre. O aplicativo descarta atualizações recebidas durante a parada e volta a iniciar o bot se já estava ativo.
+3. No privado, consulte **/seguranca** e confira o [fluxo de revisão](COMANDOS.md#desenvolver-pelo-telegram). Para revogar o acesso aos arquivos, volte a **Conversa**. Para suspender o bot, use o bloqueio na Central de Segurança.
+
+| Modo | Operações do Telecode |
+| --- | --- |
+| 💬 Conversa | Padrão. Continua a sessão original por texto, sem a ferramenta de projeto. Também é o modo do script. |
+| 🔎 Análise | Lista, pesquisa e lê arquivos de código e documentação em UTF-8. |
+| 🛠 Desenvolvimento | Inclui Análise. Cria arquivos em pastas existentes ou substitui um trecho único por aprovação no privado. Pode solicitar verificações e commits no Windows. |
+
+O modo é vinculado ao pareamento e à identidade da pasta. Vale para todas as contas já autorizadas nela, inclusive em tópicos e após troca automática. Não amplia permissões de conta ou acesso a outras conversas. As verificações do grupo e da sessão restrita continuam valendo. Uma troca de pasta, conta, turno ou conteúdo durante a revisão pode invalidar o pedido.
+
+**Privacidade.** O código lido pode chegar ao provedor da conta escolhida e ao histórico da sessão. Trechos podem aparecer no Telegram. A revisão privada sempre tem proteção de cópia. O filtro de nomes e credenciais é parcial. Use apenas projetos confiáveis, sem segredos em código ou documentação. Arquivos ocultos, links, caminhos fora da pasta e formatos fora da lista permitida ficam de fora. Limites por operação incluem arquivos de até 512.000 bytes e edições curtas de até 2.400 caracteres somando caminho e trechos. A ferramenta não exclui arquivos nem cria diretórios.
+
+**Comandos.** Não há terminal livre. O conjunto permitido inclui testes e builds Python, .NET e npm, além de git-check e commit de até dez arquivos rastreados alterados neste turno. O commit exige conteúdo inicial compatível com o HEAD e ausência de alterações preparadas nesses arquivos. Novos arquivos precisam ser adicionados pelo PC. Os comandos partem da raiz do projeto, têm limite de 60 segundos para o processo principal e devolvem apenas o código de saída. Dependências e ferramentas precisam estar instaladas.
+
+**Antes de confirmar no Windows**, confira o comando e revise os scripts, hooks e alterações locais. Esses processos rodam com seus direitos no Windows, fora do isolamento do Codex, e podem acessar a rede ou arquivos fora do projeto. Um script pode iniciar outros processos. O prazo do processo principal não garante que eles terminem. Recuse se não puder validar o projeto ou o comando.
+
+### Auditoria de acessos
+
+A lista inclui mudanças de modo, consultas, aprovações, gravações, recusas e resultados de comandos. O registro local guarda hora e tipo do evento, sem código, comandos, caminhos ou identificadores. Aprovar uma operação e concluí-la são eventos distintos.
+
+Em **Segurança → Auditoria de acessos → Atualizar**, confira horário local, origem e resultado da verificação de identidade. Uma identidade confirmada ainda precisa passar pelas verificações de projeto, grupo, tópico, sessão e envio. Uma recusa pode indicar uma falha de permissão do grupo.
+
+O arquivo local **security.sqlite** guarda até 500 eventos de até 30 dias. A limpeza acontece a cada leitura ou registro. Não são incluídos nomes, IDs, mensagens, comandos, credenciais ou caminhos. A auditoria cobre os eventos recebidos pelo bot e as ações da Central. Ela não registra o período com o bot parado, não detecta o uso externo do token e pode ter lacunas se o disco estiver indisponível. Proteja sua sessão do Windows.
+
+## Dados e migração
+
+- Instalação por usuário em `%LOCALAPPDATA%\Programs\Telecode AI`. O token, o projeto e as opções ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\profile.bin`, protegidos com DPAPI do usuário atual. Essa proteção não isola programas que já executam com a mesma identidade do Windows. Use perfis do Windows separados.
+- O processo local recebe o token por entrada padrão na operação normal. O pareamento e os recibos do aplicativo ficam em `%LOCALAPPDATA%\TeleCodeAI\Windows\data`. O catálogo de contas usa o escopo do pareamento e os logins usam o cofre do Windows. O histórico original continua no Codex.
+- **Desvincular** revoga o pareamento local, remove o perfil salvo e desativa a inicialização automática. Para desinstalar, saia pelo menu da bandeja e use Aplicativos instalados do Windows. A desinstalação preserva os dados locais para uma reinstalação. Antes de entregar o PC a terceiros, desvincule o bot, encerre sessões e revogue as credenciais no provedor.
+
+### Migrar do script para o aplicativo
+
+1. No mesmo PC e usuário do Windows, aguarde a conclusão das tarefas, confira `/status` e encerre o bot antigo. Desative tarefas que o reiniciem. Mantenha o Desktop aberto. Não faça um novo pareamento.
+2. Abra o aplicativo sem perfil prévio e clique em **Configuração encontrada · Migrar para o aplicativo**. O script atualizado guarda automaticamente a localização, o projeto, o modo e o identificador do escopo em `%LOCALAPPDATA%\TeleCodeAI\desktop-import.bin` protegido por DPAPI ao iniciar com projeto pareado. Sem essa indicação, clique em **Migrar do script neste PC**, escolha a pasta confiável que contém `run.py`, escolha o projeto original e confirme se usava `--allow-input`.
+3. Confira o usuário do bot, o seu ID do Telegram, as pastas, a quantidade de contas e o modo. Cancele se algum dado for inesperado. A transferência lê apenas o token do `.env`, valida o pareamento e os registros assinados, verifica as filas e consulta o Telegram sem consumir mensagens. O código do clone não é executado. Um perfil de destino já configurado bloqueia a operação.
+4. Confirme no PC. O aplicativo preserva o vínculo, abre o painel e conecta o bot. Verifique `/accounts`, `/status` e `/topicos`. As contas continuam sujeitas à validade das sessões. A seleção só volta se a retomada estava habilitada e as validações ainda passam. O histórico, o cofre e os hooks existentes ficam no lugar. Mantenha o interpretador e os scripts usados pelos hooks externos. A opção de instalar hooks no painel gerencia apenas os criados pelo aplicativo.
+5. A origem perde o pareamento ativo e recebe um marcador em `data/access_key.json.migrating`. O `.env` continua contendo o token. Depois de conferir o funcionamento do aplicativo, use **Segurança → Verificar pasta antiga** e escolha a pasta do script. Não reative o script antigo, não remova o marcador e não compartilhe a pasta. O instalador distribuído não contém seus dados.
+
+Em caso de falha antes da publicação do perfil, o aplicativo tenta restaurar a chave original. Após interrupção abrupta, repita a migração a partir da mesma origem se o aplicativo ainda não tiver perfil. Não tente parear novamente nem mesclar perfis. Caso o aplicativo já abra o painel, confira a conexão e proteja eventuais arquivos residuais na origem. A transferência vale para o modo Desktop local. Não há importação do modo isolado ou de outro usuário do Windows.
+
+### Remover a chave do script antigo
+
+A Central verifica o perfil migrado com DPAPI, a correspondência do token, o pareamento, a origem desativada e as preferências. Confira o caminho antes de confirmar. O aplicativo revalida a operação e substitui o arquivo preservando os outros bytes. Arquivo ambíguo, chave diferente, pasta redirecionada ou migração incompleta impedem a remoção.
+
+O processo não revoga o token e não apaga versões anteriores, backups ou cópias sincronizadas. Em caso de exposição, revogue a chave pelo [BotFather](https://core.telegram.org/bots/tutorial#obtain-your-bot-token) e refaça a configuração.
+
+## Atualizações automáticas
+
+A primeira verificação ocorre aproximadamente dois minutos após o início e depois a cada 12 horas, com o bot conectado. O botão **Buscar atualização** permite consultar manualmente. O canal é a última release pública do repositório GitHub definido ao compilar. O padrão é `akewin/tg-chat-conn`. Sem uma release compatível o aplicativo mantém a versão local. O cliente não envia o token, o projeto ou a conta ao serviço de atualização.
+
+A assinatura RSA de 3072 bits com SHA-256 vincula o produto, o repositório, a versão, o tamanho e o hash do instalador. O cliente aceita somente versões superiores assinadas pela chave do publicador embutida no aplicativo. Confere o hash novamente antes de executar. Uma operação pendente adia a atualização por 15 minutos. A instalação silenciosa solicita que o Windows não reinicie e reabre o aplicativo na bandeja se o bot estava em funcionamento. Se o instalador externo falhar após a saída, reabra o aplicativo ou reinstale o pacote confiável. Não há reversão automática.
+
+## Ícone do aplicativo e da bandeja
+
+O [desenho principal](windows/TelecodeAI.svg) usa o robô com um terminal no visor. Para a bandeja em 16, 20 e 24 px, o [desenho pequeno](windows/TelecodeAI-small.svg) tem traços mais fortes e maior contraste.
+
+Ao editar os vetores, exporte os PNGs com transparência, sem margem adicional. Use 1024 × 1024 para [TelecodeAI.png](windows/TelecodeAI.png) e 256 × 256 para [TelecodeAI-small.png](windows/TelecodeAI-small.png). A compilação usa esses PNGs diretamente.
+
+O [Build.ps1](windows/Build.ps1) gera um único TelecodeAI.ico com dez tamanhos e o incorpora no executável e no instalador. A janela e a bandeja usam o mesmo arquivo instalado. Confira as miniaturas em fundos claro e escuro e execute a validação de interface com `-TestUI`.
+
+## Compilar e publicar
+
+Use Windows x64, PowerShell 7, Git, Python 3.14 x64 e .NET Framework 4.8. Na raiz do clone, prepare uma venv exclusiva para o build. As dependências de distribuição têm versões fixas em [requirements.lock](windows/requirements.lock). O [build](windows/Build.ps1) baixa o Python embarcado e o compilador Inno Setup, verifica seus hashes e usa somente os módulos do bot versionados, os arquivos da aplicação e os pacotes previstos. Os arquivos de build e distribuição ficam fora do Git.
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r windows\requirements.lock
+.\windows\Build.ps1 -Version 1.0.0 -Repository 'SEU_USUARIO/SEU_REPOSITORIO' -NewPublisher -Test
+```
+
+Escolha um repositório público que você controla **antes de distribuir a primeira versão**. Use `-NewPublisher` apenas uma vez. A chave privada de publicação fica protegida por DPAPI em `%LOCALAPPDATA%\TelecodeAI\Publisher\release.key`. Ela é independente do bot e não acompanha o instalador. Preserve o perfil do publicador e um backup recuperável. A cópia isolada do arquivo não basta para descriptografar a chave em outro usuário ou computador. Se perder a chave, será preciso distribuir manualmente uma nova base confiável.
+
+Para as versões seguintes, aumente a versão, mantenha o mesmo repositório e execute no perfil de publicação original.
+
+```powershell
+.\windows\Build.ps1 -Version 1.0.1 -Repository 'SEU_USUARIO/SEU_REPOSITORIO' -Test
+```
+
+O parâmetro `-Test` valida a assinatura, a rejeição de adulterações e versões antigas, a proteção do perfil, o canal com o Python embarcado e a navegação e a renderização das oito telas. Executa o instalador e uma reinstalação silenciosa em pasta temporária dentro de `build`, sem atalhos ou registro de desinstalação. Com o aplicativo aberto, `-TestUI` permite testar a interface sem executar o instalador. Antes de distribuir, execute o teste completo com `-Test` e o aplicativo fechado. Confira os testes Python do [guia de desenvolvimento](AGENTS.md#validação-no-windows) antes de distribuir.
+
+Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<versão>` como ativos da mesma [release mais recente do GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). Preserve os nomes e não altere o executável após assinar o manifesto. Compilar não faz push nem publica releases. Para distribuição pública, configure a assinatura Authenticode do instalador antes de gerar o manifesto e valide as licenças do código e das dependências.
+
+## Modelo por conversa e monitor ao vivo
+
+Abra **Contas e tópicos → Modelo**, selecione uma conta autorizada, pesquise o título e marque a conversa. Clique em **Consultar modelos**, escolha modelo, esforço e duração e confirme em **Salvar preferência**. Esse fluxo funciona mesmo sem grupo. A gravação usa a parada segura da administração do Windows. Aplique **/refresh** no Telegram para atualizar o fixado de um tópico aberto.
+
+Em **Consumo**, o cartão superior acompanha o turno iniciado pelo Telegram. O aplicativo recebe o resumo numérico localmente, sem o texto da mensagem. Consulte as [métricas e limites de atribuição](CONSUMO.md#consumo-por-prompt).
+
+## Recuperação de tópicos
+
+Em **Contas e tópicos**, use **Criar tópicos bloqueados** para as pendências do lote concluído. Selecione um vínculo marcado com 🔒 e clique em **Recuperar histórico** para confirmar a conversa original pelo conector do Codex. [Condições para liberar o envio](TOPICOS.md#criar-tópicos-com-histórico-pendente).
