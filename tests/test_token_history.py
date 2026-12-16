@@ -77,6 +77,64 @@ class History(unittest.IsolatedAsyncioTestCase):
         for secret in ("Chat sintético", self.tid, self.a.email, str(self.root)):
             self.assertNotIn(secret.encode(), blob)
 
+    def test_confidence_requires_unique_consistent_cycle(self):
+        from core.token_history import attribution, signal
+        sample = dict(limit_id="codex",
+                      primary=dict(window_minutes=300, resets_at=self.now+500, used_percent=25),
+                      secondary=dict(window_minutes=10080, resets_at=self.now+999, used_percent=42))
+        evidence = [signal(sample, self.now)]
+        self.assertIsNone(signal(dict(sample, limit_id="other"), self.now))
+        self.assertIsNone(signal(sample, self.now+1000))
+        a = [[self.now, 58, self.now+999, 75]]
+        b = [[self.now, 58, self.now+999, 17]]
+        def result(history, allowed=("a", "b"), proofs=None):
+            return attribution("turn", proofs or {}, history, evidence, allowed)
+        self.assertEqual(result({"a": a, "b": b}), ("a", "estimated"))
+        self.assertEqual(result({"a": a, "b": a}), (None, "unknown"))
+        self.assertEqual(result({"a": a}, ("b",)), (None, "unknown"))
+        self.assertEqual(result({"a": a}, proofs={"turn":"b"}), ("b", "confirmed"))
+        self.assertEqual(result({"a": a}, proofs={"turn":None}), (None, "unknown"))
+        self.assertEqual(result({"a": a}, ("a",), {"turn":"b"}), (None, "unknown"))
+        evidence.append([self.now, self.now+999, 58, self.now+500, 17])
+        self.assertEqual(result({"a": a, "b": b}), (None, "unknown"))
+
+    async def test_estimated_turns_from_local_clients_and_receipt_override(self):
+        route = self.service.route
+        end = self.now+9000
+        with record(self.gate, 42, self.scope, route.tag, self.now) as state:
+            state["history"] = [[self.now, 40, end, 45]]
+        for source in ("cli", "vscode"):
+            with sqlite3.connect(self.home / "state_5.sqlite") as db:
+                db.execute("UPDATE threads SET source=?", (source,))
+            db.close()
+            self.add("event_msg", type="token_count", info=dict(total_token_usage=dict(total_tokens=500),
+                     last_token_usage=dict(total_tokens=100)), rate_limits=dict(limit_id="codex",
+                     secondary=dict(window_minutes=10080, resets_at=end, used_percent=60)))
+            data = self.read()
+            self.assertEqual([r[10] for r in data["rows"]], ["unknown", "estimated"])
+            self.assertEqual(data["rows"][1][1], route.tag)
+            self.assertEqual(sum(p[5] for p in data["prompts"]), 500)
+            self.assertEqual(data["prompts"][1][6], "estimated")
+        note_turn(self.gate, 42, route, self.tid, "two")
+        self.assertEqual(self.read()["rows"][1][10], "confirmed")
+        self.assertEqual(sum(r[5] for r in self.read()["rows"]), 500)
+
+    async def test_changed_cycle_and_partial_rebuild(self):
+        from core.token_history import scan
+        for delay in (1000, 2000, 1000):
+            self.add("event_msg", type="token_count", info=dict(total_token_usage=dict(total_tokens=delay),
+                     last_token_usage=dict(total_tokens=10)), rate_limits=dict(limit_id="codex",
+                     secondary=dict(window_minutes=10080, resets_at=self.now+delay, used_percent=60)))
+        old = dict(offset=1, rows=[[self.now, "old", "M", "E", [50000, 0, 0, 0, 0]]])
+        for _ in range(20):
+            old, _, more = scan(self.home, self.tid, str(self.file), old, 0, self.now, 1)
+            if not more:
+                break
+        self.assertFalse(more)
+        self.assertIsNone(old["signals"][digest(self.tid + "/two")])
+        self.assertEqual(sum(r[4][0] for r in old["rows"]), 2010)
+        self.assertEqual(len(old["rows"]), 2)
+
     async def test_resume_partial_and_scope(self):
         self.assertTrue(self.read(budget=1)["partial"])
         self.assertEqual(sum(r[5] for r in self.read()["rows"]), 400)
@@ -103,6 +161,18 @@ class History(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(r[1:3] == (None, None) for r in data["rows"]))
             self.assertEqual(data["anonymous"], 1)
         self.assertEqual(render(data, 4), render(dict(data, rows=[]), 4))
+        from core.token_history import match_stats
+        note_turn(self.gate, 42, self.service.route, self.tid, "two")
+        self.assertFalse(self.read()["prompts"])
+        match_stats(*args, True)
+        data = self.read()
+        self.assertEqual([p[6] for p in data["prompts"]], ["unknown", "confirmed"])
+        self.assertTrue(all(p[2] is None for p in data["prompts"]))
+        self.assertTrue(render(data, 11).startswith(b"\x89PNG"))
+        self.assertEqual(render(data, 4), render(dict(data, rows=[]), 4))
+        match_stats(*args, False)
+        self.assertFalse(self.read()["prompts"])
+        self.assertTrue(all(r[1] is None for r in self.read()["rows"]))
         anonymous_stats(*args, False)
         self.assertFalse(self.read()["rows"])
 
@@ -126,6 +196,10 @@ class History(unittest.IsolatedAsyncioTestCase):
             await self.click(confirm["Incluir totais anônimos"])
             page = self.keys(await self.command("/consumo"))
             self.assertIn("Cobertura · Inclui anônimas", page)
+            confirm = self.keys(await self.click(page["Atribuição sem títulos · Desativada"]))
+            await self.click(confirm["Ativar atribuição"])
+            page = self.keys(await self.command("/consumo"))
+            self.assertIn("Atribuição sem títulos · Ativa", page)
             self.b.start_turn.assert_not_called()
 
     async def test_no_untrusted_session(self):

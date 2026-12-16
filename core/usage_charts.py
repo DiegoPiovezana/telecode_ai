@@ -32,7 +32,7 @@ def font(size, bold):
 def weeks(rows, now):
     monday = now.date() - timedelta(days=now.weekday())
     result = [[0] * 7 for _ in range(2)]
-    for stamp, *_, total, i, cache, out, reasoning in rows:
+    for stamp, _, _, _, _, total, *_ in rows:
         days = (stamp.date() - monday).days
         if -7 <= days <= 6:
             result[int(days >= 0)][days % 7] += total
@@ -202,16 +202,21 @@ def render(data, mode=0, account="all", days=14):
         text(66, 248, "Maiores consumos por prompt", 30, INK, True)
         text(1132, 248, f"{len(prompts)} turnos", 23, NOTE, anchor="rm")
         ordered = sorted(prompts, key=lambda p: p[5], reverse=True)
-        for i, (stamp, _, chat, model, effort, count) in enumerate(ordered[:6]):
+        for i, prompt in enumerate(ordered[:6]):
+            stamp, tag, chat, model, effort, count = prompt[:6]
+            confidence = prompt[6] if len(prompt) > 6 else "unknown"
             y = 312 + 63*i
-            text(65, y, f"{stamp:%d/%m %Hh}   {chat}", 22, INK, True, 427)
+            text(65, y-11, f"{stamp:%d/%m %Hh}   {chat or 'Sessão sem título'}", 21, INK, True, 427)
+            kind = {"confirmed": "Confirmada", "estimated": "Estimada"}.get(confidence)
+            detail = f"{kind} · {labels[tag]}" if kind and tag in labels else "Conta desconhecida"
+            text(65, y+13, detail, 18, TEAL if confidence == "confirmed" else BLUE if kind else NOTE, width=427)
             text(500, y, f"{model} · {effort}", 21, NOTE, width=267)
             box(780, y-9, 194*count/max(1, ordered[0][5]), 18, TEAL, 7)
             text(1134, y, short(count), 22, BLUE, True, 145, "rm")
         box(36, 712, 1128, 294, "white", 20)
         text(66, 757, "Média por modelo e esforço", 29, INK, True)
         groups = defaultdict(list)
-        for _, _, _, model, effort, n in prompts:
+        for _, _, _, model, effort, n, *_ in prompts:
             groups[model, effort].append(n)
         for i, ((model, effort), values) in enumerate(sorted(groups.items(), key=lambda r: -len(r[1]))[:4]):
             y = 817 + i*47
@@ -220,8 +225,9 @@ def render(data, mode=0, account="all", days=14):
             text(1130, y, number(round(sum(values)/len(values)))+" tk", 22, BLUE, True, anchor="rm")
         if not ordered:
             text(600, 465, "Nenhum turno identificado no período", 28, NOTE, anchor="mm")
-        text(50, 1045, "Turnos identificados no projeto · inclui tokens em cache", 24, INK, True)
-        text(50, 1092, "Sem sessões anônimas. Horário local da última hora registrada por turno.", 21, NOTE)
+        text(50, 1045, ("Leitura parcial · atualize para revisar" if data["partial"] else
+                         "Turnos identificados no projeto · inclui tokens em cache"), 24, INK, True)
+        text(50, 1092, "Horário local do último registro. Estimativas usam ciclos de cota e saldos compatíveis.", 21, NOTE)
         output = BytesIO()
         image.save(output, format="PNG")
         return output.getvalue()
@@ -364,10 +370,40 @@ def render(data, mode=0, account="all", days=14):
                 box(195+width*(i+.5)-6, 962, 12, 12, COLORS[3], 6)
             if marks:
                 text(1124, 992, "Ponto laranja · dia com recarga", 19, NOTE, anchor="rm")
-    elif mode in (4, 5):
+    elif mode == 5:
+        groups = defaultdict(Counter)
+        for row in rows:
+            kind = row[10] if len(row) > 10 else ("confirmed" if row[1] else "unknown")
+            groups[row[1]][kind] += row[5]
+        for x, label, color in [(70, "Conta", NOTE), (677, "Confirmada", TEAL),
+                                (891, "Estimada", BLUE), (1125, "Total", INK)]:
+            text(x, 451, label, 22, color, True, anchor="lm" if x == 70 else "rm")
+        ordered = sorted(groups.items(), key=lambda p: -sum(p[1].values()))
+        if len(ordered) > 9:
+            named = [p for p in ordered if p[0]]
+            limit = 7 if None in groups else 8
+            ordered = named[:limit] + [("others", sum((v for _, v in named[limit:]), Counter()))]
+            if None in groups:
+                ordered.append((None, groups[None]))
+        for i, (tag, values) in enumerate(ordered):
+            y = 504 + i*56
+            amount = sum(values.values())
+            label = "Outras contas" if tag == "others" else labels.get(tag, "Desconhecida")
+            text(70, y, label, 22, INK, True, 433)
+            for x, kind, color in [(677, "confirmed", TEAL), (891, "estimated", BLUE)]:
+                text(x, y, short(values[kind]) if values[kind] else "—", 22, color, True, anchor="rm")
+            text(1125, y, short(amount) + f" · {100*amount/max(1, total):.1f}%".replace(".", ","), 21, INK, True, 225, "rm")
+            box(70, y+18, 1055, 6, TRACK)
+            left = 70
+            for kind, color in (("confirmed", TEAL), ("estimated", BLUE), ("unknown", NOTE)):
+                width = 1055 * values[kind] / max(1, total)
+                box(left, y+18, width, 6, color)
+                left += width
+        subtitle = "Confirmada por recibo · Estimada pelo ciclo e saldo · Desconhecida sem evidência única"
+    elif mode == 4:
         sums = Counter()
         for r in rows:
-            sums[r[2] if mode == 4 else labels.get(r[1], UNKNOWN)] += r[5]
+            sums[r[2]] += r[5]
         for i, (key, value) in enumerate(sums.most_common(10)):
             y = 453 + i*54
             text(70, y, f"{i+1:02}", 21, NOTE)
@@ -442,7 +478,7 @@ def render(data, mode=0, account="all", days=14):
     if not total and mode < 7:
         box(60, 425, 1080, 553, "white")
         text(600, 694, "Sem tokens registrados neste filtro", 34, NOTE, True, anchor="mm")
-    text(50, 1041, subtitle, 24, INK, True)
+    text(50, 1041, subtitle, 24, INK, True, 1100)
     coverage = "Leitura parcial · atualize para revisar" if data["partial"] else "Hoje em andamento"
     if data.get("hidden"):
         coverage += f"   ·   {data['hidden']} sessões fora das permissões"
@@ -450,7 +486,10 @@ def render(data, mode=0, account="all", days=14):
         coverage += "   ·   Sem sessões anônimas no ranking" if mode == 4 else "   ·   Inclui totais anônimos"
     text(50, 1085, "Tokens do projeto   ·   " + coverage, 22, NOTE)
     missing = sum(r[5] for r in rows if not r[1])
-    text(50, 1120, f"Sem conta confirmada neste filtro · {number(missing)} tokens", 22, NOTE)
+    estimated = sum(r[5] for r in rows if len(r) > 10 and r[10] == "estimated")
+    if mode < 7:
+        text(50, 1120, f"Confirmada · {number(total-missing-estimated)}    Estimada · {number(estimated)}    "
+             f"Desconhecida · {number(missing)}", 21, NOTE, width=1100)
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()

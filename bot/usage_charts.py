@@ -6,7 +6,7 @@ from bot.desktop_ui import HOME, PRIVACY
 from core.conversation_routes import project_key
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import copy_allowed
-from core.token_history import accounts, anonymous_stats
+from core.token_history import accounts, anonymous_stats, match_stats
 from core.usage_charts import MODES, report
 from core.usage_profiles import list_accounts, scope_for, verify_scope
 
@@ -21,6 +21,22 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     verify_scope(gate, owner, scope)
     key = project_key(service.project)
     include = anonymous_stats(gate, owner, scope, key)
+    match = match_stats(gate, owner, scope, key)
+    if action in ("match", "confirm_match"):
+        if not include or tag != key or mode != match:
+            raise DesktopError("A cobertura mudou. Abra /consumo novamente.")
+        if action == "match":
+            return await panel(update, context,
+                "📊 Atribuição sem títulos · " + service.project.name +
+                ("\n\nParar o cruzamento e descartar o índice ampliado?" if match else
+                 "\n\nCruzar os últimos 14 dias e os próximos turnos sem criador autorizado com recibos, horários e cotas? "
+                 "Os gráficos privados no Windows e Telegram poderão indicar a conta e os tokens por turno. "
+                 "Os textos e títulos permanecem ocultos. Isso não autoriza conversas."),
+                [("Desativar atribuição" if match else "Ativar atribuição",
+                  ("chart", "confirm_match", scope, match, key)), ("Cancelar", ("charts",))])
+        match_stats(gate, owner, scope, key, not match)
+        return await panel(update, context, "Preferência salva. O índice será atualizado em etapas.",
+                           [("📊 Gerar gráfico", ("charts",)), HOME])
     if action in ("coverage", "confirm_coverage"):
         if tag != key or mode != include:
             raise DesktopError("O projeto ou a cobertura mudou. Abra /consumo.")
@@ -29,7 +45,8 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
                 "📊 Cobertura do projeto · " + service.project.name +
                 ("\n\nExcluir dos gráficos os totais anônimos e descartar o índice ampliado? " if include else
                  "\n\nIncluir totais locais de sessões sem criador autorizado nos gráficos privados do Windows e do Telegram? ") +
-                "Apenas contagens por horário, modelo e esforço. Sem títulos, vínculo a contas ou permissão de conversa.",
+                ("A exclusão também desativa a atribuição sem títulos." if include else
+                 "Apenas contagens por horário, modelo e esforço. Sem títulos, vínculo a contas ou permissão de conversa."),
                 [("Excluir totais anônimos" if include else "Incluir totais anônimos",
                   ("chart", "confirm_coverage", scope, include, key)), ("Cancelar", ("charts",))])
         anonymous_stats(gate, owner, scope, key, not include)
@@ -60,7 +77,8 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     image = await asyncio.to_thread(report, service, owner, scope, mode, tag, days)
     verify_scope(gate, owner, scope)
     if (gate.paired_user_id() != owner or project_key(service.project) != key
-            or list_accounts(gate, owner, scope) != roster or include != anonymous_stats(gate, owner, scope, key)):
+            or list_accounts(gate, owner, scope) != roster or include != anonymous_stats(gate, owner, scope, key)
+            or match != match_stats(gate, owner, scope, key)):
         raise DesktopError("Permissões alteradas. Abra /consumo novamente.")
     protect = not copy_allowed(gate, owner)
     period = "90 dias" if mode == 12 else "semana atual e anterior" if mode == 3 else f"{days} dias"
@@ -79,6 +97,9 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
         buttons.append((f"Ver {other} dias", ("chart", "open", scope, mode, tag, other)))
     buttons.append(("Cobertura · " + ("Inclui anônimas" if include else "Só autorizadas"),
                     ("chart", "coverage", scope, include, key)))
+    if include:
+        buttons.append(("Atribuição sem títulos · " + ("Ativa" if match else "Desativada"),
+                        ("chart", "match", scope, match, key)))
     buttons.append(("📥 Exportar PNG", ("chart", "export", scope, mode, tag, days)))
     hint = ("Ative a cópia em Permissões para exportar." if protect else
             "O PNG pode ser salvo ou encaminhado. O ranking inclui títulos de chats.")

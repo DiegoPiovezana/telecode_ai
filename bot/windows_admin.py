@@ -79,7 +79,7 @@ async def manage(req):
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
     if action == "charts":
         from base64 import b64encode
-        from core.token_history import accounts as chart_accounts, anonymous_stats
+        from core.token_history import accounts as chart_accounts, anonymous_stats, match_stats
         from core.usage_charts import MODES, report
         code = data.get("refId") or "all"
         require(code in ("all", "unknown") or code in deadline_ids)
@@ -87,9 +87,10 @@ async def manage(req):
         mode, days = data.get("value", "").split("/")
         require(mode.isdigit() and int(mode) in range(len(MODES)) and days in ("7", "14"))
         include = anonymous_stats(gate, owner, scope, key)
+        match = match_stats(gate, owner, scope, key)
         png = await asyncio.to_thread(report, service, owner, scope, int(mode), tag, int(days))
         require(accounts == list_accounts(gate, owner, scope))
-        require(include == anonymous_stats(gate, owner, scope, key))
+        require(include == anonymous_stats(gate, owner, scope, key) and match == match_stats(gate, owner, scope, key))
         options = [dict(refId="all", name="Todas as contas")]
         labels = chart_accounts(gate, owner, scope)
         options.extend(dict(refId=ref, name=labels[a.tag]) for ref, a in deadline_ids.items())

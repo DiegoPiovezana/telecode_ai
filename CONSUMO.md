@@ -10,7 +10,7 @@ O total inclui entrada, contexto reapresentado e saída das chamadas observadas.
 
 Os tokens de 24h usam o índice local da conversa em blocos por hora e as medições dos envios recentes do bot, sem somar duas vezes o mesmo turno. Pode haver atraso da indexação e diferença na hora de corte. O indicador semanal compara leituras da mesma conta e do mesmo ciclo antes e após envios medidos pelo bot. É a soma das quedas observadas, sujeita a arredondamento, atraso do provedor e atividade simultânea. O Codex não fornece a fração exata da cota semanal atribuída a um prompt. O indicador não converte tokens em percentual.
 
-Em **/consumo → Prompts** ou **Consumo → Prompts**, veja os seis maiores turnos e a média das quatro combinações de modelo e esforço mais frequentes. Somente sessões identificadas do projeto entram nesse gráfico. Nenhum texto de prompt é necessário. Os títulos dos chats ficam visíveis na imagem.
+Em **/consumo → Prompts** ou **Consumo → Prompts**, veja os seis maiores turnos e a média das quatro combinações de modelo e esforço mais frequentes. Turnos de sessões sem criador autorizado só aparecem com a opção de atribuição sem títulos ativa. Nenhum texto de prompt é necessário. Os títulos dos chats ficam visíveis na imagem.
 
 ## Metas
 
@@ -44,13 +44,29 @@ O horário é o do computador. O período inclui hoje, ainda incompleto, e os 6 
 
 As contas são independentes pelo par usuário e espaço, inclusive quando têm o mesmo endereço. A categoria da assinatura não altera o cálculo. As leituras de cota vêm dos painéis e do monitor de alertas quando ativo. Não há consultas extras ao provedor para gerar uma imagem. As cotas antigas sem amostras não podem ser reconstruídas a partir de tokens.
 
+## Atribuição por conta e turno
+
+Abra **Consumo → Contas** no Windows ou **/consumo → Contas** no privado do Telegram. A barra representa a participação nos tokens do projeto. **Prompts** mostra a conta e a confiança nos seis maiores turnos do filtro. O filtro por conta inclui estimativas. **Sem atribuição** reúne os dados desconhecidos. A estimativa não muda os limites oficiais, os alertas ou a prioridade.
+
+| Situação | Evidência |
+| --- | --- |
+| Confirmada | O Telecode verificou a identidade antes e depois da execução e guardou um recibo local para a conversa e o turno exatos. O recibo prevalece sobre estimativas. |
+| Estimada | Um único perfil elegível corresponde ao ciclo semanal e aos saldos observados nos eventos do turno. A janela de 5h também é comparada quando disponível no mesmo ciclo. |
+| Desconhecida | Faltam sinais ou permissões, há conflito, ou mais de uma conta é compatível. O consumo permanece no total. |
+
+O Desktop, o CLI e o VS Code podem gravar eventos na mesma sessão local. A análise considera a execução de cada turno, sem inferir a conta pelo cliente, pelo criador ou pelo perfil que está ativo agora. O cruzamento compara a primeira e a última amostra válida com a medição mais próxima de cada conta no mesmo ciclo semanal, tolerando até 60 segundos de diferença no horário de renovação. Leituras separadas por até um minuto toleram três pontos percentuais de diferença. As demais precisam respeitar a direção do consumo com um ponto de tolerância. Outras contas e atividades simultâneas podem produzir coincidências. A indicação estimada pode mudar quando novas amostras chegam.
+
+Para incluir também sessões sem criador autorizado, ative **Cobertura** e depois **/consumo → Atribuição sem títulos → Ativar atribuição** no privado. Essa segunda permissão é separada por pareamento e projeto e vale nos dois aplicativos. O índice utiliza identificadores criptográficos de turno, horários, modelos, esforço, tokens e amostras de cotas. Os títulos e textos dessas sessões continuam ocultos. Desativar o cruzamento descarta o índice ampliado e mantém a opção de totais anônimos. A mudança não remove gráficos exportados.
+
+O índice antigo é reconstruído gradualmente dos arquivos locais na primeira consulta. Enquanto aparecer **Leitura parcial**, faltam dados. O gráfico de 14 dias inclui hoje e os 13 dias anteriores no horário local. Uma conta sem amostras históricas suficientes pode permanecer desconhecida mesmo após a leitura completa.
+
 ## Cobertura e privacidade
 
 Por padrão, os tokens vêm dos registros locais de sessões raiz não arquivadas do projeto, com criador vinculado ao Desktop pareado ou autorizado para o projeto. No privado, use **/consumo → Cobertura** para incluir ou excluir os totais anônimos do projeto no Windows e no Telegram. A preferência é assinada e vale para o projeto e pareamento atuais. Ao excluir, o aplicativo descarta o índice ampliado. Imagens salvas anteriormente permanecem nos respectivos destinos.
 
-Os totais anônimos incluem sessões locais sem criador identificado ou autorizado. O leitor verifica o projeto no índice e nos metadados da sessão, inclusive quando um caminho antigo resolve para a pasta atual. Só aceita o arquivo original da árvore de sessões com ID correspondente, inclusive nomes com um segundo UUID. Soma por hora, modelo e esforço em **Sem atribuição**. As sessões anônimas ficam fora do ranking de chats e dos filtros de contas individuais. A opção não concede acesso para abrir conversas ou executar turnos.
+Os totais anônimos incluem sessões locais sem criador identificado ou autorizado. O leitor verifica o projeto no índice e nos metadados da sessão, inclusive quando um caminho antigo resolve para a pasta atual. Só aceita o arquivo original da árvore de sessões com ID correspondente, inclusive nomes com um segundo UUID. Por padrão, soma por hora, modelo e esforço em **Sem atribuição**. Essas sessões sempre ficam fora do ranking de chats. A opção não concede acesso para abrir conversas ou executar turnos.
 
-O índice do Codex é aberto em modo somente leitura. O leitor verifica o arquivo original, identifica modelo e esforço no contexto do turno e calcula diferenças dos contadores acumulados. Em início ou reinício do contador utiliza a última contagem individual válida. Contadores repetidos não são somados. Um turno sem conta de execução confirmada entra em **Sem atribuição**. A conta criadora não prova quem executou os turnos seguintes.
+O índice do Codex é aberto em modo somente leitura. O leitor verifica o arquivo original, identifica modelo e esforço no contexto do turno e calcula diferenças dos contadores acumulados. Em início ou reinício do contador utiliza a última contagem individual válida. Contadores repetidos não são somados. A conta criadora não prova quem executou os turnos seguintes.
 
 Novos turnos concluídos pelo Telecode AI podem ser atribuídos à conta verificada antes e depois da execução. O vínculo usa resumos criptográficos de identificadores técnicos, sem gravar o texto das conversas. O painel não acessa outras máquinas. Arquivos ausentes, sessões não verificáveis e trechos ainda em processamento podem deixar os totais parciais. O primeiro carregamento pode exigir mais de uma atualização.
 

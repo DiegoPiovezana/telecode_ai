@@ -14,7 +14,8 @@ for i in range(14):
         stamp = date - timedelta(hours=(i*3+j*4) % 16)
         n = (1+(i+j*5)**2 % 17)*3112*(3-j)
         rows.append((stamp, ("a","b",None)[j], ("Relatório semanal", "Painel de contas", "Revisão")[j],
-                     "Modelo " + "ABC"[j], ("high","medium","low")[j], n, n-400, n//2, 400, 100))
+                     "Modelo " + "ABC"[j], ("high","medium","low")[j], n, n-400, n//2, 400, 100,
+                     ("confirmed", "estimated", "unknown")[j]))
     for j, tag in enumerate(history):
         history[tag].append([date.timestamp(), (90-i*(10+j))%101, date.timestamp()+600+(6-i%7)*86400, (72-i*19)%101])
 resets = {"a": [dict(at=(now-timedelta(days=i, hours=9)).timestamp(), kinds=[kind],
@@ -44,5 +45,6 @@ for mode in range(len(MODES)):
             weekly = (30, 15, 100, 85, 70, 56, 43, 34, 20, 100, 85, 62, 50, 36)[i]
             history["a"].append([t, weekly, t+86400, [90, 70, 30, 65, 80, 15, 65, 80, 55, 100, 70, 45, 100, 80][i]])
     target = Path(sys.argv[1]) / f"chart-{mode}.png"
-    target.write_bytes(render(dict(rows=rows, partial=False, resets=resets, now=now, history=history, goals=goals,
+    prompts = [[r[0], r[1], r[2], r[3], r[4], r[5], r[10]] for r in rows]
+    target.write_bytes(render(dict(rows=rows, prompts=prompts, partial=False, resets=resets, now=now, history=history, goals=goals,
                                    labels={"a":"Trabalho", "b":"Casa"}), mode))

@@ -28,7 +28,7 @@ Nos grupos autorizados, consulte as [sugestões de comandos](TOPICOS.md#sugestõ
 
 No privado, **/usage** e **/quota** começam no modo **Compacto**. O topo compara a capacidade das contas. Toque em **Capacidade e previsões** ou em **Detalhes e metas** de uma conta para expandir os dados da consulta sem consultar novamente. Os botões **📊 Detalhado** e **📋 Compacto** atualizam a consulta e salvam a preferência para o próximo acesso, inclusive após reiniciar o bot. Em grupos, **/usage** continua restrito à conta vinculada.
 
-Em **/usage** confira a meta por hora e por dia, o ritmo real e a sobra prevista. Abra **/consumo → Metas** para comparar os dias. Em **/consumo → Cobertura** confirme se deseja somar estatísticas anônimas das demais sessões locais do projeto nos dois aplicativos. Confira [cobertura e privacidade](CONSUMO.md#cobertura-e-privacidade).
+Em **/usage** confira a meta por hora e por dia, o ritmo real e a sobra prevista. Abra **/consumo → Metas** para comparar os dias. Em **/consumo → Cobertura** confirme se deseja somar estatísticas anônimas das demais sessões locais do projeto nos dois aplicativos. Em **/consumo → Contas** e **Prompts**, confira a [atribuição confirmada, estimada ou desconhecida](CONSUMO.md#atribuição-por-conta-e-turno). Para cruzar as cotas de sessões sem criador autorizado, confirme também **Atribuição sem títulos**. Confira [cobertura e privacidade](CONSUMO.md#cobertura-e-privacidade).
 
 ## Capacidade das contas
 

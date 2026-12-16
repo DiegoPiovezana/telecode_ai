@@ -68,6 +68,64 @@ def counts(obj):
         return values
 
 
+def signal(limits, at):
+    """Sinal de cota do próprio evento. Só usar a janela principal do Codex."""
+    if not isinstance(limits, dict) or limits.get("limit_id") != "codex":
+        return None
+    def window(key, minutes):
+        item = limits.get(key)
+        if not isinstance(item, dict) or item.get("window_minutes") != minutes:
+            return None
+        reset, used = item.get("resets_at"), item.get("used_percent")
+        if (type(reset) is int and at < reset <= at + minutes * 60 + 120
+                and type(used) in (int, float) and 0 <= used <= 100):
+            return reset, 100 - used
+    week = window("secondary", 10080)
+    short = window("primary", 300)
+    if week:
+        return [at, *week, *(short or (None, None))]
+
+
+def compatible(seconds, observed, local):
+    if abs(seconds) <= 60:
+        return abs(observed - local) <= 3
+    return observed <= local + 1 if seconds > 0 else local <= observed + 1
+
+
+def attribution(turn, receipts, history, evidence, allowed):
+    """Um único resultado por turno. A cota nunca é prova de identidade."""
+    unknown = None, "unknown"
+    if not turn:
+        return unknown
+    if turn in receipts:
+        tag = receipts[turn]
+        return (tag, "confirmed") if tag in allowed else unknown
+    if not evidence:
+        return unknown
+    candidates = set()
+    for at, end, week, reset, five in evidence:
+        matches = set()
+        for tag, readings in history.items():
+            # Não atravessar ciclos nem desempatar excluindo contas fora da autorização.
+            same = [r for r in readings if r[2] and abs(r[2] - end) <= 60 and r[0] < r[2]]
+            if not same:
+                continue
+            stamp, balance, _, short = min(same, key=lambda r: abs(r[0] - at))
+            # Uma leitura posterior não deve ter mais saldo dentro do mesmo ciclo.
+            if not compatible(stamp - at, balance, week):
+                continue
+            if (reset and reset - 18000 <= stamp < reset and short is not None
+                    and not compatible(stamp - at, short, five)):
+                continue
+            matches.add(tag)
+        if len(matches) != 1:
+            return unknown
+        candidates.update(matches)
+    if len(candidates) == 1 and candidates.issubset(allowed):
+        return next(iter(candidates)), "estimated"
+    return unknown
+
+
 def consume(state, row, tid, floor, now, buckets, anonymous=False):
     body = row.get("payload")
     if not isinstance(body, dict):
@@ -101,12 +159,23 @@ def consume(state, row, tid, floor, now, buckets, anonymous=False):
             return
     stamp = int(datetime.fromisoformat(row["timestamp"]).timestamp())
     if floor <= stamp <= now and stamp // 3600 * 3600 >= now - WINDOW:
+        turn = state.get("turn")
+        sample = signal(body.get("rate_limits"), stamp) if turn else None
+        if sample:
+            signals = state.setdefault("signals", {})
+            previous = signals.get(turn, [])
+            # Primeiro e último ponto de cada turno. Bloquear mudanças de ciclo no mesmo turno.
+            if previous is not None:
+                if previous and abs(previous[0][1] - sample[1]) > 60:
+                    signals[turn] = None
+                else:
+                    signals[turn] = previous[:1] + [sample]
         key = (stamp // 3600 * 3600, state.get("turn", ""), state.get("model", "N/D"), state.get("effort", "N/D"))
         for i, value in enumerate(delta):
             buckets[key][i] += value
 
 
-def scan(home, tid, path, saved, floor, now, budget, anonymous_project=None):
+def scan(home, tid, path, saved, floor, now, budget, anonymous_project=None, *, match=False):
     root = home / "sessions"
     p = Path(path)
     # Alguns rollouts do índice têm um segundo UUID após o ID da conversa.
@@ -137,13 +206,15 @@ def scan(home, tid, path, saved, floor, now, budget, anonymous_project=None):
             if (not cwd.is_absolute() or cwd.drive.casefold() != anonymous_project.drive.casefold()
                     or (cwd != anonymous_project and cwd.resolve(strict=True) != anonymous_project)):
                 raise ValueError()
-        state = dict(saved)
+        version = 2 if anonymous_project is None or match else 1
+        state = dict(saved) if saved.get("schema", 1) == version else {}
         offset = state.get("offset", 0)
         stream.seek(max(0, offset - 256))
         if (identity != state.get("id") or not len(first) <= offset <= ident[2]
                 or hashlib.sha256(stream.read(min(offset, 256))).hexdigest() != state.get("tail")):
             state = {"id": identity}
             offset = len(first)
+        state["signals"] = dict(state.get("signals", {}))
         buckets = defaultdict(lambda: [0] * len(FIELDS))
         for hour, turn, model, effort, values in state.get("rows", []):
             if hour >= now - WINDOW:
@@ -164,12 +235,14 @@ def scan(home, tid, path, saved, floor, now, budget, anonymous_project=None):
             if not any(k in line[:180] for k in (b'"turn_context"', b'"task_started"', b'"turn_started"', b'"token_count"')):
                 continue
             try:
-                consume(state, json.loads(line), tid, floor, now, buckets, anonymous_project is not None)
+                consume(state, json.loads(line), tid, floor, now, buckets, version == 1)
             except (KeyError, ValueError, TypeError, OverflowError, OSError, AttributeError):
                 state["gap"] = True
         used = offset - state.get("offset", len(first))
         stream.seek(max(0, offset - 256))
-        state.update(offset=offset, tail=hashlib.sha256(stream.read(min(offset, 256))).hexdigest(),
+        keys = {key[1] for key in buckets}
+        state["signals"] = {k: v for k, v in state["signals"].items() if k in keys}
+        state.update(schema=version, offset=offset, tail=hashlib.sha256(stream.read(min(offset, 256))).hexdigest(),
                      rows=[[*key, values] for key, values in buckets.items()])
         return state, used, offset < ident[2]
 
@@ -190,7 +263,27 @@ def anonymous_stats(gate, owner, scope, project, enabled=None):
     with record(gate, owner, scope, "anonymous:" + project, time.time()) as state:
         if enabled is not None:
             state["enabled"] = enabled is True
+            state.pop("match", None)
         active = state.get("enabled") is True
+    if enabled is False:
+        with record(gate, owner, scope, "stats-full:" + project, time.time()) as cache:
+            cache.pop("files", None)
+            cache["revision"] = cache.get("revision", 0) + 1
+    return active
+
+
+def match_stats(gate, owner, scope, project, enabled=None):
+    """Consentimento separado para cruzar cotas sem expor títulos de sessões anônimas."""
+    with record(gate, owner, scope, "anonymous:" + project, time.time()) as state:
+        if state.get("enabled") is not True:
+            if enabled is not None:
+                raise DesktopError("Ative a cobertura de sessões sem título primeiro.")
+            return False
+        if enabled is not None:
+            if type(enabled) is not bool or enabled == state.get("match", False):
+                raise DesktopError("Cobertura alterada. Atualize o painel.")
+            state["match"] = enabled
+        active = state.get("match") is True
     if enabled is False:
         with record(gate, owner, scope, "stats-full:" + project, time.time()) as cache:
             cache.pop("files", None)
@@ -205,6 +298,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
     gate = service.gate
     project = project_key(service.project)
     include = anonymous_stats(gate, owner, scope, project)
+    match = include and match_stats(gate, owner, scope, project)
     key = ("stats-full:" if include else "stats:") + project
     roster = list_accounts(gate, owner, scope)
     allowed = {a.tag for a in roster if a.number or project in a.projects}
@@ -215,8 +309,8 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
             resets[tag] = state.get("resets", [])
             history[tag] = state.get("history", [])
             goals[tag] = state.get("goals", [])
-            if tag in allowed:
-                turns.update(dict.fromkeys(state.get("turns", {}), tag))
+            for turn in state.get("turns", {}):
+                turns[turn] = tag if turn not in turns else None
     with record(gate, owner, scope, key, now) as state:
         old = state.get("files", {})
         rev = state.get("revision", 0)
@@ -242,7 +336,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
         token = digest(("anonymous/" if anonymous else "") + tid)
         try:
             data, used, more = scan(home, tid, path, old.get(token, {}), max(created, floor), now, max(0, budget),
-                                    service.project if anonymous else None)
+                                    service.project if anonymous else None, match=match)
             budget -= used
             files[token] = data
             partial |= more or bool(data.get("gap"))
@@ -251,32 +345,36 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
             continue
         if anonymous:
             anonymous_count += 1
-            for hour, _, model, effort, values in data["rows"]:
-                rows.append((datetime.fromtimestamp(hour), None, None, model, effort, *values))
-            continue
-        try:
-            title = " ".join(check_visible(name or "").split())
-        except DesktopError:
-            title = ""
-        if not title or "@" in title or "://" in title or re.search(r"\S{32,}", title):
-            title = "Chat"
-        title = "".join(c for c in title if c.isprintable())[:40] + " · " + token[:5]
+            title = None
+        else:
+            try:
+                title = " ".join(check_visible(name or "").split())
+            except DesktopError:
+                title = ""
+            if not title or "@" in title or "://" in title or re.search(r"\S{32,}", title):
+                title = "Chat"
+            title = "".join(c for c in title if c.isprintable())[:40] + " · " + token[:5]
+        resolved = {}
         for hour, turn, model, effort, values in data["rows"]:
-            rows.append((datetime.fromtimestamp(hour), turns.get(turn), title, model, effort, *values))
+            if turn not in resolved:
+                resolved[turn] = attribution(turn, turns, history, data["signals"].get(turn), allowed)
+            tag, confidence = resolved[turn]
+            rows.append((datetime.fromtimestamp(hour), tag, title, model, effort, *values, confidence))
             if turn:
-                item = prompts.setdefault(turn, [datetime.fromtimestamp(hour), turns.get(turn), title, model, effort, 0])
+                item = prompts.setdefault(turn, [datetime.fromtimestamp(hour), tag, title, model, effort, 0, confidence])
                 item[0] = max(item[0], datetime.fromtimestamp(hour))
                 item[5] += values[0]
                 if item[3:5] != [model, effort]:
                     item[3:5] = ["Misto", "—"]
-    if include != anonymous_stats(gate, owner, scope, project):
+    if include != anonymous_stats(gate, owner, scope, project) or match != match_stats(gate, owner, scope, project):
         raise DesktopError("A cobertura mudou. Atualize o gráfico.")
     if threads or not partial:
         with record(gate, owner, scope, key, now) as state:
             if rev == state.get("revision", 0) and files != old:
                 state.update(files=files, revision=rev + 1)
     if (roster != list_accounts(gate, owner, scope) or project_key(service.project) != project
-            or include != anonymous_stats(gate, owner, scope, project)):
+            or include != anonymous_stats(gate, owner, scope, project)
+            or match != match_stats(gate, owner, scope, project)):
         raise DesktopError("As permissões mudaram. Atualize o gráfico.")
     verify_scope(gate, owner, scope)
     return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, resets=resets, labels=labels,
