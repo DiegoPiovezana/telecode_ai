@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -77,6 +78,48 @@ def activity(service, owner, home=None):
                 name = "Conversa " + tid[-8:]
             result[tid] = Activity(tid, turn, status, name, tag, completed, path, goals.get(tid))
     return result
+
+
+PREVIEW_LENGTH = 180
+
+
+def _excerpt(value):
+    """Filtrar antes de cortar. O texto é transitório e nunca vai para o índice."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    check_visible(value)
+    if re.search(r"(?i)@|://|\b(?:sk-|ghp_|github_pat_|AKIA)[\w-]{8,}|"
+                 r"\b(?:senha|password|token|secret|chave|api[_ -]?key)\s*[:=]|"
+                 r"[\u202a-\u202e\u2066-\u2069]", value):
+        return ""
+    line = " ".join(value.split())
+    line = re.sub(r"^#{1,6} +", "", line)
+    line = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)
+    if len(line) <= PREVIEW_LENGTH:
+        return line
+    cut = line[:PREVIEW_LENGTH-1]
+    if not line[len(cut)].isspace():
+        cut = cut.rpartition(" ")[0] or cut
+    return cut.rstrip() + "…"
+
+
+async def final_preview(probe, owner, item):
+    """Conferir no conector a resposta final do turno exato, sem retomar a conversa."""
+    if not item.tag or item.status != "completed":
+        return ""
+    async with probe._connection(owner) as (rpc, account):
+        if account.active != item.tag:
+            return ""
+        await probe._visible(rpc, item.tid)
+        thread, turn, _ = await probe._read(rpc, item.tid)
+        if (thread.get("archived") or thread.get("attachedToThreadId") or thread.get("forkedFromId")
+                or thread.get("modelProvider") != "openai" or turn.get("id") != item.turn
+                or turn.get("status") != "completed" or turn.get("itemsView") != "full"):
+            return ""
+        for part in reversed(turn.get("items", [])):
+            if part.get("type") == "agentMessage" and part.get("phase") == "final_answer":
+                return _excerpt(part.get("text"))
+    return ""
 
 
 async def live_status(service, owner, visible, legacy=()):

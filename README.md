@@ -51,7 +51,7 @@ Para iniciar no terminal, use `.\.venv\Scripts\python.exe run.py --desktop --pro
 
 O bot usa o [App Server do Codex](https://learn.chatgpt.com/docs/app-server) para retomar a conversa paginada pelo ID original. O processo do perfil autorizado usa o índice local do Desktop e a própria autenticação. O bot não copia o histórico, não produz resumos nem controla a compactação interna do Codex. Consulte [contas, execução e limites da sincronização](CONVERSAS.md).
 
-O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens longas em partes, mantém anexos, raciocínio e saídas de ferramentas no PC e bloqueia alguns padrões de credenciais. Essa filtragem é incompleta. Não abra conversas confidenciais no Telegram. Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) vêm ativos e podem incluir o título e a pasta de outra conversa autorizada. Abra o histórico pelo botão do aviso. Os recibos em `data/desktop-queue.sqlite` guardam identificadores opacos e o estado do envio, sem o texto das mensagens.
+O texto que você abre ou recebe passa pelo Telegram. O bot divide mensagens longas em partes, mantém anexos, raciocínio e saídas de ferramentas no PC e bloqueia alguns padrões de credenciais. Essa filtragem é incompleta. Não abra conversas confidenciais no Telegram. Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) vêm ativos e podem incluir o título e a pasta de outra conversa autorizada. As prévias da resposta final ficam desativadas por padrão. Se você as ativar em Permissões, até 180 caracteres podem aparecer nas notificações do celular. Abra o histórico pelo botão do aviso. Os recibos em `data/desktop-queue.sqlite` guardam identificadores opacos e o estado do envio, sem o texto das mensagens.
 
 ## Limites de várias contas
 

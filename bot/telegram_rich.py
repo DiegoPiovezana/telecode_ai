@@ -65,7 +65,7 @@ def _field(line):
         return f"<i>{safe}</i>"
     if line.startswith(("▰", "▱")):
         return f"<code>{safe}</code>"
-    if line.startswith(("⚠", "🔒", "🔴", "🟠", "⚪", "🟢", "✅", "🔔", "🔕")):
+    if line.startswith(("⚠", "🔒", "🔴", "🟠", "⚪", "🟢", "✅", "🔔", "🔕", "❌", "⏹", "🔐", "❓", "👁", "🙈")):
         return f"<b>{safe}</b>"
     label, sep, value = safe.partition(" · ")
     if sep and len(label) <= 32:
@@ -92,7 +92,9 @@ def panel_html(text):
         if lines == [DIVIDER]:
             html.append("<hr/>")
             continue
-        if lines[0].startswith(("⚠", "🚫")):
+        if lines[0] == "📝 Prévia da resposta" and len(lines) > 1:
+            html.append("<blockquote><b>📝 Prévia da resposta</b><br>" + literal("\n".join(lines[1:])) + "</blockquote>")
+        elif lines[0].startswith(("⚠", "🚫")):
             html.append("<blockquote>" + "<br>".join(_field(line) for line in lines) + "</blockquote>")
         else:
             html.append(_paragraph(lines))

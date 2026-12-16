@@ -18,7 +18,7 @@ from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, styled
 from bot.selection import fresh_target, remember
 from bot.private_menu import ActivePin, can_release, recheck_pin, DESKTOP_COMMANDS, pin_target, refresh_pin, selected_limits
-from core.telegram_settings import copy_allowed, names, preferences, set_alerts, set_copy
+from core.telegram_settings import copy_allowed, names, preferences, set_alert_previews, set_alerts, set_copy
 from bot.conversation_accounts import auto_switch, handle_route, send_selected, show_routes, switch_setting, track
 from bot.conversation_release import handle_release
 from core.account_desktop import AccountDesktop
@@ -68,6 +68,9 @@ async def show_privacy(update, context):
     settings = preferences(service.gate, owner, scope)
     enabled = settings.get("allow_copy", False)
     alerts = settings.get("alerts", True)
+    previews = settings.get("alert_previews", False)
+    preview_status = "👁 Prévias ativadas" if previews else "🙈 Prévias desativadas"
+    preview_action = "🙈 Desativar prévias" if previews else "👁 Ativar prévias"
     alert_status = "🔔 Alertas ativos" if alerts else "🔕 Alertas desativados"
     alert_action = "🔕 Desativar alertas" if alerts else "🔔 Ativar alertas"
     restore = settings.get("auto_restore", True)
@@ -76,6 +79,7 @@ async def show_privacy(update, context):
     status = "🟢 Cópia permitida" if enabled else "🔒 Cópia bloqueada"
     action = "🔒 Bloquear cópia" if enabled else "📋 Permitir cópia e encaminhamento"
     buttons = [(alert_action, ("set_alerts", scope, not alerts)),
+               (preview_action, ("set_alert_previews", scope, not previews)),
                (resume_action, ("set_restore", scope, not restore)),
                (action, ("set_copy", scope, not enabled))]
     if isinstance(service, AccountDesktop):
@@ -87,6 +91,9 @@ async def show_privacy(update, context):
                 f"🔐 Permissões do Telegram\n\n{alert_status}\n"
                 "Avisos de contas e conversas do projeto, mesmo com outra conversa aberta. "
                 "Responda às perguntas e aprove ações no PC.\n\n"
+                f"{preview_status}\n"
+                "Permite incluir até 180 caracteres da resposta final nos alertas privados de conversas "
+                "autorizadas. O trecho pode aparecer na tela bloqueada.\n\n"
                 f"{resume_status}\n"
                 "Ao reiniciar, o bot verifica a conta e a conversa antes de retomá-las. "
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
@@ -502,6 +509,9 @@ async def dispatch(update, context):
             return await show_home(update, context)
         if action == "alert_page":
             return await open_alert(update, context, panel, *args)
+        if action == "set_alert_previews":
+            set_alert_previews(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action in ("privacy", "set_copy", "set_restore", "set_alerts"):
             if action == "set_alerts":
                 set_alerts(service.gate, user_id, *args)

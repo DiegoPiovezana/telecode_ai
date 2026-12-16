@@ -45,7 +45,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy")):
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -206,6 +206,14 @@ def capacity_threshold(gate, owner, scope, value=None):
 
 def alerts_enabled(gate, owner, scope):
     return preferences(gate, owner, scope).get("alerts", True)
+
+
+def set_alert_previews(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if type(enabled) is not bool or values.get("alert_previews", False) == enabled:
+        raise DesktopError("Permissão alterada. Abra o menu novamente.")
+    values["alert_previews"] = enabled
+    _save(gate, owner, scope, values)
 
 
 def set_alerts(gate, owner, scope, enabled):

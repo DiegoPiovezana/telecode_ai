@@ -14,13 +14,14 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import test_desktop_menu as menu
-from bot.desktop_alerts import Alerts, stop_alerts
+from bot.desktop_alerts import Alerts, EVENTS, conversation_alert, stop_alerts
+from bot.telegram_rich import content
 from core.alert_signals import initialize, read_signals
 from core.conversation_routes import project_key
 from core.desktop_alerts import Activity, activity, live_status
 from core.desktop_profiles import login
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import alerts_enabled, set_alerts, set_copy
+from core.telegram_settings import alerts_enabled, preferences, set_alert_previews, set_alerts, set_copy
 
 
 class AlertTests(unittest.IsolatedAsyncioTestCase):
@@ -61,7 +62,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         sent = self.bot.send_message.await_args.kwargs
         self.assertTrue(sent["protect_content"])
         self.assertEqual(sent["chat_id"], 42)
-        self.assertIn("Turno concluído", sent["text"])
+        self.assertEqual(sent["text"], f"💬 Título\n\n✅ Execução concluída\n\n📁 {self.root.name}")
         self.assertNotIn("Mensagem original", sent["text"])
         key = self.keys(self.bot.send_message.await_args)["💬 Abrir conversa"]
         self.assertLessEqual(len(key.encode()), 64)
@@ -77,6 +78,166 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await self.service.permission(42, self.service.routes(42)[1], False)
         with self.assertRaises(DesktopError):
             await self.click(key)
+
+    def test_title_first_and_help_for_non_success_events(self):
+        item = replace(self.item, name="Revisão <A> & B")
+        for event, label in EVENTS.items():
+            with self.subTest(event=event):
+                text = conversation_alert(item, event, self.root, "Conteúdo do sucesso")
+                self.assertTrue(text.startswith(f"💬 {item.name}\n\n{label}\n\n"))
+                self.assertIn("<h3>💬 Revisão &lt;A&gt; &amp; B</h3>", content(text))
+                self.assertTrue(text.endswith("📁 " + self.root.name))
+                if event not in ("completed", "goal_done"):
+                    self.assertNotIn("Conteúdo do sucesso", text)
+                    self.assertEqual(len(text.split("\n\n")), 4)
+
+    async def test_signed_opt_in_preview_only_from_exact_final_answer(self):
+        await self.prepare(0)
+        selected = self.service.route
+        self.ctx.user_data["selected"] = "other"
+        self.b.turn.update(id=self.item.turn, items=[
+            dict(type="userMessage", content=[dict(type="text", text="Texto privado")]),
+            dict(type="agentMessage", phase="commentary", text="Trabalho parcial"),
+            dict(type="commandExecution", text="Saída privada"),
+            dict(type="agentMessage", phase="final_answer", text="**Tudo** <ok> & pronto.\n" + "Passou! " * 50),
+        ])
+        await self.tick()
+        page = await self.click("nav:privacy")
+        self.assertIn("tela bloqueada", page.args[0])
+        page = await self.click(self.keys(page)["👁 Ativar prévias"])
+        self.assertTrue(preferences(self.gate, 42, self.scope)["alert_previews"])
+        self.rows[self.tid] = replace(self.item, status="completed")
+        await self.tick()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        sent = self.bot.send_message.await_args.kwargs
+        text = sent["text"]
+        self.assertEqual(sent["chat_id"], 42)
+        self.assertTrue(sent["protect_content"])
+        self.assertIn("✅ Execução concluída\n\n📝 Prévia da resposta\nTudo <ok> & pronto. Passou!", text)
+        preview = text.split("📝 Prévia da resposta\n")[1].split("\n\n")[0]
+        self.assertLessEqual(len(preview), 180)
+        self.assertTrue(preview.endswith("…"))
+        self.assertIn("<blockquote><b>📝 Prévia da resposta</b><br>Tudo &lt;ok&gt; &amp;", content(text))
+        self.assertNotRegex(text, "Texto privado|Trabalho parcial|Saída privada")
+        self.assertIn("💬 Abrir conversa", self.keys(self.bot.send_message.await_args))
+        self.assertEqual(self.service.route, selected)
+        self.assertEqual(self.ctx.user_data["selected"], "other")
+        self.b.resume.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(page)["🙈 Desativar prévias"])
+        self.assertFalse(preferences(self.gate, 42, self.scope)["alert_previews"])
+
+    async def test_preview_absent_by_default_and_when_unsuitable(self):
+        self.b.turn.update(id=self.item.turn, items=[dict(type="agentMessage", phase="final_answer", text="Privado")])
+        await self.tick()
+        with patch("bot.desktop_alerts.final_preview") as reader:
+            self.rows[self.tid] = replace(self.item, status="completed")
+            await self.tick()
+            reader.assert_not_called()
+        self.assertNotIn("Privado", self.bot.send_message.await_args.kwargs["text"])
+        set_alert_previews(self.gate, 42, self.scope, True)
+        for change in [
+                dict(id="outro"), dict(status="interrupted"), dict(itemsView="notLoaded"),
+                dict(items=[dict(type="agentMessage", text="Sem fase")]),
+                dict(items=[dict(type="agentMessage", phase="commentary", text="Parcial")]),
+                dict(items=[dict(type="functionCallOutput", phase="final_answer", text="Ferramenta")]),
+                dict(items=[dict(type="agentMessage", phase="final_answer", text="a@exemplo.test")]),
+                dict(items=[dict(type="agentMessage", phase="final_answer", text="A" * 200 + " Bearer " + "x"*20)]),
+                dict(items=[dict(type="agentMessage", phase="final_answer", text="senha: privada")])]:
+            with self.subTest(fields=tuple(change)), patch.dict(self.b.turn, change):
+                self.assertFalse(await self.monitor.preview(42, self.scope, self.rows[self.tid]))
+        with patch.dict(self.b.thread, archived=True):
+            self.assertFalse(await self.monitor.preview(42, self.scope, self.rows[self.tid]))
+
+    async def test_preview_dropped_when_index_or_outbox_changes(self):
+        set_alert_previews(self.gate, 42, self.scope, True)
+        await self.tick()
+        done = replace(self.item, status="completed")
+        self.rows[self.tid] = done
+        await self.monitor.conversations(42, self.scope)
+        self.rows[self.tid] = replace(done, turn="outra")
+        with patch("bot.desktop_alerts.final_preview", return_value="Privado") as read:
+            await self.monitor.deliver(42, self.scope)
+            read.assert_awaited_once()
+        self.bot.send_message.assert_awaited_once()
+        self.assertNotIn("Privado", self.bot.send_message.await_args.kwargs["text"])
+
+        async def reserve(*args):
+            self.service.outbox.reserve(self.tid, self.item.tag)
+            return "Privado"
+
+        with patch("bot.desktop_alerts.final_preview", side_effect=reserve) as read:
+            await self.tick()
+            read.assert_awaited_once()
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_preview_failure_does_not_drop_alert_or_disclose_errors(self):
+        set_alert_previews(self.gate, 42, self.scope, True)
+        await self.tick()
+        with patch("bot.desktop_alerts.final_preview", side_effect=TimeoutError("privado")) as read:
+            self.rows[self.tid] = replace(self.item, status="completed")
+            await self.tick()
+            read.assert_awaited_once()
+        self.bot.send_message.assert_awaited_once()
+        text = self.bot.send_message.await_args.kwargs["text"]
+        self.assertIn("Execução concluída", text)
+        self.assertNotRegex(text, "privado|Prévia")
+
+    async def test_preview_rechecked_after_read(self):
+        set_alert_previews(self.gate, 42, self.scope, True)
+        await self.tick()
+        self.rows[self.tid] = replace(self.item, status="completed")
+
+        async def revoke(*args):
+            set_alert_previews(self.gate, 42, self.scope, False)
+            return "Privado"
+
+        with patch("bot.desktop_alerts.final_preview", side_effect=revoke):
+            await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertNotIn("Privado", self.bot.send_message.await_args.kwargs["text"])
+
+        async def disable(*args):
+            set_alerts(self.gate, 42, self.scope, False)
+            return "Privado"
+
+        set_alert_previews(self.gate, 42, self.scope, True)
+        self.rows[self.tid] = replace(self.rows[self.tid], turn="novo")
+        with patch("bot.desktop_alerts.final_preview", side_effect=disable):
+            await self.tick()
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_rejected_rich_message_rechecks_preview_preference_before_fallback(self):
+        set_alert_previews(self.gate, 42, self.scope, True)
+        await self.tick()
+        self.rows[self.tid] = replace(self.item, status="completed")
+
+        async def rejected(bot, html, **kwargs):
+            self.assertIn("Privado", html)
+            set_alert_previews(self.gate, 42, self.scope, False)
+            return None
+
+        with patch("bot.desktop_alerts.final_preview", return_value="Privado"), \
+                patch("bot.desktop_ui.send_rich", side_effect=rejected):
+            await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        sent = self.bot.send_message.await_args.kwargs
+        self.assertTrue(sent["protect_content"])
+        self.assertIn("Execução concluída", sent["text"])
+        self.assertNotIn("Privado", sent["text"])
+
+    async def test_terminal_event_wins_over_stale_question_and_approval(self):
+        set_alert_previews(self.gate, 42, self.scope, True)
+        await self.tick()
+        self.rows[self.tid] = replace(self.item, status="interrupted")
+        self.live.return_value = {self.tid: (self.item.tag, "approval")}
+        with patch.object(self.monitor.tails, "poll", return_value={self.tid: "question"}), \
+                patch("bot.desktop_alerts.final_preview") as read:
+            await self.tick()
+            read.assert_not_called()
+        self.bot.send_message.assert_awaited_once()
+        self.assertIn("💬 Título\n\n⏹ Execução interrompida", self.bot.send_message.await_args.kwargs["text"])
 
     async def test_copy_for_alert_and_opened_history(self):
         set_copy(self.gate, 42, self.scope, True)

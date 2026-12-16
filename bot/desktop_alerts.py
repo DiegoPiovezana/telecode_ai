@@ -16,11 +16,11 @@ from core.account_desktop import AccountDesktop
 from core.alert_signals import read_signals, turn_key
 from core.conversation_routes import project_key
 from core.desktop import Desktop
-from core.desktop_alerts import activity, live_status
+from core.desktop_alerts import activity, final_preview, live_status
 from core.desktop_events import EventTail
 from core.desktop_profiles import profile, workspace_label
 from core.desktop_rpc import DesktopError, canonical_id
-from core.telegram_settings import alerts_enabled, copy_allowed, names
+from core.telegram_settings import alerts_enabled, copy_allowed, names, preferences
 from core.usage_profiles import account_emails, list_accounts, scope_for
 
 logger = logging.getLogger(__name__)
@@ -33,11 +33,22 @@ EVENTS = {
     "context": "🟠 Limite de contexto atingido",
     "usage": "🔴 Limite de uso atingido",
     "attention": "🔔 O Codex pediu sua atenção",
-    "completed": "✅ Turno concluído",
-    "failed": "❌ Falha na conversa",
-    "interrupted": "⏹ Turno interrompido",
+    "completed": "✅ Execução concluída",
+    "failed": "❌ Falha na execução",
+    "interrupted": "⏹ Execução interrompida",
     "approval": "🔐 Aprovação solicitada no PC",
     "question": "❓ Pedido de resposta no PC",
+}
+NEXT_STEP = {
+    "failed": "Confira o último registro da conversa antes de tentar novamente.",
+    "interrupted": "Confira até onde o Codex avançou antes de continuar.",
+    "blocked": "Revise no PC o que impede a conclusão do objetivo.",
+    "budget": "Confira o orçamento de tokens do objetivo no PC.",
+    "usage": "Consulte os saldos e as renovações em /usage.",
+    "context": "Confira o histórico no PC antes de continuar.",
+    "approval": "Revise a ação no Codex Desktop antes de aprovar.",
+    "question": "Abra o Codex Desktop para responder à pergunta.",
+    "attention": "Confira a solicitação no Codex Desktop.",
 }
 BALANCE = {
     "recovered": "🟢 Cota disponível novamente",
@@ -61,6 +72,31 @@ def link(service, owner, scope, tid, tag):
     return f"alert:{tid}:{proof[:20]}"
 
 
+def conversation_alert(item, event, project, preview=""):
+    blocks = [f"💬 {item.name}", EVENTS[event]]
+    if preview and event in ("completed", "goal_done"):
+        blocks.append("📝 Prévia da resposta\n" + preview)
+    elif event in NEXT_STEP:
+        blocks.append(NEXT_STEP[event])
+    blocks.append("📁 " + project.name[:60])
+    return "\n\n".join(blocks)
+
+
+async def _reader(service, owner, tag, routes):
+    route = next((r for r in routes if r.tag == tag and r.granted), None)
+    if route:
+        probe = AccountDesktop(service.project, True, gate=service.gate, connector=service.connector,
+                               outbox=service.outbox, worker=service.worker)
+        await probe.choose(owner, route)
+    else:
+        probe = Desktop(service.project, gate=service.gate, connector=service.connector, outbox=service.outbox)
+        current = await probe.accounts(owner)
+        if current.active != tag:
+            raise DesktopError("A sessão original não está acessível. Confira /accounts.")
+        await probe.select(owner, current)
+    return probe
+
+
 async def open_alert(update, context, panel, token, cursor=None, index=0):
     """Ler o turno original em uma sessão separada, sem modificar a conta ou o fixado."""
     service = context.bot_data["desktop"]
@@ -76,17 +112,7 @@ async def open_alert(update, context, panel, token, cursor=None, index=0):
     tag = next((t for t in allowed if hmac.compare_digest(token, link(service, owner, scope, tid, t))), None)
     if not tag or not permitted(service, owner, scope, tag):
         raise DesktopError("Alerta desativado ou acesso alterado. Confira /accounts.")
-    route = next((r for r in routes if r.tag == tag and r.granted), None)
-    if route:
-        probe = AccountDesktop(service.project, True, gate=service.gate, connector=service.connector,
-                               outbox=service.outbox, worker=service.worker)
-        await probe.choose(owner, route)
-    else:
-        probe = Desktop(service.project, gate=service.gate, connector=service.connector, outbox=service.outbox)
-        current = await probe.accounts(owner)
-        if current.active != tag:
-            raise DesktopError("A sessão original não está acessível. Confira /accounts.")
-        await probe.select(owner, current)
+    probe = await _reader(service, owner, tag, routes)
     view, title, content, older = await probe.history(owner, tid, cursor, structured=True)
     if view.thread_id != tid or view.stamp[0] != tag or not permitted(service, owner, scope, tag):
         raise DesktopError("O acesso à conversa mudou.")
@@ -180,7 +206,9 @@ class Alerts:
                         and updated >= self.since * 1000):
                     event = GOALS[goal]
             extra = extras.get(tid)
-            if extra and event not in ("budget", "usage", "blocked", "goal_done"):
+            if extra in ("context", "usage") and event not in ("budget", "usage", "blocked", "goal_done"):
+                event = extra
+            elif extra and item.status == "inProgress" and not event:
                 event = extra
             if (not event or (before and before[2] != item.tag) or service.outbox.pending(tid)):
                 continue
@@ -226,7 +254,7 @@ class Alerts:
         waiting = {}
         for tid, (tag, event) in live.items():
             item = rows.get(tid)
-            if (not item or tag not in allowed or item.tag not in (None, tag)
+            if (not item or item.status != "inProgress" or tag not in allowed or item.tag not in (None, tag)
                     or event not in ("question", "approval")):
                 continue
             waiting[tid] = (tag, item.turn, event)
@@ -335,6 +363,30 @@ class Alerts:
         except TelegramError as exc:
             logger.warning("Alerta geral não confirmado (%s)", type(exc).__name__)
 
+    def _current(self, owner, scope, tag, item):
+        return (self.bind() == (owner, scope) and self.app.bot_data.get("alerts") is self
+                and self.turns.get(item.tid) == (item.turn, item.status, item.tag)
+                and not self.service.outbox.pending(item.tid) and permitted(self.service, owner, scope, tag))
+
+    async def preview(self, owner, scope, item):
+        service = self.service
+        if not preferences(service.gate, owner, scope).get("alert_previews", False):
+            return ""
+        try:
+            async with asyncio.timeout(4):
+                routes = service.routes(owner) if isinstance(service, AccountDesktop) else ()
+                probe = await _reader(service, owner, item.tag, routes)
+                if (not self._current(owner, scope, item.tag, item)
+                        or not preferences(service.gate, owner, scope).get("alert_previews", False)):
+                    return ""
+                text = await final_preview(probe, owner, item)
+                if text and (await asyncio.to_thread(activity, service, owner)).get(item.tid) == item:
+                    return text
+        except Exception as exc:
+            # A prévia é opcional. Falhas de leitura não devem ocultar o aviso.
+            logger.debug("Prévia do alerta indisponível (%s)", type(exc).__name__)
+        return ""
+
     async def deliver(self, owner, scope):
         if time.monotonic() < self.next_delivery:
             return
@@ -342,19 +394,35 @@ class Alerts:
             self.next_delivery = time.monotonic() + 15
         for _ in range(min(5, len(self.pending))):
             tag, event, item = self.pending.popleft()
-            if self.bind() != (owner, scope) or self.app.bot_data.get("alerts") is not self:
-                return
             service = self.service
             notify = False
+            fallback = None
             if item:
-                if not permitted(service, owner, scope, tag) or service.outbox.pending(item.tid):
+                if not self._current(owner, scope, tag, item):
                     continue
-                if self.turns.get(item.tid) != (item.turn, item.status, item.tag):
-                    continue
+                preview = ""
+                if event in ("completed", "goal_done") and item.status == "completed" and item.tag == tag:
+                    preview = await self.preview(owner, scope, item)
+                    if not self._current(owner, scope, tag, item):
+                        continue
+                    if preview and not preferences(service.gate, owner, scope).get("alert_previews", False):
+                        preview = ""
                 token = link(service, owner, scope, item.tid, tag)
-                text = f"{EVENTS[event]}\n\n💬 {item.name}\n📁 {service.project.name[:60]}"
+                text = conversation_alert(item, event, service.project, preview)
+                if preview:
+                    def fallback():
+                        # Uma recusa do Rich Text pode chegar após mudança de permissão.
+                        if not self._current(owner, scope, tag, item):
+                            return None
+                        current = preferences(service.gate, owner, scope)
+                        if current.get("allow_copy", False) != copy:
+                            return None
+                        return text if current.get("alert_previews") else conversation_alert(item, event, service.project)
+
                 keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("💬 Abrir conversa", callback_data=token)]])
             else:
+                if self.bind() != (owner, scope) or self.app.bot_data.get("alerts") is not self:
+                    return
                 rows = list_accounts(service.gate, owner, scope)
                 match = next(((i, r) for i, r in enumerate(rows, 1) if r.tag == tag), None)
                 if not match or (event != "risk" and self.accounts.get(tag) != event):
@@ -374,9 +442,9 @@ class Alerts:
                         text += "\n\n" + "\n".join(status.goal.lines(time.time()))
                 keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
-                await send_panel(self.app.bot, text, chat_id=owner,
-                                 protect_content=not copy_allowed(service.gate, owner),
-                                 reply_markup=keyboard)
+                copy = copy_allowed(service.gate, owner)
+                await send_panel(self.app.bot, text, chat_id=owner, fallback_check=fallback,
+                                 protect_content=not copy, reply_markup=keyboard)
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
                     if self.app.bot_data.get("capacity_notice"):

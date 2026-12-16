@@ -250,7 +250,8 @@ def styled(text, *, body=None):
         line = raw.rstrip("\r\n")
         if line:
             kind = None
-            if i == 0 or line.startswith(("🟢", "🔴", "🟠", "🔒", "⚪", "✅", "👤", "📌", "🟣", "👥", "🔹", "💬", "📋")):
+            if i == 0 or line.startswith(("🟢", "🔴", "🟠", "🔒", "⚪", "✅", "👤", "📌", "🟣", "👥", "🔹", "💬", "📋",
+                                              "❌", "⏹", "🔐", "❓", "🔔", "📝 Prévia da resposta")):
                 kind = MessageEntity.BOLD
             elif line.startswith(("📁", "🕒", "📖", "🗂", "Parte ", "Projeto ·", "Conversa ·", "Sessão de limites",
                                   "Servidor de conversas", "Amostra ·", "Ritmo inicial", "Ritmo observado")):
@@ -266,11 +267,15 @@ def styled(text, *, body=None):
     return dict(entities=entities[:100], parse_mode=None, disable_web_page_preview=True)
 
 
-async def send_panel(bot, text, **options):
+async def send_panel(bot, text, *, fallback_check=None, **options):
     """Aviso privado com os mesmos botões e proteção nos dois formatos."""
     sent = await send_rich(bot, content(text), **options)
     if sent is not None:
         return sent
+    if fallback_check is not None:
+        text = fallback_check()
+        if not text:
+            return None
     return await bot.send_message(text=text, **options, **styled(text))
 
 

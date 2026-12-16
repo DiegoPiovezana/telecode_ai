@@ -97,6 +97,23 @@ Os três serviços passaram nos testes.
 - Preserve literalmente as falas do usuário, o código e a ordem dos turnos. As regras editoriais orientam novas mensagens. Nunca reescreva, resuma ou corte o histórico para fazê-lo caber. Pagine com `body_pages`.
 - O bot controla as tags e os atributos. HTML bruto, âncoras, botões ou comandos embutidos no conteúdo recebido não autorizam interação. Para uma estrutura nova, implemente o mapeamento e a alternativa textual no formatador e cubra ambos com testes.
 
+## Alertas de execução
+
+No privado, abra com o título da conversa. Use um bloco separado para o resultado, outro para a prévia opcional ou a orientação e o último para o projeto. Mantenha o botão **💬 Abrir conversa** abaixo da mensagem.
+
+```text
+💬 Relatório de vendas
+
+✅ Execução concluída
+
+📝 Prévia da resposta
+Os dados foram conferidos. As três regiões atingiram a meta.
+
+📁 Projeto de exemplo
+```
+
+Exiba a prévia como citação. Use somente a resposta final verificada da mesma execução quando a pessoa [ativou as prévias](COMANDOS.md#alertas-do-desktop). Para falha, interrupção, limite, bloqueio ou pedido de atenção, mostre a situação específica e o próximo passo. Nunca use um erro bruto, uma fala do usuário, o registro de uma ferramenta ou uma resposta anterior como prévia.
+
 ## Exceção para a mensagem fixada
 
 Mantenha o [fixado de conversa](COMANDOS.md#menu-e-mensagem-fixada) com até duas linhas, sem linhas vazias, tabelas, divisórias ou parágrafos. A primeira linha prioriza estado, limites e título dinâmico. A segunda reserva espaço para modelo, esforço e consumo observado quando disponíveis.
