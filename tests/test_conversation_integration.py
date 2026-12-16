@@ -45,12 +45,12 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
 
         async def cleanup():
             # Os processos temporários podem reter o diretório por instantes no Windows.
-            for attempt in range(11):
+            for attempt in range(51):
                 try:
                     directory.cleanup()
                     return
                 except OSError as exc:
-                    if attempt == 10 or getattr(exc, "winerror", None) not in (32, 145):
+                    if attempt == 50 or getattr(exc, "winerror", None) not in (32, 145):
                         raise
                     await asyncio.sleep(.3)
 
@@ -69,7 +69,14 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
                 received.set()
                 await asyncio.wait_for(respond.wait(), timeout=30)
 
-        http, port = await serve_model(calls, pause=pause)
+        def reply(n, message):
+            if n == 9:
+                return dict(type="function_call", namespace="mcp__telecode", name="project",
+                            arguments=json.dumps(dict(op="replace", path="local.py", old="old", text="new")),
+                            call_id="call_9", id="fc_9")
+            return message
+
+        http, port = await serve_model(calls, pause=pause, reply=reply)
         await self.enterAsyncContext(http)
         for home in (desktop, worker):
             (home / "config.toml").write_text(
@@ -285,9 +292,9 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         await self.release(first, branch)
 
         @asynccontextmanager
-        async def native_worker(expected_id):
+        async def native_worker(expected_id, project_channel=None):
             self.assertEqual(expected_id, branch)
-            async with run_profile(desktop, OfflineSession, conversation=True, native=True) as rpc:
+            async with run_profile(desktop, OfflineSession, conversation=True, native=True, project_channel=project_channel) as rpc:
                 rpc.native_tid = expected_id
                 yield rpc
 
@@ -313,10 +320,20 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         with patch.object(account, "space", "A"), self.assertRaises(DesktopError):
             await native.history(42, branch)
         self.assertEqual(len(calls), 8)
-        cid = await native.send(42, current, "retomada-test")
+        from core import security, project_access
+        self.enterContext(patch.object(project_access, "INSTALLED", True))
+        self.enterContext(patch.object(security, "policy", security.Policy(audit=security.Audit(base/"events.db"))))
+        project_access.configure(gate, project, 2)
+        sample = project / "local.py"
+        sample.write_bytes(b"old")
+        review = AsyncMock(return_value=True)
+        cid = await native.send(42, current, "retomada-test", review=review)
         if native.running:
             await asyncio.wait_for(native.running[1], timeout=45)
         self.assertEqual((await native.status(42, branch, cid))[0], "completed")
         for original_text in (b"primeiro-turno", b"ramo-test", b"retomada-test"):
             self.assertIn(original_text, calls[-1])
-        self.assertEqual(len(calls), 9)
+        self.assertEqual(len(calls), 10)
+        review.assert_awaited_once()
+        self.assertEqual(sample.read_bytes(), b"new")
+        self.assertEqual(security.policy.audit.history()[0][1], "tool_write")

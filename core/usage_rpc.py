@@ -236,7 +236,7 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False, native=False):
+async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None):
     command, env = process_options(home, native=True) if native else process_options(home)
     if native:
         from core.conversation_lock import _validated_build
@@ -257,6 +257,11 @@ async def run_profile(home, client_type, *, conversation=False, native=False):
         env["CODEX_SQLITE_HOME"] = str(desktop)
         command.extend(["-c", 'web_search="disabled"', "-c", "features.apps=false",
                         "-c", "features.memories=false", "-c", "features.shell_tool=false"])
+    if project_channel:
+        from core.project_channel import options
+        if not conversation:
+            raise DesktopError("Canal fora da conversa.")
+        options(command, env, project_channel.port, project_channel.key, project_channel.handler.level)
     process = await asyncio.create_subprocess_exec(
         *command, env=env, cwd=home, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, limit=(16 if conversation else 4) * 1024 * 1024,

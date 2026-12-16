@@ -50,7 +50,29 @@ Selecione o nível, clique em **Aplicar nível** e confirme. As preferências vo
 
 Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot descarta as atualizações pendentes do Telegram, inclusive cliques e comandos. Confira os vínculos se fez mudanças no grupo durante a pausa. Ao expirar a sessão restrita, o bot bloqueia novos pedidos e publicações e tenta parar quando estiver livre. Pedidos já transmitidos podem ser concluídos. Confira **/status** após liberar novamente. Para revogar o pareamento, desvincule no PC ou envie **/lock** no privado enquanto o bot estiver ativo.
 
+### Execução pelo Telegram
+
+1. Em **Meu bot → Configurar**, escolha a pasta exata do projeto e habilite o envio. Em **Contas**, autorize a conta para essa pasta. Use primeiro uma pasta descartável sem credenciais.
+2. Em **Segurança → Execução pelo Telegram**, confira a pasta, escolha um modo e clique em **Aplicar ao projeto**. A mudança exige o bot livre. O aplicativo descarta atualizações recebidas durante a parada e volta a iniciar o bot se já estava ativo.
+3. No privado, consulte **/seguranca** e confira o [fluxo de revisão](COMANDOS.md#desenvolver-pelo-telegram). Para revogar o acesso aos arquivos, volte a **Conversa**. Para suspender o bot, use o bloqueio na Central de Segurança.
+
+| Modo | Operações do Telecode |
+| --- | --- |
+| 💬 Conversa | Padrão. Continua a sessão original por texto, sem a ferramenta de projeto. Também é o modo do script. |
+| 🔎 Análise | Lista, pesquisa e lê arquivos de código e documentação em UTF-8. |
+| 🛠 Desenvolvimento | Inclui Análise. Cria arquivos em pastas existentes ou substitui um trecho único por aprovação no privado. Pode solicitar verificações e commits no Windows. |
+
+O modo é vinculado ao pareamento e à identidade da pasta. Vale para todas as contas já autorizadas nela, inclusive em tópicos e após troca automática. Não amplia permissões de conta ou acesso a outras conversas. As verificações do grupo e da sessão restrita continuam valendo. Uma troca de pasta, conta, turno ou conteúdo durante a revisão pode invalidar o pedido.
+
+**Privacidade.** O código lido pode chegar ao provedor da conta escolhida e ao histórico da sessão. Trechos podem aparecer no Telegram. A revisão privada sempre tem proteção de cópia. O filtro de nomes e credenciais é parcial. Use apenas projetos confiáveis, sem segredos em código ou documentação. Arquivos ocultos, links, caminhos fora da pasta e formatos fora da lista permitida ficam de fora. Limites por operação incluem arquivos de até 512.000 bytes e edições curtas de até 2.400 caracteres somando caminho e trechos. A ferramenta não exclui arquivos nem cria diretórios.
+
+**Comandos.** Não há terminal livre. O conjunto permitido inclui testes e builds Python, .NET e npm, além de git-check e commit de até dez arquivos rastreados alterados neste turno. O commit exige conteúdo inicial compatível com o HEAD e ausência de alterações preparadas nesses arquivos. Novos arquivos precisam ser adicionados pelo PC. Os comandos partem da raiz do projeto, têm limite de 60 segundos para o processo principal e devolvem apenas o código de saída. Dependências e ferramentas precisam estar instaladas.
+
+**Antes de confirmar no Windows**, confira o comando e revise os scripts, hooks e alterações locais. Esses processos rodam com seus direitos no Windows, fora do isolamento do Codex, e podem acessar a rede ou arquivos fora do projeto. Um script pode iniciar outros processos. O prazo do processo principal não garante que eles terminem. Recuse se não puder validar o projeto ou o comando.
+
 ### Auditoria de acessos
+
+A lista inclui mudanças de modo, consultas, aprovações, gravações, recusas e resultados de comandos. O registro local guarda hora e tipo do evento, sem código, comandos, caminhos ou identificadores. Aprovar uma operação e concluí-la são eventos distintos.
 
 Em **Segurança → Auditoria de acessos → Atualizar**, confira horário local, origem e resultado da verificação de identidade. Uma identidade confirmada ainda precisa passar pelas verificações de projeto, grupo, tópico, sessão e envio. Uma recusa pode indicar uma falha de permissão do grupo.
 

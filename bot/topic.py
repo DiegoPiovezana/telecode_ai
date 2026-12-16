@@ -223,9 +223,10 @@ class Topic:
         if self.view.method != "turn/start" or self.service.outbox.busy():
             return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.")
         from core.prompt_usage import title
+        from core.project_access import indicator
         nonce = secrets.token_hex(12)
         mid = await self.post(
-            f"📨 Confirmar envio?\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
+            f"📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
             f"🧠 {title(self.view.preference or self.view.model_pair)}\n\n"
             "A mensagem respondida e o contexto original serão enviados a essa conta. "
             "Mantenha a conversa livre no PC.",
@@ -243,12 +244,13 @@ class Topic:
             await self.guard()
         await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text))
 
-    async def submit(self, view, text, mid):
+    async def submit(self, view, text, mid, context):
         from bot.desktop import STATUS
 
         try:
             await self.guard()
-            client = await self.service.send(self.owner, view, text)
+            from bot.project_review import reviewer
+            client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
             running = self.service.running
             if running and running[0].client_id == client:
                 await self.progress(mid, "⏳ O Codex está respondendo. Acompanhe em /status.")
@@ -358,7 +360,7 @@ class Topic:
                     and original.from_user.id == self.owner and original.text == text):
                 await query.answer("Verificando a conversa…")
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
-                track(context, self.submit(view, text, mid))
+                track(context, self.submit(view, text, mid, context))
                 return
         if mid in self.navigation and isinstance(data, str):
             nonce, actions = self.navigation[mid]

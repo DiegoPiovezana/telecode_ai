@@ -17,7 +17,7 @@
 | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
 | `/consumo` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
 | `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
-| `/seguranca` | Mostra o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
+| `/seguranca` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
 Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
@@ -61,6 +61,20 @@ O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e 
 Ao trocar de conversa, o bot atualiza a mesma mensagem. Ao reiniciar, o bot tenta retomar a seleção e atualizar o fixado. Se o Telegram recusar a fixação, os comandos continuam funcionando. Ao revogar o pareamento, o bot solicita a remoção das sugestões privadas e desafixa somente a própria mensagem.
 
 Os atalhos principais funcionam sem temporizador. Durante a execução do bot, os botões de leitura dos últimos 32 painéis podem ser usados por até 24 horas com o mesmo pareamento, projeto e sessão. O bot confere novamente o acesso e o histórico. Botões antigos que perderam a referência oferecem uma volta ao menu. Envios, cadastros e mudanças de permissão exigem o painel atual, de uso único, com validade máxima de 10 minutos. A [liberação de conversa](CONVERSAS.md#liberar-conversa-do-pc) possui prazos menores.
+
+### Desenvolver pelo Telegram
+
+No privado, consulte **/seguranca**. O modo do projeto aparece também na confirmação de envio. No fixado, 💬 indica Conversa, 🔎 Análise e 🛠 Desenvolvimento. Para mudar, use [Segurança no Windows](WINDOWS.md#execução-pelo-telegram).
+
+Com Desenvolvimento habilitado, abra a conversa em **/chats** ou no tópico já vinculado. Exemplo de pedido para um projeto de teste com um arquivo de exemplo.
+
+> Leia exemplo.py, troque apenas o texto de boas-vindas para “Olá” e solicite a verificação git-check.
+
+1. Confira a conta, o projeto e a conversa antes de enviar. Mesmo se você iniciou no grupo, o bot pede aprovação **no privado**. Verifique o caminho e cada trecho removido ou inserido.
+2. Escolha **Aprovar uma vez** ou **Recusar** em até 90 segundos. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
+3. Se o bot solicitar uma verificação ou commit, leia o comando e a advertência no Windows. A confirmação vale por 90 segundos. Confira o resultado em **/status** e revise o diff no PC antes de executar código.
+
+Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.
 
 ### Alertas do Desktop
 

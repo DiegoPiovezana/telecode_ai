@@ -220,8 +220,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.14.0", page.args[0])
-        self.assertIn("1.13.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.15.0", page.args[0])
+        self.assertIn("1.14.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -348,7 +348,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         rename(self.gate, 42, self.scope, self.accounts[1], "Trabalho")
         await self.enter()
         options = self.bot.send_message.await_args.kwargs
-        self.assertEqual(options["text"], "🟢 45% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(options["text"], "🟢 45% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
         self.assertEqual([[b.callback_data for b in row] for row in options["reply_markup"].inline_keyboard],
                          [["pin:current"]])
         self.assertTrue(copy_allowed(self.gate, 42))
@@ -529,7 +529,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertNotRegex(reply.args[0], r"\d\d/\d\d \d\d:\d\d")
         self.a.wait.assert_not_called()
         self.b.wait.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
 
     async def test_release_from_private_pin_requires_current_view_and_confirmation(self):
         self.writer.return_value = True
@@ -593,7 +593,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 await self.data["usage_task"]
             read.assert_not_called()
         self.bot.edit_message_text.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
         self.assertEqual(self.b.wait.await_count, 3)
         self.assertEqual(self.a.wait.await_count, 2)
 
@@ -642,7 +642,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         old = pin_target(self.ctx, 42)
         accounts = await self.command("/accounts")
         await self.click(next(value for key, value in self.keys(accounts).items() if key.startswith("Usar Conta 2")))
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original\nPadrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
         from bot.private_menu import refresh_pin
         await refresh_pin(self.ctx, 42, target=old, balances=(1, 2))
         self.bot.edit_message_text.assert_awaited_once()

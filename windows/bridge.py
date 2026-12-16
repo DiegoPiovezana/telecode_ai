@@ -227,6 +227,30 @@ def main():
         options = req["options"]
         op = options["op"]
         audit = Audit()
+        if op in ("project_mode", "set_mode"):
+            from core.project_access import configure
+            root = Path(req["project"])
+            if op == "project_mode":
+                return emit("MODE|" + str(configure(AccessGate(), root)))
+            level = options["level"]
+            if level and req["input"] is not True:
+                return emit("INVALID")
+            if not acquire_single_instance():
+                return emit("DUPLICATE")
+            try:
+                with registration_lock():
+                    from core.desktop_outbox import Outbox
+                    if Outbox().busy():
+                        return emit("BUSY")
+                    gate = AccessGate()
+                    if level:
+                        audit.history("mode" + str(level))
+                    saved = configure(gate, root, level)
+                    if not level:
+                        audit.history("mode0")
+                    return emit("MODE|" + str(saved))
+            finally:
+                release_single_instance()
         if op == "history":
             return emit("AUDIT|" + json.dumps(audit.summary(), ensure_ascii=True))
         if op in ("check", "clean"):

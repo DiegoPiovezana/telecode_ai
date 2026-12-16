@@ -424,14 +424,18 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await poll()
         self.assertLess(self.monitor.next_quota, 65)
         bucket["primary"]["usedPercent"] = 10
+        # Simular apenas a renovação semanal. Aumentar também as 5h poderia
+        # gerar um segundo aviso de recarga se o relógio avançasse entre leituras.
+        short = bucket["secondary"]["usedPercent"]
         bucket["secondary"]["usedPercent"] = None
         await poll()
-        bucket["secondary"]["usedPercent"] = 5
+        bucket["secondary"]["usedPercent"] = short
         self.bot.send_message.assert_not_called()
         self.b.data["ordinaryUsageAllowed"] = False
         await poll()
         self.bot.send_message.assert_awaited_once()
         notice = self.bot.send_message.await_args.kwargs["text"]
+        self.assertIn("Limite semanal renovado", notice)
         self.assertIn("Uso ainda não confirmado", notice)
         self.assertNotIn("Cota disponível novamente", notice)
         self.bot.send_message.reset_mock()

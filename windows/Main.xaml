@@ -358,6 +358,20 @@
             </Border>
             <Border Style="{StaticResource Card}">
               <StackPanel>
+                <TextBlock Text="Execução pelo Telegram" FontWeight="SemiBold" FontSize="17"/>
+                <TextBlock Name="ExecutionFolder" Foreground="#126A69" Margin="0,5,0,8"/>
+                <TextBlock Name="ActiveMode" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <ComboBox Name="ProjectMode" Padding="8" Margin="0,0,0,8">
+                  <ComboBoxItem Content="Conversa · somente texto"/>
+                  <ComboBoxItem Content="Análise · listar, pesquisar e ler código"/>
+                  <ComboBoxItem Content="Desenvolvimento · editar e solicitar comandos"/>
+                </ComboBox>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. Edições exigem aprovação no privado. Testes, builds e commits exigem confirmação no PC."/>
+                <Button Name="SaveMode" Style="{StaticResource Primary}" Content="Aplicar ao projeto" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
                 <DockPanel>
                   <Button Name="ReadAudit" DockPanel.Dock="Right" Content="Atualizar"/>
                   <TextBlock Text="Auditoria de acessos" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>

@@ -68,7 +68,7 @@ async def offline_app(home, *, executable=CLI):
         await proc.communicate()
 
 
-async def serve_model(calls, *, pause=None):
+async def serve_model(calls, *, pause=None, reply=None):
     async def model(reader, writer):
         try:
             header = (await reader.readuntil(b"\r\n\r\n")).decode().splitlines()
@@ -84,6 +84,8 @@ async def serve_model(calls, *, pause=None):
             rid = "resp_" + uuid4().hex
             message = {"type":"message", "id":"msg_" + uuid4().hex, "role":"assistant",
                        "content":[{"type":"output_text", "text":"sintetico-" + str(len(calls))}]}
+            if reply:
+                message = reply(len(calls), message)
             events = [
                 {"type":"response.created","response":{"id":rid}},
                 {"type":"response.output_item.done", "output_index":0, "item":message},

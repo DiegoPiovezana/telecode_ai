@@ -10,6 +10,8 @@ Reutilize `bot/telegram_rich.py` e `bot/desktop_ui.py`. Preserve o texto origina
 
 ## Onde trabalhar
 
+- Para [execução por projeto](WINDOWS.md#execução-pelo-telegram), confira a política em core/project_access.py, o transporte em core/project_channel.py e core/project_mcp.py, o turno em core/account_desktop.py e a revisão privada em bot/project_review.py. Preserve o padrão Conversa, a retomada pelo ID original, a trava por sessão e o terminal desabilitado. Teste recusas, mudança de conta e revisão com tests/test_project_access.py e os dois testes de integração de projeto e conversa em perfis temporários.
+
 - Para o [aplicativo Windows](WINDOWS.md), consulte `windows/App.cs`, `Main.xaml`, `Runtime.cs` e `bridge.py`. Mantenha os dados do perfil fora da instalação, o token fora da linha de comando e a parada serializada com o fluxo do Telegram. Para administração local e limites veja `windows/Admin.cs`, `bot/windows_admin.py` e `tests/test_windows_admin.py`. Valide a revisão do painel antes de alterar vínculos. Para a migração consulte `core/windows_import.py` e [o procedimento do Windows](WINDOWS.md#migrar-do-script-para-o-aplicativo). Confira `tests/test_windows.py` e `tests/test_windows_import.py`. Para distribuir, veja `windows/Build.ps1`, `Release.cs`, `Setup.iss` e `Test-Installer.ps1`. Use `-Test` em builds de validação. Não gere uma nova chave para atualizar instalações existentes. Não publique sem autorização.
 
 - `run.py` seleciona o modo e executa comandos locais. `bot/access.py` valida o proprietário e o chat privado antes dos comandos privados. No Desktop com envio, `bot/forum.py` intercepta os demais chats no grupo de handlers -2 e sempre encerra a atualização. Nunca faça o filtro privado aceitar grupos.

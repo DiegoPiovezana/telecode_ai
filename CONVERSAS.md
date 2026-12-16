@@ -76,7 +76,7 @@ Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chav
 
 O [App Server do Codex](https://learn.chatgpt.com/docs/app-server) permite retomar uma conversa armazenada por ID. Na versão testada, 0.177.4, o pedido de fila `thread/queue/add` não define o usuário de execução. Outro cliente pode consumir essa fila. O bot usa `thread/resume` e `turn/start` no processo do perfil escolhido. `CODEX_HOME` aponta para a sessão autorizada. `CODEX_SQLITE_HOME` aponta para o armazenamento nativo do PC. O bot não modifica diretamente a base de conversas nem edita arquivos de histórico.
 
-O fluxo exige conversa paginada, arquivo local original, provedor OpenAI, mesmo projeto e último turno concluído. Ele verifica usuário, espaço, sessão, cota, pasta, ID, fila e revisão. A execução é de texto, em leitura, sem ambiente local para ferramentas. Use o Desktop para edições, comandos e aprovações. O bot não envia resumos ou histórico reconstruído. O Codex controla sua própria janela de contexto e pode fazer compactação interna.
+O fluxo exige conversa paginada, arquivo local original, provedor OpenAI, mesmo projeto e último turno concluído. Ele verifica usuário, espaço, sessão, cota, pasta, ID, fila e revisão. O padrão é Conversa, sem acesso a arquivos. No aplicativo Windows, [Análise e Desenvolvimento](WINDOWS.md#execução-pelo-telegram) permitem operações específicas por uma ferramenta local do Telecode. O terminal do Codex fica desabilitado. Se a ferramenta ou a trava exclusiva da sessão original não puder ser confirmada, o envio com acesso ao projeto é recusado. O bot não envia resumos ou histórico reconstruído. O Codex controla sua própria janela de contexto e pode fazer compactação interna.
 
 ## Bloqueio por conversa
 

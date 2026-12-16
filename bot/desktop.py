@@ -419,7 +419,8 @@ async def confirm_account(update, context, revision, text, name, notice=None):
     if not row or revision.stamp != (row.tag, service.session):
         raise DesktopError("A seleção mudou. Reabra a conversa.")
     from core.prompt_usage import title
-    prefix = (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
+    from core.project_access import indicator
+    prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
         "O contexto original poderá ser compartilhado com esta conta e espaço. "
@@ -482,7 +483,9 @@ async def dispatch(update, context):
         action, *args = value
         service = context.bot_data["desktop"]
         if action == "security" or (security.policy.level and action in ("set_copy", "set_alert_previews")):
-            return await panel(update, context, security.policy.describe(), [PRIVACY, HOME])
+            from core.project_access import indicator
+            return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
+                               indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
@@ -692,7 +695,9 @@ async def dispatch(update, context):
         from bot.prompt_panel import selector
         return await selector(context, user_id, update=update)
     if cmd == "/seguranca":
-        return await panel(update, context, security.policy.describe(), [PRIVACY, HOME])
+        from core.project_access import indicator
+        return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
+                           indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
@@ -778,6 +783,8 @@ def build_desktop_application(token, desktop):
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler("topicos", safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
+    from bot.project_review import decide
+    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no)$"))
     app.add_handler(CommandHandler(["usage", "quota"], usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))

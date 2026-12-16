@@ -314,7 +314,7 @@ class AccountDesktop(Desktop):
             raise DesktopError("Há uma mensagem na fila original. Conclua o envio no PC.")
         return thread
 
-    async def send(self, user_id, expected, text):
+    async def send(self, user_id, expected, text, *, review=None):
         if (expected.method != "turn/start" or expected.status != ("notLoaded", "completed")
                 or not text.strip() or not self.route):
             raise DesktopError("Selecione uma conta em /accounts e abra o turno mais recente.")
@@ -327,7 +327,7 @@ class AccountDesktop(Desktop):
                 raise DesktopError("Já há uma mensagem em acompanhamento. Consulte /status.")
             receipt = self.outbox.reserve(expected.thread_id, self.route.tag)
             accepted = asyncio.get_running_loop().create_future()
-            task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted))
+            task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted, review))
             self._executor.running = (receipt, task)
         try:
             return await accepted
@@ -335,7 +335,25 @@ class AccountDesktop(Desktop):
             task.cancel()
             raise
 
-    async def _execute(self, owner, route, expected, text, receipt, accepted):
+    @asynccontextmanager
+    async def _turn_channel(self, owner, route, expected, review, client_id):
+        from core.project_access import Execution
+        from core.project_channel import Channel
+        run = Execution(self, owner, route, expected, review, client_id)
+        if not run.level:
+            async with self._channel(route) as rpc:
+                yield rpc, None
+            return
+        async with Channel(run) as channel:
+            connection = (native_connection(self.native_topic["tid"], channel) if self.native_topic
+                          else self.worker(route.profile_id, channel))
+            async with connection as rpc:
+                try:
+                    yield rpc, run
+                finally:
+                    run.rpc = None
+
+    async def _execute(self, owner, route, expected, text, receipt, accepted, review):
         from core.prompt_usage import Meter, catalog, choice, save_meter, store, week
         meter = None
         attempted = False
@@ -343,7 +361,7 @@ class AccountDesktop(Desktop):
         try:
             with registration_lock():
                 self._check(owner, route)
-                async with self._channel(route) as rpc:
+                async with self._turn_channel(owner, route, expected, review, receipt.client_id) as (rpc, run):
                     # A primeira verificação pode ler várias instalações do Codex.
                     # Ela ocorre antes da retomada e não consome o prazo de envio.
                     try:
@@ -367,6 +385,12 @@ class AccountDesktop(Desktop):
                         if pref and pref[:2] not in await catalog(rpc):
                             raise DesktopError("Modelo ou esforço indisponível nesta conta. Use /model.")
                         await rpc.resume(thread, self.project)
+                        if run:
+                            servers = await rpc._request("mcpServerStatus/list", {})
+                            rows = servers["data"]
+                            if (len(rows) != 1 or servers.get("nextCursor") or rows[0]["name"] != "telecode"
+                                    or set(rows[0]["tools"]) != {"project"}):
+                                raise DesktopError("Ferramentas não confirmadas. Confira o modo no PC.")
                         await self.handoff(tid, rpc)
                         await self._check_head(rpc, owner, route, expected, resumed=True)
                         self._check(owner, route)
@@ -390,6 +414,8 @@ class AccountDesktop(Desktop):
                         policy.require()
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
+                        if run:
+                            run.rpc = rpc
                         self.outbox.mark(receipt, "running")
                         accepted.set_result(receipt.client_id)
                         meter.publish()
@@ -398,7 +424,11 @@ class AccountDesktop(Desktop):
                                 if state.get("once") == list(pref):
                                     state.pop("once")
                     async with asyncio.timeout(900):
-                        await self._watch(rpc, turn_id, owner, route, tid)
+                        try:
+                            await self._watch(rpc, turn_id, owner, route, tid)
+                        finally:
+                            if run:
+                                run.rpc = None
                         await self._bound(rpc, owner, route)
                     if meter.previous and getattr(rpc, "week_before", None):
                         try:

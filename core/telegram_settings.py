@@ -1,4 +1,4 @@
-"""Preferências de exibição do Telegram. Nenhum dado aqui concede acesso ao Codex."""
+"""Preferências assinadas do pareamento. As contas ainda exigem autorização própria."""
 
 import hmac
 import json

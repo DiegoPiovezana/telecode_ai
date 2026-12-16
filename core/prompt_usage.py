@@ -193,6 +193,8 @@ def pin_detail(service, owner, scope, view, tag):
         amounts = [r[3] for r in rows.values() if r[1] == tag]
         percent = f"≈{sum(amounts):g}%" if amounts and None not in amounts else "—"
         count = f"{tokens:,}".replace(",", ".") if tokens else "—"
-        return f"{label} · 24h {count} tk · Δ7d {percent}"
+        from core.project_access import indicator
+        return f"{indicator(service).split()[0]} {label} · 24h {count} tk · Δ7d {percent}"
     except Exception:
-        return "Modelo · — · 24h — · Δ7d —"
+        from core.project_access import indicator
+        return f"{indicator(service).split()[0]} Modelo · — · 24h — · Δ7d —"

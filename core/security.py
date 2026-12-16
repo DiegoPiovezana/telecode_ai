@@ -9,7 +9,11 @@ from config import DATA_DIR
 from core.desktop_rpc import DesktopError
 
 LEVELS = ("Padrão", "Protegido", "Restrito")
-EVENTS = {"private": "Privado · identidade confirmada", "group": "Grupo · identidade confirmada",
+EVENTS = {"tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada no privado",
+          "tool_write": "Projeto · edição gravada", "tool_denied": "Projeto · operação recusada ou falha",
+          "tool_local": "Comando autorizado no PC", "tool_failed": "Comando · falha", "tool_done": "Comando · concluído",
+          "mode0": "Projeto · Conversa", "mode1": "PC · Análise autorizada", "mode2": "PC · Desenvolvimento autorizado",
+          "private": "Privado · identidade confirmada", "group": "Grupo · identidade confirmada",
           "deny_private": "Privado · acesso recusado", "deny_group": "Grupo · acesso recusado",
           "expired": "Sessão expirada · acesso recusado", "revoke": "Revogação solicitada",
           "pause": "Bloqueio temporário", "resume": "Bloqueio encerrado", "grant": "Sessão liberada no PC",
@@ -45,7 +49,7 @@ class Audit:
 
     def summary(self):
         rows = self.history()
-        denied = sum(code in ("deny_private", "deny_group", "expired") for _, code in rows)
+        denied = sum(code in ("deny_private", "deny_group", "expired", "tool_denied") for _, code in rows)
         return [f"{len(rows)} eventos · {denied} recusas"] + [
             datetime.fromtimestamp(at).strftime("%d/%m  %H:%M:%S") + "    " + EVENTS[code]
             for at, code in rows]

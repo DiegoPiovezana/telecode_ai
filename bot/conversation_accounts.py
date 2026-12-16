@@ -228,7 +228,9 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         if service.route != row:
             raise DesktopError("Conta alterada. Verifique /accounts.")
         target = pin_target(context, owner)
-        client_id = await service.send(owner, revision, text)
+        from bot.project_review import reviewer
+        client_id = await service.send(owner, revision, text,
+                                       review=reviewer(context, context.user_data.get("active_name")))
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
         if isinstance(exc, ConversationBusy):

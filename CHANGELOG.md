@@ -1,5 +1,12 @@
 # Telecode AI
 
+## 1.15.0 · Execução por projeto
+
+- Em Segurança no Windows, escolha Conversa, Análise ou Desenvolvimento para a pasta configurada.
+- Revise cada edição no privado. Testes, builds e commits disponíveis exigem confirmação no computador.
+- Consulte o modo em /seguranca e confira os registros locais de operações e recusas.
+- Tópicos aparecem pelo nome e as renovações de 5h e semanal têm alertas separados.
+
 ## 1.14.0 · Central de Segurança
 
 - Em Segurança no Windows, pause o Telegram por 15 minutos, uma hora ou até liberar no PC. O pareamento é preservado.

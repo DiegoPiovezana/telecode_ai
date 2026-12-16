@@ -229,18 +229,18 @@ class ConversationRPC(UsageRPC):
 
 
 @asynccontextmanager
-async def native_connection(tid):
+async def native_connection(tid, project_channel=None):
     if not canonical_id(tid):
         raise DesktopError("Tópico inválido.")
-    async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True) as client:
+    async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True, project_channel=project_channel) as client:
         client.native_tid = tid
         yield client
 
 
 @asynccontextmanager
-async def conversation_connection(profile_id):
+async def conversation_connection(profile_id, project_channel=None):
     home = profile_path(profile_id)
     if not home.is_dir():
         raise DesktopError("Perfil indisponível. Reconecte a conta e autorize novamente.")
-    async with run_profile(home, ConversationRPC, conversation=True) as client:
+    async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel) as client:
         yield client
