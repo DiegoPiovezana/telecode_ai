@@ -1202,14 +1202,14 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     # ─── Configurações ───
     # Botões antigos de política podem permanecer nas mensagens. Agora abrem as configurações
-    # sem alterar a política permanente de acesso total.
+    # sem ampliar as permissões.
     if data in ("menu:settings", "set:toggle_sandbox", "set:toggle_approval"):
         state = Config.load_state()
         Config.save_state(state)
         kb = settings_keyboard(state.get("model", Config.DEFAULT_MODEL))
         await safe_edit_text(
             query,
-            "⚙️ **Configurações do bot**\n━━━━━━━━━━━━━━━━━━━━━━\n🔓 Acesso total permanente, sem pedidos de aprovação.\nEscolha o modelo abaixo:",
+            "⚙️ **Configurações do bot**\n━━━━━━━━━━━━━━━━━━━━━━\n🔒 Escrita limitada ao projeto, com aprovação sob demanda.\nEscolha o modelo abaixo:",
             reply_markup=kb,
             parse_mode="Markdown"
         )

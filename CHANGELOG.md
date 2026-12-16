@@ -1,0 +1,141 @@
+# Telecode AI
+
+## 1.19.1 · Liberação de conversas
+
+- Use /liberar no privado ou no tópico para conferir a sessão antes de arquivar.
+- Se o PC mantiver a trava, aguarde as instruções, arquive a conversa ociosa no Desktop e confirme a restauração no Telegram em até 3 minutos.
+- O bot confere a conta e o histórico original antes de liberar o envio.
+
+## 1.19.0 · Consumo por conta e turno
+
+- Em Consumo, abra Contas ou Prompts para distinguir contas confirmadas, estimadas e desconhecidas.
+- No privado, use /consumo para ativar a atribuição sem títulos e reprocessar até 14 dias de dados locais.
+- Acompanhe a verificação do histórico em /status no tópico e use os novos submenus para gerenciar vínculos.
+
+## 1.18.0 · Acompanhamento em tempo real
+
+- Acompanhe os pedidos do Telegram na própria mensagem de envio, no privado ou no tópico.
+- Veja a atividade atual, as etapas recentes, o tempo decorrido e os tokens confirmados pelo Codex.
+- Expanda o resumo em itálico quando o modelo disponibilizar uma seção pública do raciocínio.
+- Em Permissões, oculte os resumos ou desligue o acompanhamento. A proteção reforçada oculta os resumos.
+
+## 1.17.0 · Conversas exclusivas por conta
+
+- Em /chats ou /accounts, crie ou abra uma conversa exclusiva por conta e projeto.
+- Em /topicos, escolha uma conta ou todas as restantes. O bot reutiliza a conversa original e evita tópicos duplicados.
+- No Windows, use Conversa exclusiva em Contas ou Criar ou vincular tópico exclusivo na guia Tópicos.
+- Alterar o apelido renomeia a conversa e seus tópicos. A conta permanece fixa mesmo quando o saldo acaba.
+
+## 1.16.0 · Prioridade por conversa
+
+- Escolha as contas por ordem de prioridade no Telegram e no Windows.
+- Ative ⚡ Sempre usar a mais prioritária na conversa privada ou pelo /account de um tópico.
+- A conta pode mudar após uma resposta, mesmo com saldo restante. Se o destino mudar durante a revisão, confirme de novo antes do envio.
+- Consultas de prioridade feitas no mesmo segundo preservam a ordem das leituras para evitar avisos repetidos de renovação.
+- Mantenha a conta fixa nos outros tópicos e preserve a regra de troca por esgotamento do projeto no privado.
+
+## 1.15.0 · Execução por projeto
+
+- Em Segurança no Windows, escolha Conversa, Análise ou Desenvolvimento para a pasta configurada.
+- Revise cada edição no privado. Testes, builds e commits disponíveis exigem confirmação no computador.
+- Consulte o modo em /seguranca e confira os registros locais de operações e recusas.
+- Tópicos aparecem pelo nome e as renovações de 5h e semanal têm alertas separados.
+
+## 1.14.0 · Central de Segurança
+
+- Em Segurança no Windows, pause o Telegram por 15 minutos, uma hora ou até liberar no PC. O pareamento é preservado.
+- Escolha Padrão, Protegido ou Restrito. Consulte o nível no privado com /seguranca. A sessão restrita exige liberação local por 15 minutos.
+- Consulte acessos e recusas sem conteúdo das mensagens. Confira a migração e remova a chave antiga do arquivo .env.
+
+## 1.13.0 · Resets e evolução do saldo
+
+- Abra /resets no privado para consultar até 90 dias de eventos por conta e ajustar os avisos por tipo.
+- Veja as recargas nos gráficos de tokens e compare os saldos de 5h e semanal no Windows e no Telegram.
+- Metas, previsões e prioridade usam o novo saldo. O uso de créditos é uma estimativa e o bot não resgata créditos.
+
+## 1.12.4 · Liberação assistida de conversas
+
+- Em tópicos recuperados, use /status para distinguir tarefa ativa, atividade desconhecida e trava de escrita no PC.
+- Toque em Liberar envio para acompanhar a trava por até dois minutos. Ao liberar, o bot confere a sessão original novamente. Cada envio ainda exige confirmação.
+
+## 1.12.3 · Contas e painéis mais fáceis de ler
+
+- Veja a conta de envio, o resumo dos saldos e a próxima conta da troca automática no topo de /accounts.
+- Confira cada conta em um bloco separado. A renovação aparece abaixo do saldo de cada limite.
+- Os painéis, alertas e históricos ganharam mais espaço entre seções. As tabelas usam linhas mais altas e o fixado mantém um único botão.
+
+## 1.12.2 · Limites e respostas com Rich Text
+
+- Consulte /usage para ver os limites e expandir as metas e a previsão de consumo.
+- Leia tabelas, títulos, citações e listas nas respostas do Codex.
+
+## 1.12.1 · Continuar conversas recuperadas
+
+- Use /refresh e toque em Liberar envio no tópico verificado. O bot confere o perfil do Desktop e a sessão autorizada, preserva o ID original e pede confirmação para cada envio.
+- Em /topicos no privado, escolha se deseja permitir cópia e encaminhamento das novas mensagens de cada grupo. A proteção vem ativada.
+- Os avisos diferenciam conversa em uso, conta divergente e histórico alterado.
+
+## 1.12.0 · Recuperação automática de históricos
+
+- Acompanhe os turnos conferidos em /topicos. Pause ou retome a leitura em segundo plano por grupo.
+- Abra /history no tópico para consultar o histórico verificado pelo Desktop, sem criar outra conversa ou gerar resumos.
+- O envio continua protegido até a conta do tópico confirmar a retomada da sessão original.
+
+## 1.11.1 · Tópicos com histórico pendente
+
+- Crie tópicos bloqueados para conversas pendentes em Gerenciar importação ou no Windows.
+- Use Recuperar histórico no fixado ou no Windows para conferir a conversa original. O envio e a troca de conta ficam bloqueados até a verificação terminar com sucesso.
+- A recuperação não envia prompts, não recria conversas e não reproduz mensagens antigas no grupo.
+
+## 1.11.0 · Modelo e consumo por prompt
+
+- Escolha modelo e esforço em /model ou na guia Modelo do Windows. Fixe na conversa ou use uma vez.
+- Acompanhe tokens no Telegram e em Consumo no Windows. Veja entrada, cache, saída e raciocínio.
+- O fixado mostra a seleção, os tokens observados em 24h e a variação semanal estimada da conta durante os envios.
+- Veja o cadeado ao lado do saldo no fixado. O botão oferece liberação no privado ou acompanhamento no tópico quando o turno terminou.
+- Acompanhe a importação de tópicos na mesma mensagem. Em Gerenciar importação, atualize o progresso e veja as pendências separadamente.
+- Em Prompts, compare os maiores consumos e a média por modelo e esforço.
+
+## 1.10.1 · Importação com pendências
+
+- O lote continua quando o Codex não encontra o histórico original. Confira o relatório e tente de novo só as pendências.
+- Falhas de segurança, autenticação e criação de tópicos pausam o lote com a etapa indicada.
+- Contas reaproveita os limites por 5 segundos no Telegram. A identidade continua sendo verificada.
+- As novidades agora aparecem no menu do Telegram e em Atualizações no Windows.
+
+## 1.10.0 · Metas de consumo
+
+- Compare o ritmo real com a meta por hora e por dia. Veja a previsão de sobra e receba alertas.
+- O gráfico Metas compara os dias. A opção Cobertura permite incluir totais anônimos do projeto.
+
+## 1.9.0 · Capacidade geral
+
+- Veja saldo livre, bloqueado e consumido nas janelas de 5h e semanal, com previsões e alerta geral.
+
+## 1.8.0 · Grupos e conversas
+
+- Escolha a conta padrão do grupo, importe conversas existentes e sincronize tópicos nos dois sentidos.
+
+## 1.7.2 · Painel de tópicos
+
+- Identifique as conversas pelo título e receba orientações quando faltarem permissões na migração.
+
+## 1.7.1 · Comandos no grupo
+
+- Acesse sugestões de comandos exclusivas do proprietário.
+
+## 1.7.0 · Migração de grupos
+
+- Converta vínculos entre grupos com e sem tópicos com confirmação.
+
+## 1.6.1 · Gestão de contas
+
+- Arquive, restaure ou remova contas no Windows e no Telegram.
+
+## 1.6.0 · Busca e vínculo
+
+- Pesquise conversas e vincule várias em lote.
+
+## 1.5.0 · Histórico
+
+- Consulte 14 dias de consumo e exporte gráficos por modelo, esforço e conversa.

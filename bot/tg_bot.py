@@ -1,7 +1,7 @@
 """Inicialização do bot e registro dos handlers."""
 
-import logging
 import asyncio
+import logging
 from telegram import Update, BotCommand
 from telegram.ext import (
     Application,
@@ -10,11 +10,9 @@ from telegram.ext import (
     CallbackQueryHandler,
     filters,
     ContextTypes,
-    TypeHandler,
-    ApplicationHandlerStop
+    TypeHandler
 )
-from core.access_key import AccessGate, KEY_FILE
-from config import Config
+from bot.access import authorize
 from core.codex_app_server import CodexAppServerClient
 from bot.handlers.auth_handlers import login_command, cancel_login_command, accounts_command, account_callback_query
 from bot.handlers.project_handlers import projects_command, cd_command, project_callback_query
@@ -62,42 +60,6 @@ def build_application(token: str, app_server_client: CodexAppServerClient) -> Ap
     """Monta e configura o bot do Telegram."""
     app = Application.builder().token(token).build()
     app.bot_data["app_server_client"] = app_server_client
-
-    access_gate = AccessGate()
-
-    async def authorize(update, context):
-        app.bot_data["event_loop"] = asyncio.get_running_loop()
-        user, chat = update.effective_user, update.effective_chat
-        if not user or not chat or chat.type != "private" or not Config.is_user_allowed(user.id, user.username):
-            raise ApplicationHandlerStop
-
-        message = update.effective_message
-        text = (message.text or "") if message else ""
-        parts = text.split(maxsplit=1)
-        command = parts[0].split("@")[0].lower() if parts else ""
-        if command == "/unlock":
-            # Apaga a chave da conversa quando a exclusão é permitida.
-            if message:
-                try:
-                    await message.delete()
-                except Exception:
-                    pass
-            if len(parts) != 2:
-                response = "Envie /unlock seguido da sua chave de acesso."
-            else:
-                _, response = access_gate.unlock(user.id, parts[1].strip())
-            await context.bot.send_message(chat_id=chat.id, text=response)
-            raise ApplicationHandlerStop
-        if command == "/lock":
-            access_gate.lock(user.id)
-            await context.bot.send_message(chat_id=chat.id, text="🔒 Acesso bloqueado.")
-            raise ApplicationHandlerStop
-        if not access_gate.is_unlocked(user.id):
-            if update.callback_query:
-                await update.callback_query.answer("Envie /unlock e sua chave para liberar o acesso.", show_alert=True)
-            elif message:
-                await message.reply_text("🔒 Envie /unlock seguido da sua chave de acesso.")
-            raise ApplicationHandlerStop
 
     app.add_handler(TypeHandler(Update, authorize), group=-1)
 
@@ -175,15 +137,15 @@ def build_application(token: str, app_server_client: CodexAppServerClient) -> Ap
 
     return app
 
-async def set_bot_commands(bot) -> None:
+async def set_bot_commands(application) -> None:
     """Registra as descrições dos comandos no Telegram."""
     commands = [
         BotCommand("start", "Menu e status"),
         BotCommand("draft", "Ver texto, fotos e áudios antes de enviar"),
         BotCommand("send", "Abrir rascunho para enviar tudo junto"),
         BotCommand("voice", "Enviar áudio ao Codex"),
-        BotCommand("unlock", "Liberar acesso com sua chave"),
-        BotCommand("lock", "Bloquear acesso"),
+        BotCommand("id", "Consultar meu ID para parear no PC"),
+        BotCommand("lock", "Revogar pareamento no computador"),
         BotCommand("new", "Criar conversa ou tarefa"),
         BotCommand("resume", "Retomar conversa"),
         BotCommand("chats", "Ver conversas"),
@@ -201,7 +163,7 @@ async def set_bot_commands(bot) -> None:
         BotCommand("bankedreset", "Consultar e usar uma renovação guardada"),
         BotCommand("help", "Ajuda"),
     ]
-    try:
-        await bot.set_my_commands(commands)
-    except Exception as e:
-        logger.warning(f"Não foi possível registrar os comandos no Telegram: {e}")
+    from bot.private_menu import register_private
+    from core.access_key import AccessGate
+    application.bot_data["private_commands"] = commands
+    application.bot_data["commands_owner"] = await register_private(application.bot, AccessGate(), commands)

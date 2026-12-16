@@ -72,16 +72,16 @@ class TestConversationUX(unittest.IsolatedAsyncioTestCase):
         query.edit_message_text.assert_not_awaited()
         query.message.reply_text.assert_awaited_once()
 
-    async def test_legacy_permission_buttons_keep_full_access(self):
+    async def test_legacy_permission_buttons_do_not_elevate_access(self):
         for callback in ('menu:settings', 'set:toggle_sandbox', 'set:toggle_approval'):
             with self.subTest(callback=callback):
-                self.state.update(sandbox='danger-full-access', approval_policy='never')
+                self.state.update(sandbox=Config.DEFAULT_SANDBOX, approval_policy=Config.DEFAULT_APPROVAL_POLICY)
                 self.update.callback_query.data = callback
                 await chats.chat_callback_query(self.update, self.context, self.client)
-                self.assertEqual(self.state['sandbox'], 'danger-full-access')
-                self.assertEqual(self.state['approval_policy'], 'never')
+                self.assertEqual(self.state['sandbox'], 'workspace-write')
+                self.assertEqual(self.state['approval_policy'], 'on-request')
                 call = self.update.callback_query.edit_message_text.call_args
-                self.assertIn('Acesso total permanente', call.args[0])
+                self.assertIn('Escrita limitada ao projeto', call.args[0])
                 callbacks = [button.callback_data for row in call.kwargs['reply_markup'].inline_keyboard for button in row]
                 self.assertNotIn('set:toggle_sandbox', callbacks)
                 self.assertNotIn('set:toggle_approval', callbacks)

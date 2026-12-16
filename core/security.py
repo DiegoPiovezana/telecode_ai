@@ -1,0 +1,95 @@
+"""Política da instância Windows. Cada processo atende um único pareamento."""
+import logging
+import sqlite3
+import time
+from contextlib import closing
+from datetime import datetime
+
+from config import DATA_DIR
+from core.desktop_rpc import DesktopError
+
+LEVELS = ("Padrão", "Protegido", "Restrito")
+EVENTS = {"tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada no privado",
+          "tool_write": "Projeto · edição gravada", "tool_denied": "Projeto · operação recusada ou falha",
+          "tool_local": "Comando autorizado no PC", "tool_failed": "Comando · falha", "tool_done": "Comando · concluído",
+          "mode0": "Projeto · Conversa", "mode1": "PC · Análise autorizada", "mode2": "PC · Desenvolvimento autorizado",
+          "private": "Privado · identidade confirmada", "group": "Grupo · identidade confirmada",
+          "deny_private": "Privado · acesso recusado", "deny_group": "Grupo · acesso recusado",
+          "expired": "Sessão expirada · acesso recusado", "revoke": "Revogação solicitada",
+          "pause": "Bloqueio temporário", "resume": "Bloqueio encerrado", "grant": "Sessão liberada no PC",
+          "standard": "Nível Padrão", "protected": "Nível Protegido", "strict": "Nível Restrito",
+          "cleanup": "Token legado removido", "timeout": "Sessão encerrada"}
+LOCAL_EVENTS = frozenset(("pause", "resume", "grant", "standard", "protected", "strict", "cleanup", "timeout"))
+
+
+class Audit:
+    """Somente eventos enumerados. Nenhum identificador, parâmetro ou texto livre."""
+    def __init__(self, path=DATA_DIR / "security.sqlite"):
+        self.path = path
+
+    def _open(self):
+        if self.path.resolve() != self.path or (self.path.exists() and self.path.stat().st_nlink != 1):
+            raise ValueError("Auditoria indisponível")
+        return sqlite3.connect(self.path, timeout=1)
+
+    def history(self, event=None):
+        if event is not None and event not in EVENTS:
+            raise ValueError("Evento desconhecido")
+        now = int(time.time())
+        with closing(self._open()) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS access(at INTEGER NOT NULL, event TEXT NOT NULL)")
+            if event:
+                db.execute("INSERT INTO access VALUES(?,?)", (now, event))
+            db.execute("DELETE FROM access WHERE at < ? OR rowid <= "
+                       "(SELECT rowid FROM access ORDER BY rowid DESC LIMIT 1 OFFSET 500)", (now - 30*86400,))
+            if event:
+                return
+            return [(at, code) for at, code in db.execute(
+                "SELECT at,event FROM access ORDER BY rowid DESC") if code in EVENTS]
+
+    def summary(self):
+        rows = self.history()
+        denied = sum(code in ("deny_private", "deny_group", "expired", "tool_denied") for _, code in rows)
+        return [f"{len(rows)} eventos · {denied} recusas"] + [
+            datetime.fromtimestamp(at).strftime("%d/%m  %H:%M:%S") + "    " + EVENTS[code]
+            for at, code in rows]
+
+
+class Policy:
+    def __init__(self, level=0, until=0, audit=None):
+        if type(level) is not int or level not in range(3) or type(until) is not int:
+            raise ValueError("Nível inválido")
+        self.level, self.until, self.audit = level, until, audit
+        remain = until - time.time()
+        if level == 2 and not 0 < remain <= 901:
+            raise ValueError("Libere no Windows")
+        self.deadline = time.monotonic() + remain
+
+    def expired(self):
+        return self.level == 2 and (time.time() >= self.until or time.monotonic() >= self.deadline)
+
+    def require(self):
+        if self.expired():
+            raise DesktopError("Sessão expirada. Libere no Windows.")
+
+    def record(self, event):
+        if self.audit:
+            try:
+                self.audit.history(event)
+            except (OSError, ValueError, sqlite3.Error):
+                # Uma falha de disco não pode impedir revogação ou verificação de participantes.
+                logging.getLogger(__name__).warning("Registro de segurança indisponível")
+
+    def describe(self):
+        text = "🛡 Central de Segurança\n\n🔐 " + LEVELS[self.level]
+        if self.level == 2:
+            text += datetime.fromtimestamp(self.until).strftime(" · até %H:%M")
+        text += ("\nCópia e prévias bloqueadas para novas mensagens." if self.level else
+                 "\nCópia e prévias seguem suas permissões.")
+        if self.audit:
+            text += "\n\n🖥 No Windows, abra Segurança para consultar acessos, bloquear ou alterar o nível."
+        text += "\n\n⚠️ /lock revoga o pareamento. Para voltar, será preciso parear no PC."
+        return text
+
+
+policy = Policy()
