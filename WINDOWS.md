@@ -56,6 +56,14 @@ A primeira verificação ocorre aproximadamente dois minutos após o início e d
 
 A assinatura RSA de 3072 bits com SHA-256 vincula o produto, o repositório, a versão, o tamanho e o hash do instalador. O cliente aceita somente versões superiores assinadas pela chave do publicador embutida no aplicativo. Confere o hash novamente antes de executar. Uma operação pendente adia a atualização por 15 minutos. A instalação silenciosa solicita que o Windows não reinicie e reabre o aplicativo na bandeja se o bot estava em funcionamento. Se o instalador externo falhar após a saída, reabra o aplicativo ou reinstale o pacote confiável. Não há reversão automática.
 
+## Ícone do aplicativo e da bandeja
+
+O [desenho principal](windows/TelecodeAI.svg) usa o robô com um terminal no visor. Para a bandeja em 16, 20 e 24 px, o [desenho pequeno](windows/TelecodeAI-small.svg) tem traços mais fortes e maior contraste.
+
+Ao editar os vetores, exporte os PNGs com transparência, sem margem adicional. Use 1024 × 1024 para [TelecodeAI.png](windows/TelecodeAI.png) e 256 × 256 para [TelecodeAI-small.png](windows/TelecodeAI-small.png). A compilação usa esses PNGs diretamente.
+
+O [Build.ps1](windows/Build.ps1) gera um único TelecodeAI.ico com dez tamanhos e o incorpora no executável e no instalador. A janela e a bandeja usam o mesmo arquivo instalado. Confira as miniaturas em fundos claro e escuro e execute a validação de interface com `-TestUI`.
+
 ## Compilar e publicar
 
 Use Windows x64, PowerShell 7, Git, Python 3.14 x64 e .NET Framework 4.8. Na raiz do clone, prepare uma venv exclusiva para o build. As dependências de distribuição têm versões fixas em [requirements.lock](windows/requirements.lock). O [build](windows/Build.ps1) baixa o Python embarcado e o compilador Inno Setup, verifica seus hashes e usa somente os módulos do bot versionados, os arquivos da aplicação e os pacotes previstos. Os arquivos de build e distribuição ficam fora do Git.

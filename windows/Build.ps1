@@ -61,10 +61,11 @@ Confirm-CommandResult
 [IO.File]::WriteAllText("$tmp\version.cs", ('[assembly:System.Reflection.AssemblyVersion("' + $Version + '.0")]'))
 Add-Type -AssemblyName System.Drawing
 $source = [Drawing.Image]::FromFile("$PSScriptRoot\TelecodeAI.png")
+$small = [Drawing.Image]::FromFile("$PSScriptRoot\TelecodeAI-small.png")
 $sizes = @(16,20,24,32,40,48,64,96,128,256)
 $writer = [IO.BinaryWriter]::new([IO.File]::Create("$stage\TelecodeAI.ico"))
 try {
-    if ($source.Width -ne $source.Height) { throw 'Expected square icon.' }
+    if ($source.Width -ne $source.Height -or $small.Width -ne $small.Height) { throw 'Expected square icons.' }
     $writer.Write([uint16]0)
     $writer.Write([uint16]1)
     $writer.Write([uint16]$sizes.Count)
@@ -76,7 +77,9 @@ try {
         try {
             $graphics.InterpolationMode = 'HighQualityBicubic'
             $graphics.PixelOffsetMode = 'Half'
-            $graphics.DrawImage($source, 0, 0, $size, $size)
+            # Reforcar o terminal nas escalas pequenas da bandeja.
+            $art = if ($size -le 24) { $small } else { $source }
+            $graphics.DrawImage($art, 0, 0, $size, $size)
             $bitmap.Save($frame, [Drawing.Imaging.ImageFormat]::Png)
             $writer.Write([byte]($size % 256))
             $writer.Write([byte]($size % 256))
@@ -90,7 +93,7 @@ try {
         } finally { $frame.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
     }
     foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
-} finally { $writer.Dispose(); $source.Dispose() }
+} finally { $writer.Dispose(); $small.Dispose(); $source.Dispose() }
 $refs = @("/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll",
     '/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/win32icon:$stage\TelecodeAI.ico",
     '/resource:CHANGELOG.md,changes','/resource:windows\Main.xaml,screen',"/resource:$tmp\publisher.xml,publisher","/resource:$tmp\repo.txt,repository",

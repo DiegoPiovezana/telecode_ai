@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -78,7 +79,38 @@ namespace Telecode {
             var shell = new Shell(demo);
             var icon = (BitmapSource)shell.Preview("Bot").DataContext;
             if (icon.PixelWidth != 256 || icon.PixelHeight != 256) return 8;
-            Console.WriteLine("OK Windows icon");
+            var iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TelecodeAI.ico");
+            var frames = new IconBitmapDecoder(new Uri(iconPath), BitmapCreateOptions.PreservePixelFormat,
+                                               BitmapCacheOption.OnLoad).Frames;
+            int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 };
+            if (frames.Count != sizes.Length) return 8;
+            foreach (int size in sizes) {
+                if (!frames.Any(f => f.PixelWidth == size && f.PixelHeight == size))
+                    throw new InvalidDataException("Missing ICO frame: " + size);
+                // WPF usa a imagem de 256 px. O seletor da bandeja trata o byte 0 do ICO como largura zero.
+                if (size < 256) {
+                    using (var tray = new System.Drawing.Icon(iconPath, size, size)) {
+                        if (tray.Width != size || tray.Height != size)
+                            throw new InvalidDataException("Wrong tray icon size: " + size + " -> " + tray.Size);
+                    }
+                }
+            }
+            foreach (var file in new[] { Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TelecodeAI.exe"),
+                                         Path.Combine(dist, Updates.Package) }) {
+                using (var associated = System.Drawing.Icon.ExtractAssociatedIcon(file))
+                using (var expectedIcon = new System.Drawing.Icon(iconPath, associated.Size))
+                // No .NET Framework, ToBitmap sobre o ICO em memória pode interpretar PNG como DIB.
+                // Compare os HICON que o Windows entrega à bandeja e ao Explorer.
+                using (var native = System.Drawing.Icon.FromHandle(expectedIcon.Handle))
+                using (var actualPixels = associated.ToBitmap())
+                using (var expectedPixels = native.ToBitmap()) {
+                    for (int x = 0; x < actualPixels.Width; x++)
+                        for (int y = 0; y < actualPixels.Height; y++)
+                            if (actualPixels.GetPixel(x, y).ToArgb() != expectedPixels.GetPixel(x, y).ToArgb())
+                                throw new InvalidDataException("Wrong embedded icon: " + Path.GetFileName(file));
+                }
+            }
+            Console.WriteLine("OK 10 WPF frames, tray sizes, app and installer icons");
             shell.TestNavigation();
             var markers = new [] { "🟢 ", "🟠 ", "🔴 ", "⚪ ", "" };
             var expected = new [] { "#FF009161", "#FFE07000", "#FFD22F42", "#FF708090", "#FF708090" };
