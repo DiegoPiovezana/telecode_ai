@@ -48,25 +48,13 @@ O formatador cria um título, agrupa os campos e destaca o aviso. Passe `texto` 
 - Em `/usage`, deixe saldo, barra, renovação, validade dos resets e avisos de risco visíveis. Recolha metas e previsões em `<details>` com `<summary>` descritivo. Separe meta, ritmo observado, amostra e previsão. Use uma linha por horizonte de consumo.
 - Em `/status`, identifique conversa, conta e situação do envio antes dos limites. Separe a resposta original do cabeçalho. Reserve data e hora de renovação para a tela de limites.
 
-Exemplo de leitura em `/usage` com dados fictícios, antes de expandir as metas.
+### Painéis com várias contas ou tópicos
 
-```text
-👤 Casa · Pessoal
-Sessão de limites
+Use uma única separação entre blocos. Em listas repetidas, evite acrescentar `<br>` entre parágrafos e cabeçalhos que já têm margens. Agrupe o título do tópico, os avisos de bloqueio e a conta na mesma seção. Não oculte avisos, pedidos de confirmação ou permissões.
 
-🟢 Disponível
+Siga o [exemplo compacto de limites](LIMITES.md#o-que-aparece). Use barras de 10 segmentos no compacto e 20 nos detalhes. Mantenha o percentual numérico junto da barra. Omita apenas resets confirmados como zero. Com a semana zerada, mostre só a renovação semanal na prévia. O detalhe mantém as duas janelas.
 
-⏳ 5h · 78% disponível
-▰▰▰▰▰▰▰▰▱▱
-Renova em 2h 22min (15/12 18:42)
-
-📆 Semanal · 46% disponível
-▰▰▰▰▰▱▱▱▱▱
-Renova em 2d 3h (17/12 19:20)
-
-🎟 Resets bancados · 1
-Expira em 8h (16/12 00:20)
-```
+Use `EXPAND` apenas para seções recolhíveis geradas pelo bot em `/usage`. O texto anterior precisa bastar para decidir qual conta usar. A alternativa sem Rich Text oferece o botão Detalhado. Verifique a tabela de metas com e sem ritmo observado e não inclua dados de outras contas nos grupos.
 
 ## Respostas do Codex e histórico
 

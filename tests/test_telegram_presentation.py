@@ -71,9 +71,9 @@ class Limits(unittest.TestCase):
         card = limit_card(self.status(), self.now)
         self.assertIn("🟠 Limite 5h esgotado", card)
         self.assertIn("📆 Semanal · 80% disponível", card)
-        self.assertIn("Resets bancados · 1\nExpira em 2h", card)
+        self.assertIn("Resets bancados · 1\n⏰ Expira em 2h", card)
         self.assertIn("A partir da renovação de 5h", card)
-        self.assertIn("1h · 0 pp\n5h · 5,77 pp", card)
+        self.assertIn("1h · 0 pp · 0 pp\n5h · 5,77 pp · 5,6 pp", card)
         self.assertIn("Real · 1,6 pp/h · 38,4 pp/dia", card)
         self.assertIn("abaixo da meta", card)
         self.assertIn("Sobra no prazo · 0 pp", card)
@@ -81,6 +81,71 @@ class Limits(unittest.TestCase):
         self.assertIn("Prazo de consumo", card)
         self.assertNotRegex(limit_card(self.status(), self.now, dates=False), r"\d\d/\d\d \d\d:")
         self.assertNotIn("Estimativa · ", limit_card(self.status(), self.now, dates=False))
+
+    def test_compact_sections_and_expiry(self):
+        from dataclasses import replace
+        from bot.telegram_rich import limits_html, EXPAND
+        status = self.status(0, target=5)
+        page, = pages(["Nome & <A> · Business\nSessão de limites · Só limites\n..."],
+                      rows=[("one", status, self.now)], detailed=False)
+        summary, extra = page.split(EXPAND)
+        self.assertIn("100% · " + "█"*10, summary)
+        self.assertIn("Expira em 2h", summary)
+        self.assertIn("⚠", summary)
+        self.assertIn("Só limites", summary)
+        self.assertNotIn("Sessão de limites", page)
+        self.assertIn("█"*20, extra)
+        self.assertIn("Estimativa", limit_card(self.status(), self.now))
+        html = limits_html(page)
+        self.assertIn("Nome &amp; &lt;A&gt;", html)
+        self.assertIn("<b>100%</b>", html)
+        self.assertIn("<summary>Detalhes e metas</summary>", html)
+        self.assertEqual(html.count("<details>"), 1)
+        self.assertIn("<table", html.split("<details>")[1])
+        empty = replace(self.status(10, 100), credits=0)
+        short = limit_card(empty, self.now, compact=True)
+        self.assertIn("🔴", short)
+        self.assertNotIn("⏳", short)
+        self.assertNotIn("Resets bancados", short)
+        self.assertIn("0% · " + "░"*10, short)
+        unknown = limit_card(availability({}, self.now), self.now, compact=True)
+        self.assertNotIn("0%", unknown)
+        self.assertIn("⚪", unknown)
+
+    def test_detailed_both_percentages_next_to_bars_and_no_empty_credit(self):
+        from dataclasses import replace
+        from bot.telegram_rich import limits_html
+        status = replace(self.status(0, 16), credits=0, expiry=None)
+        page, = pages(["Teste · Business\nSessão de limites\n..."],
+                      rows=[("one", status, self.now)], detailed=True)
+        html = limits_html(page)
+        visible = html.split("<details>")[0]
+        for amount in ("100%", "84%"):
+            self.assertIn(f"</code> <b>{amount}</b><br>Renova em", visible)
+        self.assertNotIn("Resets bancados", html)
+        self.assertNotIn("<br><h4>", html)
+
+    def test_many_compact_cards_keep_details_with_the_right_balance(self):
+        from bot.telegram_rich import limits_html
+        from xml.etree import ElementTree
+        rows = [(str(i), self.status(i), self.now) for i in range(1, 25)]
+        blocks = ["Mesmo nome · Pessoal\nSessão de limites\n..." for _ in rows]
+        parts = list(pages(blocks, rows=rows, detailed=False))
+        self.assertGreater(len(parts), 1)
+        cards = []
+        for part in parts:
+            self.assertLessEqual(len(part.encode("utf-16-le")), 7600)
+            html = limits_html(part)
+            # Normalizar a sintaxe HTML dos atributos booleanos e quebras para validar o aninhamento em XML.
+            xml = html.replace("<br>", "<br/>").replace("<table bordered striped>", "<table>")
+            ElementTree.fromstring("<root>" + xml + "</root>")
+            cards.extend(html.split("<hr/>")[1:])
+        self.assertEqual(len(cards), len(rows))
+        for i, card in enumerate(cards, 1):
+            preview, expanded = card.split("<details>")
+            for rendered in preview, expanded:
+                self.assertIn(f"<b>{100-i}%</b>", rendered)
+            self.assertTrue(expanded.endswith("</details>"))
 
     def test_other_states_and_pages(self):
         self.assertIn("🔴 Limite semanal esgotado", limit_card(self.status(80, 100), self.now))
@@ -140,9 +205,10 @@ class Native(unittest.IsolatedAsyncioTestCase):
         html = limits_html(block)
         self.assertIn("&lt;Nome&gt;", html)
         self.assertIn("Renova em", html.split("<details>")[0])
-        self.assertIn("</p><br><h4>📆 Semanal", html)
-        self.assertIn("</p><br><p><b>Real</b>", html)
-        self.assertIn("pp<br><b>5h</b>", html)
+        self.assertIn("</p><p><b>📆 Semanal", html)
+        self.assertIn("</p><p><b>Real</b>", html)
+        self.assertIn("<th>No ritmo atual</th>", html)
+        self.assertIn("<tr><td>5h</td>", html)
         self.assertIn("Metas acumuladas", html.split("</details>")[0])
         self.assertIn("⚠", html.split("</details>")[1])
 

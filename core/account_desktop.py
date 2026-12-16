@@ -142,7 +142,7 @@ class AccountDesktop(Desktop):
 
     @staticmethod
     def ranked_alternatives(rows, source, limits):
-        eligible = (row for row in rows if row.granted and row.tag != source.tag
+        eligible = (row for row in rows if row.granted and (source is None or row.tag != source.tag)
                     and row.tag in limits and limits[row.tag].eligible)
         return sorted(eligible, key=lambda row: (order_key(row.name, limits[row.tag], True), row.number))
 

@@ -2,7 +2,7 @@
 import time
 from datetime import datetime
 
-from core.limit_display import Availability, _bar, renewal
+from core.limit_display import Availability, _countdown, renewal
 from core.usage_goals import fmt
 
 
@@ -29,8 +29,12 @@ def _pace(goal, now, dates):
     else:
         lines.append("Real · aguardando 2h de leituras")
     lines += ["", "🗓 Metas acumuladas"]
+    lines.append("Prazo · Meta · No ritmo atual")
     for h in (1, 5, 24, 48):
-        lines.append(f"{h}h · {fmt(goal.amount(now+h*3600))} pp")
+        until = min(now+h*3600, goal.target)
+        projected = (fmt(min(goal.balance, goal.actual[0] * max(0, until-goal.start) / 3600)) + " pp"
+                     if goal.actual else "—")
+        lines.append(f"{h}h · {fmt(goal.amount(until))} pp · {projected}")
     lines += ["", "📈 Previsão semanal", f"Sobra no prazo · {fmt(goal.left)} pp"]
     if not goal.left and goal.forecast > 0:
         end = goal.start + goal.balance * 3600 / goal.forecast
@@ -40,7 +44,12 @@ def _pace(goal, now, dates):
     return lines
 
 
-def limit_card(status, now=None, *, dates=True):
+def _meter(value, width):
+    filled = 0 if value == 0 else width if value == 100 else min(width-1, max(1, round(value * width / 100)))
+    return "█" * filled + "░" * (width-filled)
+
+
+def limit_card(status, now=None, *, dates=True, compact=False):
     if not isinstance(status, Availability):
         return status.text if dates else status.relative
     now = time.time() if now is None else now
@@ -52,25 +61,36 @@ def limit_card(status, now=None, *, dates=True):
     windows = [("⏳ 5h", short, status.resets[0]), ("📆 Semanal", week, status.resets[1])]
     if week == 0:
         windows.reverse()
-    for index, (name, value, reset) in enumerate(windows):
-        label = "indisponível" if value is None else f"{value:g}% disponível".replace(".", ",")
-        if index or value != 0:
-            lines += ["", f"{name} · {label}"]
-            if value is not None:
-                lines.append(_bar(value))
+    for name, value, reset in windows:
+        if compact and week == 0 and name == "⏳ 5h":
+            continue
+        label = "indisponível" if value is None else f"{value:g}%".replace(".", ",")
         when = _time(reset, now, dates)
-        lines.append(("Renova " if when.startswith("em ") else "Renovação · ") + when)
+        if compact:
+            countdown = _countdown(reset, now) if when.startswith("em ") else "renovação " + when
+            bar = " · " + _meter(value, 10) if value is not None else ""
+            lines.append(f"{name} · {label}{bar} · {countdown}")
+        else:
+            lines += ["", f"{name} · {label}" + (" disponível" if value is not None else "")]
+            if value is not None:
+                lines.append(_meter(value, 20))
+            lines.append(("Renova " if when.startswith("em ") else "Renovação · ") + when)
     credits = status.credits
-    lines += ["", f"🎟 Resets bancados · {credits if credits is not None else 'indisponível'}"]
+    if credits != 0:
+        if not compact:
+            lines.append("")
+        lines.append(f"🎟 Resets bancados · {credits if credits is not None else 'indisponível'}")
     if credits:
         what = "Primeiro expira " if credits > 1 else "Expira "
+        if status.expiry and 0 < status.expiry-now <= 48*3600:
+            what = "⏰ " + what
         lines.append(what + _time(status.expiry, now, dates) if status.expiry and status.expiry > now else "Validade indisponível")
     if status.target and status.resets[1] and status.target < status.resets[1]:
         due = "Termina " + _time(status.target, now, dates) if status.target > now else "Vencido neste ciclo"
         lines += ["", "🎯 Prazo de consumo", due]
-    if status.goal:
+    if not compact and status.goal:
         lines += ["", *_pace(status.goal, now, dates)]
-    if status.target and week:
+    if not compact and status.target and week:
         source = "observado" if status.measured else "inicial"
         lines.append("")
         lines.append(f"Ritmo {source} · {fmt(status.hours_full)}h para 100%")

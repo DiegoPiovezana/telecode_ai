@@ -5,7 +5,7 @@ import logging
 import time
 
 from bot.limit_cards import limit_card
-from bot.telegram_rich import DIVIDER, content, reply_rich
+from bot.telegram_rich import DIVIDER, EXPAND, content, reply_rich
 from bot.private_menu import pin_target, refresh_pin
 from bot.desktop_ui import ACCOUNTS, HOME, order_button, ordering, quick_keys, styled
 from core.conversation_routes import project_key
@@ -13,7 +13,7 @@ from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
 from core.desktop_usage import collect_usage
 from core.login_clipboard import COPY_SECONDS
-from core.telegram_settings import copy_allowed, names, registered_name
+from core.telegram_settings import copy_allowed, names, registered_name, usage_detailed, switch_enabled
 from core.usage_profiles import enroll, scope_for, verify_scope
 from core.usage_rpc import login_destinations
 
@@ -25,20 +25,82 @@ async def respond(message, gate, owner, text, keyboard=None, *, limits=False):
     protect = not copy_allowed(gate, owner)
     if await reply_rich(message, content(text, limits=limits), protect, keyboard):
         return
+    if limits:
+        # Sem Rich Text o botão Detalhado dá acesso aos mesmos dados.
+        divider = f"\n\n{DIVIDER}\n\n"
+        text = divider.join(part.partition(EXPAND)[0].rstrip() for part in text.split(divider))
     await message.reply_text(text, protect_content=protect, reply_markup=keyboard, **styled(text))
 
 
-def pages(blocks, priority=True, summary=""):
+def _badges(service, owner, scope, project, context, rows):
+    if not project or not rows:
+        return {}
+    routes = service.routes(owner)
+    limits = {tag: status for tag, status, _ in rows if status}
+    active = service.route if service.route in routes else None
+    badges = {}
+    ranked = service.ranked_alternatives(routes, None, limits)
+    if ranked:
+        badges[ranked[0].tag] = "⚡ Prioridade de uso"
+    if active:
+        badges[active.tag] = "⭐ Selecionada" + (" · ⚡ Prioridade" if active.tag in badges else "")
+        view = context.user_data.get("link") if context else None
+        if (switch_enabled(service.gate, owner, scope, project)
+                and not (view and service.exclusive(owner, view.thread_id))):
+            other = next((r for r in ranked if r != active), None)
+            if other:
+                badges[other.tag] = "🔜 Próxima conta" + (" · ⚡ Prioridade" if other.tag in badges else "")
+    return badges
+
+
+def _overview(overview, detailed):
+    full = overview.get("text", "")
+    if detailed or not overview.get("bars"):
+        return full
+    from core.capacity import pct
+    lines = [overview["compact"]]
+    for label, (usable, _, used) in zip(("5h", "Semanal"), overview["bars"]):
+        lines.append(f"{label} · {pct(usable)} usável · {pct(used)} consumido")
+    lines.extend(line for line in full.splitlines()
+                 if line.startswith(("⚠", "Sem capacidade", "Primeiro expira", "🎟"))
+                 and line != "🎟 Resets bancados · 0")
+    return "\n".join(lines) + EXPAND + "Capacidade e previsões\n" + full
+
+
+def _card(block, row, badges, detailed):
+    name, origin, error = block.split("\n", 2)
+    tag, status, now = row
+    access = "🔒 Só limites" if origin.endswith("Só limites") else ""
+    if origin == "Servidor de conversas":
+        access = origin
+    if not status:
+        return "\n".join(filter(None, ["⚪ " + name, access, error.removeprefix("⚪ ")]))
+    full = limit_card(status, now)
+    state, _, rest = full.partition("\n")
+    icon, _, label = state.partition(" ")
+    lines = [icon + " " + name, badges.get(tag), access]
+    if icon != "🟢" or detailed:
+        lines.append(label)
+    header = "\n".join(filter(None, lines))
+    if detailed:
+        return header + "\n\n" + rest.strip()
+    preview = limit_card(status, now, compact=True, dates=False)
+    # O aviso é sempre visível. Não o repetir dentro da seção recolhida.
+    expanded = rest.removesuffix("\n\n" + status.risk) if status.risk else rest
+    return header + "\n" + preview.partition("\n")[2] + EXPAND + "Detalhes e metas\n" + expanded.strip()
+
+
+def pages(blocks, priority=True, summary="", *, rows=(), badges=None, detailed=True):
     body = time.strftime("📊 Limites do Codex\n🕒 %d/%m às %H:%M · horário do PC")
     body += "\n" + ("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
+    if not detailed:
+        body += "\nSaldo disponível · tempo até renovar"
     if summary:
         body += "\n\n" + summary
-    for block in blocks:
-        title, sep, rest = block.partition("\n")
-        if sep:
-            origin, sep, details = rest.partition("\n")
-            block = f"👤 {title}\n{origin}" + ("\n\n" + details if sep else "")
-        divider = f"\n\n{DIVIDER}\n\n"
+    divider = f"\n\n{DIVIDER}\n\n"
+    for index, block in enumerate(blocks):
+        if rows:
+            block = _card(block, rows[index], badges or {}, detailed)
         if len((body + divider + block).encode("utf-16-le")) > 7600:
             yield body
             body = "📊 Limites do Codex · continuação"
@@ -59,7 +121,7 @@ async def show_login_options(update, context, panel, scope):
                 "O cadastro libera apenas a consulta de limites." + hint, buttons + [ACCOUNTS, HOME])
 
 
-async def show_usage(message, data, owner, scope, *, destination=None, context=None):
+async def show_usage(message, data, owner, scope, *, destination=None, context=None, mode=None):
     data.pop("account_display", None)
     service = data["desktop"]
     gate = service.gate
@@ -89,20 +151,23 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         priority = ordering(data, scope)
         target = pin_target(context, owner) if context else None
         started = time.monotonic()
-        balances, overview = {}, {}
+        detailed = usage_detailed(gate, owner, scope, mode)
+        balances, overview, rows = {}, {}, []
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
                                      nicknames=names(gate, owner), priority=priority, balances=balances, overview_data=overview,
-                                     render_limits=limit_card)
+                                     report_rows=rows)
         if overview:
             data["capacity"] = (scope, service.project, time.monotonic(), overview["compact"])
         else:
             data.pop("capacity", None)
-        parts = list(pages(blocks, priority, overview.get("text", "")))
+        badges = _badges(service, owner, scope, project, context, rows)
+        parts = list(pages(blocks, priority, _overview(overview, detailed), rows=rows, badges=badges, detailed=detailed))
         for part in parts[:-1]:
             verify_scope(gate, owner, scope)
             await respond(message, gate, owner, part, limits=True)
         verify_scope(gate, owner, scope)
-        keyboard = quick_keys([[("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
+        toggle = ("📋 Compacto", "usage_compact") if detailed else ("📊 Detalhado", "usage_detail")
+        keyboard = quick_keys([[toggle, ("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("📈 Gráficos de consumo", "charts"), ("🔔 Alerta geral", "capacity")],
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, gate, owner, parts[-1], keyboard, limits=True)
@@ -121,7 +186,7 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         await respond(message, gate, owner, "⚠️ Não foi possível concluir\n\n" + notice, back)
 
 
-async def usage_command(update, context, *, enrollment_scope=None, destination=None):
+async def usage_command(update, context, *, enrollment_scope=None, destination=None, mode=None):
     user, chat = update.effective_user, update.effective_chat
     if not user or user.is_bot or not chat or chat.type != "private" or chat.id != user.id:
         return
@@ -155,7 +220,7 @@ async def usage_command(update, context, *, enrollment_scope=None, destination=N
             raise DesktopError("Conclua o envio em /status antes de conectar uma conta.")
         data["usage_prompt"] = now
     tasks = data.setdefault("reply_tasks", set())
-    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, destination=destination, context=context))
+    task = asyncio.create_task(show_usage(update.effective_message, data, user.id, scope, destination=destination, context=context, mode=mode))
     data["usage_task"] = task
     tasks.add(task)
 

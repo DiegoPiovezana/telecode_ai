@@ -648,6 +648,7 @@ class Forum:
                 name = context.user_data.get("active_name") or name
             label = self.topic_name(topic, name) or ("Conversa do grupo" if plain else "Tópico vinculado")
             short = label[:26] + ("…" if len(label) > 26 else "")
+            lines.extend(["", "💬 " + label[:64]])
             if row.get("recovery"):
                 lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
                              else "🔒 Histórico pendente · envio bloqueado")
@@ -659,7 +660,7 @@ class Forum:
             account = labels.get(saved["account"], "Revogada")
             if row.get("priority"):
                 account += " · ⚡ Prioridade automática"
-            lines.extend(["", "💬 " + label[:64], "👤 " + account])
+            lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])
             buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))

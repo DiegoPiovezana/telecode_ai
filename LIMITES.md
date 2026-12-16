@@ -21,29 +21,31 @@ Em **/usage → Alerta geral** ou **Limites → Alerta de capacidade → Salvar*
 Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo confirmado pelo Codex. Consulte o endereço completo em `/accounts`. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.
 
 ```text
-Casa · Pessoal
-Sessão de limites
-🟢 Disponível
-5h · 73% disponível · renova em 1h 15min (03/02 16:00)
-▰▰▰▰▰▰▰▱▱▱
-Semanal · 41% disponível · renova em 3d 2h (06/02 16:45)
-▰▰▰▰▱▱▱▱▱▱
-Resets bancados · 1 · expira em 1d (04/02 14:45)
+🟢 Casa · Pessoal
+⭐ Selecionada
+⏳ 5h ███████░░░ 73% · 1h15
+📆 7d ████░░░░░░ 41% · 3d2h
+🎟 Resets bancados · 1
+⏰ Expira em 1d
+▸ Detalhes e metas
 
-Trabalho · Business
-Sessão de limites · Só limites
-🟠 Limite 5h esgotado · renova em 2h (03/02 16:45)
-Semanal · renova em 5d (08/02 14:45)
-Resets bancados · 0
+🟠 Trabalho · Business
+🔒 Só limites
+Limite 5h esgotado
+⏳ 5h ░░░░░░░░░░ 0% · 2h
+📆 7d ██████░░░░ 60% · 5d
+▸ Detalhes e metas
 ```
 
 ## Disponibilidade e prioridade
 
-No Telegram, abra **Metas e previsão de consumo** para comparar o ritmo real com a meta. Alertas de atraso continuam visíveis com os detalhes recolhidos. Se a API recusar a formatação avançada, o bot apresenta os mesmos dados em texto.
+No privado, **Compacto** é a visualização inicial. A cor indica o saldo das janelas, sem conceder autorização de envio. ⭐ identifica a conta selecionada no privado, ⚡ a primeira elegível na ordem de prioridade e 🔜 a próxima candidata à troca automática quando aplicável. A conta selecionada e a ordem de exibição são independentes. O relógio ⏰ destaca resets que expiram em até 48 horas.
+
+Abra **Detalhes e metas** em uma conta ou use **Detalhado** para ver todas as datas. As projeções da coluna **No ritmo atual** usam a amostra recente, descontam a espera pelas 5h e param no prazo ou no esgotamento do saldo. O travessão indica amostra insuficiente. Os alertas ficam visíveis mesmo com os detalhes recolhidos. Se o Telegram rejeitar o Rich Text, use **Detalhado** para ler os dados em texto simples.
 
 No Telegram, cada conta tem um bloco com o saldo disponível, a renovação de cada janela e os resets bancados. Se um limite zerar, a renovação que libera esse limite aparece primeiro. As metas de 1h, 5h, 24h e 48h indicam o consumo acumulado desejado desde a consulta, em pontos percentuais da cota semanal. Compare cada prazo separadamente, sem somar os valores.
 
-Em `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
+Nos detalhes de `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
 
 O painel resumido de `/accounts` segue estas regras.
 

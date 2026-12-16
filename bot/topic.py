@@ -195,7 +195,7 @@ class Topic:
             await self.read()
         state, answer = await self.service.status(self.owner, self.tid)
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
-        details = limit_card(limits, dates=False) if limits else "⚪ Limites indisponíveis"
+        details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
         from core.prompt_usage import pin_detail
         await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)

@@ -382,7 +382,7 @@ async def show_status(update, context, tid):
             names(service.gate, owner).get(view.stamp[0], f"Conta {view.number}") +
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
-        details = limit_card(limits, dates=False) if limits else "⚪ Limites indisponíveis"
+        details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
         header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
@@ -659,7 +659,7 @@ async def dispatch(update, context):
             from bot.usage_charts import charts
             return await charts(update, context, panel, *args)
         if action == "usage":
-            return await usage_command(update, context)
+            return await usage_command(update, context, mode=args[0] if args else None)
         if action in ("permission", "choose"):
             return await handle_route(update, context, action, args, panel)
         if action == "select":

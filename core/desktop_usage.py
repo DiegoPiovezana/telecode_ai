@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile_connection,
                         root=None, timeout=25, project_ref=None, nicknames=None, priority=None, balances=None, ranking=None,
-                        overview_data=None, render_limits=None):
+                        overview_data=None, render_limits=None, report_rows=None):
     accounts = list_accounts(gate, owner, scope, root)
     results = {}
     now = time.time()
@@ -68,7 +68,7 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         else:
             body = "⚪ " + details
         block = f"{name} · {workspace_label(kind or account.kind)}\n{origin}\n{body}"
-        blocks.append((order_key(name, status, True if ranking is not None else priority), block))
+        blocks.append((order_key(name, status, True if ranking is not None else priority), block, account.tag, status))
     if overview_data is not None and accounts:
         from core.capacity import overview, compact
         statuses = {tag: status for tag, (_, status) in results.items()}
@@ -78,7 +78,10 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         ranking.extend(sorted(range(len(blocks)), key=lambda i: blocks[i][0]))
     if priority is not None:
         blocks.sort(key=lambda x: x[0])
-    blocks = [text for _, text in blocks]
+    if report_rows is not None:
+        # Alinhar a apresentação aos IDs, inclusive com apelidos e tipos iguais.
+        report_rows.extend((tag, status, now) for _, _, tag, status in blocks)
+    blocks = [text for _, text, _, _ in blocks]
     return blocks or ["Nenhum espaço conectado. Adicione uma conta no PC."]
 
 

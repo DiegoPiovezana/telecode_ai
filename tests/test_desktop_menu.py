@@ -589,6 +589,59 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         for pair in ((100, 100), (1, 2), (None, 40)):
             self.assertEqual(len(pin_text("A" * 80, pair)), 32)
 
+    async def test_usage_mode_is_private_persistent_and_preserves_route(self):
+        from core.desktop_usage import collect_usage
+        route = self.service.route
+        async def collect(*args, **kwargs):
+            return await collect_usage(*args, **kwargs, isolated=self.channel)
+
+        async def open_usage(action):
+            await self.click(action)
+            await self.data["usage_task"]
+            return self.message.reply_text.await_args
+
+        with patch("bot.desktop_usage.collect_usage", side_effect=collect):
+            compact = await open_usage("nav:usage")
+            self.assertIn("Saldo médio", compact.args[0])
+            self.assertIn("⭐ Selecionada", compact.args[0])
+            self.assertIn("⚡ Prioridade", compact.args[0])
+            self.assertNotIn("🔜", compact.args[0])
+            self.assertNotIn("Sessão de limites", compact.args[0])
+            self.assertNotIn("Metas acumuladas", compact.args[0])
+            self.assertNotIn("▸", compact.args[0])
+            full = await open_usage(self.keys(compact)["📊 Detalhado"])
+            self.assertTrue(preferences(self.gate, 42, self.scope)["usage_detailed"])
+            self.assertIn("Capacidade geral", full.args[0])
+            self.assertIn("Renova em", full.args[0])
+            self.assertNotIn("@", full.args[0])
+            self.assertIn("📋 Compacto", self.keys(await open_usage("nav:usage")))
+            await open_usage(self.keys(full)["📋 Compacto"])
+            self.assertFalse(preferences(self.gate, 42, self.scope)["usage_detailed"])
+        self.assertEqual(self.service.route, route)
+
+    async def test_usage_prediction_matches_switch_and_respects_exclusivity(self):
+        from core.desktop_usage import collect_usage
+        await self.enable_switch()
+        await self.enter()
+
+        async def collect(*args, **kwargs):
+            return await collect_usage(*args, **kwargs, isolated=self.channel)
+
+        async def display():
+            await usage_command(self.update, self.ctx)
+            await self.data["usage_task"]
+            return self.message.reply_text.await_args.args[0]
+
+        with patch("bot.desktop_usage.collect_usage", side_effect=collect):
+            report = await display()
+            self.assertIn("🔜 Próxima conta", report)
+            self.assertIn("Conta 1", report.split("🔜")[0].split("━━━━")[-1])
+            with patch.object(self.service, "exclusive", return_value=True):
+                self.assertNotIn("🔜", await display())
+            self.a.data["ordinaryUsageAllowed"] = False
+            self.assertNotIn("🔜", await display())
+        self.assertEqual(self.service.route.number, 2)
+
     async def test_usage_updates_active_pin_without_duplicate_reads_or_edits(self):
         await self.enter()
         self.b.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 70

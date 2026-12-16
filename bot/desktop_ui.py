@@ -18,10 +18,11 @@ USAGE = ("📊 Limites", ("usage",))
 HELP = ("❔ Ajuda", ("help",))
 PRIVACY = ("🔐 Permissões", ("privacy",))
 
-# Somente destinos sem parâmetros ou efeitos de escrita. O bot consulta os
+# Navegação e preferências visuais, sem ações de conta ou envio. O bot consulta os
 # dados atuais ao abrir a tela, inclusive depois de um reinício.
 NAV = {
     "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
+    "usage_compact": ("usage", False), "usage_detail": ("usage", True),
     "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),
     "topics": ("topics",), "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
     "changes": ("changes",), "charts": ("charts",), "usage": ("usage",), "help": ("help",), "current": ("current",),

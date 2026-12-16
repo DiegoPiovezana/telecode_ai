@@ -46,7 +46,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries")):
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries", "usage_detailed")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -180,6 +180,16 @@ def live_notice(gate, owner, scope):
     if security.policy.level or not settings.get("live_summaries", True):
         return "⏱ Atividade e tokens ao vivo.\n\n"
     return "🧠 Atividade, tokens e resumos disponíveis neste chat.\n\n"
+
+
+def usage_detailed(gate, owner, scope, enabled=None):
+    values = preferences(gate, owner, scope)
+    if enabled is not None and enabled != values.get("usage_detailed", False):
+        if type(enabled) is not bool:
+            raise DesktopError(_INVALID)
+        values["usage_detailed"] = enabled
+        _save(gate, owner, scope, values)
+    return values.get("usage_detailed", False)
 
 
 def set_monitor(gate, owner, scope, enabled):

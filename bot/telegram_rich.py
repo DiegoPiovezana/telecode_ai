@@ -51,6 +51,7 @@ def rich_body(parts):
 
 
 DIVIDER = "━━━━━━━━━━━━━━"
+EXPAND = "\n▸ "
 
 
 def _field(line):
@@ -63,7 +64,13 @@ def _field(line):
     if line.startswith(("📁 ", "🕒 ", "📧 ", "Página ", "Parte ", "Amostra ·", "Ritmo inicial",
                         "Ritmo observado", "Sessão de limites", "Servidor de conversas")):
         return f"<i>{safe}</i>"
-    if line.startswith(("▰", "▱")):
+    if line.startswith(("⏳ 5h · ", "📆 Semanal · ")):
+        parts = safe.split(" · ")
+        if len(parts) == 4 and parts[2].startswith(("█", "░")):
+            title, balance, bar, reset = parts
+            label = "⏳ 5h" if title == "⏳ 5h" else "📆 7d"
+            return f"{label} <code>{bar}</code> <b>{balance}</b> · {reset}"
+    if line.startswith(("▰", "▱", "█", "░")):
         return f"<code>{safe}</code>"
     if line.startswith(("⚠", "🔒", "🔴", "🟠", "⚪", "🟢", "✅", "🔔", "🔕", "❌", "⏹", "🔐", "❓", "👁", "🙈")):
         return f"<b>{safe}</b>"
@@ -79,7 +86,7 @@ def _paragraph(lines):
     return "<p>" + "<br>".join(_field(line) for line in lines) + "</p>"
 
 
-def panel_html(text):
+def panel_html(text, *, tight=False):
     """Preservar os parágrafos e separar controles, avisos e grupos de campos."""
     title, _, rest = text.partition("\n")
     if not rest.strip():
@@ -98,13 +105,13 @@ def panel_html(text):
             html.append("<blockquote>" + "<br>".join(_field(line) for line in lines) + "</blockquote>")
         else:
             html.append(_paragraph(lines))
-    return "<br>".join(html)
+    return ("" if tight else "<br>").join(html)
 
 
 def accounts_html(text):
     """Cartões por conta. Não buscar e-mails ou alterar a seleção ao formatar."""
     overview, *cards = text.split("\n\n" + DIVIDER + "\n\n")
-    html = [panel_html(overview)]
+    html = [panel_html(overview, tight=True)]
     for card in cards:
         name, _, rest = card.strip().partition("\n")
         html.append("<hr/>")
@@ -136,12 +143,8 @@ def accounts_html(text):
                     notes.append(line)
             elif line:
                 notes.append(line)
-        if fields:
-            html.append(_paragraph(fields))
-        if notes:
-            html.append(_paragraph(notes[:1]))
-            if len(notes) > 1:
-                html.append(_paragraph(notes[1:]))
+        if fields or notes:
+            html.append(_paragraph(fields + notes))
         if windows:
             rows = []
             for label, amount, reset in windows:
@@ -150,51 +153,61 @@ def accounts_html(text):
                     value += ("<br>" if value else "") + literal(reset)
                 rows.append(f"<tr><th>{literal(label)}</th><td>{value}</td></tr>")
             html.append("<table bordered striped>" + "".join(rows) + "</table>")
-    return "<br>".join(html)
+    return "".join(html)
+
+
+def _limit_fields(text):
+    """Um parágrafo por assunto. Não empilhar margens de títulos e quebras."""
+    html = []
+    for part in text.strip().split("\n\n"):
+        lines = part.strip().splitlines()
+        if not lines:
+            continue
+        if (len(lines) >= 3 and lines[0].startswith(("⏳ 5h · ", "📆 Semanal · "))
+                and lines[1].startswith(("█", "░"))):
+            name, amount = lines[0].split(" · ", 1)
+            balance = amount.removesuffix(" disponível")
+            html.append("<p><b>" + literal(name) + "</b><br><code>" + literal(lines[1])
+                        + "</code> <b>" + literal(balance) + "</b><br>"
+                        + "<br>".join(_field(line) for line in lines[2:]) + "</p>")
+        elif lines[:2] == ["🗓 Metas acumuladas", "Prazo · Meta · No ritmo atual"]:
+            html.append("<b>🗓 Metas acumuladas</b><table bordered striped>")
+            for index, row in enumerate(lines[1:]):
+                tag = "th" if not index else "td"
+                cells = "".join(f"<{tag}>{literal(cell)}</{tag}>" for cell in row.split(" · "))
+                html.append("<tr>" + cells + "</tr>")
+            html.append("</table>")
+        else:
+            html.append(_paragraph(lines))
+    return "".join(html)
+
+
+def _limit_section(rest):
+    preview, marker, extra = rest.partition(EXPAND)
+    if marker:
+        label, _, expanded = extra.partition("\n")
+        return (_limit_fields(preview) + "<details><summary>" + literal(label) + "</summary>"
+                + _limit_fields(expanded) + "</details>")
+    lines = rest.splitlines()
+    start = next((i for i, line in enumerate(lines)
+                  if line in ("🎯 Meta de consumo semanal", "🎯 Sem tempo útil até o prazo")), None)
+    if start is None:
+        return _limit_fields(rest)
+    end = next((i for i in range(start+1, len(lines))
+                if lines[i].startswith(("⚠", "🧠", "📊 Saldo", "📨 "))), len(lines))
+    return (_limit_fields("\n".join(lines[:start]))
+            + "<details><summary>🎯 Metas e previsão de consumo</summary>"
+            + _limit_fields("\n".join(lines[start:end])) + "</details>"
+            + _limit_fields("\n".join(lines[end:])))
 
 
 def limits_html(text):
-    """Manter saldos e alertas visíveis, com um intervalo entre seções."""
     html = []
     for section in text.split("\n\n" + DIVIDER + "\n\n"):
         title, _, rest = section.partition("\n")
-        if html:
-            html.append("<hr/>")
-        html.append(f"<h3>{literal(title)}</h3>")
-        details = False
-        lines = []
-
-        def flush():
-            if lines:
-                html.append(_paragraph(lines))
-                lines.clear()
-
-        for line in rest.splitlines():
-            if not line:
-                flush()
-                continue
-            if line in ("🎯 Meta de consumo semanal", "🎯 Sem tempo útil até o prazo"):
-                flush()
-                html.append("<details><summary>🎯 Metas e previsão de consumo</summary>")
-                details = True
-                if line == "🎯 Meta de consumo semanal":
-                    continue
-            if details and line.startswith(("⚠", "🧠", "📊 Saldo geral", "📨 ")):
-                flush()
-                html.append("</details>")
-                details = False
-            if line.startswith(("🟢", "🟠", "🔴", "⚪", "🎯", "📈", "🗓", "⏳", "📆", "🎟", "⚠", "🔄", "📊", "🧠")):
-                flush()
-                html.append(f"<h4>{literal(line)}</h4>")
-            else:
-                if line.startswith(("Meta · ", "Real · ", "Saldo zera ", "Ritmo inicial", "Ritmo observado",
-                                    "Próxima renovação", "Autorizadas no projeto ·", "Todas ·")):
-                    flush()
-                lines.append(line)
-        flush()
-        if details:
-            html.append("</details>")
-    return "<br>".join(html)
+        tag = "h4" if html else "h3"
+        html.append(f"<{tag}>{literal(title)}</{tag}>" + _limit_section(rest))
+    return "<hr/>".join(html)
 
 
 def content(text, body=None, *, limits=False):
@@ -220,7 +233,7 @@ def content(text, body=None, *, limits=False):
         return limits_html(text)
     if text.startswith(("👤 Minhas contas\n", "👤 Contas autorizadas · ")):
         return accounts_html(text)
-    return panel_html(text)
+    return panel_html(text, tight=text.startswith("🗂 ") and "\n📁 Projeto · " in text)
 
 
 def payload(html):
