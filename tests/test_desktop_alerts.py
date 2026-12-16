@@ -427,9 +427,14 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         bucket["secondary"]["usedPercent"] = None
         await poll()
         bucket["secondary"]["usedPercent"] = 5
+        self.bot.send_message.assert_not_called()
         self.b.data["ordinaryUsageAllowed"] = False
         await poll()
-        self.bot.send_message.assert_not_called()
+        self.bot.send_message.assert_awaited_once()
+        notice = self.bot.send_message.await_args.kwargs["text"]
+        self.assertIn("Uso ainda não confirmado", notice)
+        self.assertNotIn("Cota disponível novamente", notice)
+        self.bot.send_message.reset_mock()
         self.b.data["ordinaryUsageAllowed"] = True
         await poll()
         await poll()

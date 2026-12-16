@@ -7,7 +7,7 @@ LABELS = {
     "added": "Créditos recebidos", "expired": "Expiração provável",
     "unknown": "Origem indeterminada",
 }
-DEFAULT = ("bank", "early", "weekly", "added", "expired", "unknown")
+DEFAULT = ("bank", "early", "weekly", "short", "added", "expired", "unknown")
 
 
 def prune(state, now):

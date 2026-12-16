@@ -59,6 +59,29 @@ async def show(update, context, panel, action="list", scope=None, page=0, kind=N
     return await panel(update, context, "\n\n".join(lines), buttons)
 
 
+def renewal_messages(label, status, events, selected, previous):
+    five, week = status.remaining[:2]
+    balances = f"⏳ 5h · {five:g}% disponível\n📆 Semanal · {week:g}% disponível"
+    if not five or not week:
+        reason = "limites esgotados" if not five and not week else (
+            "limite semanal esgotado" if not week else "limite de 5h esgotado")
+        availability = "🔒 Conta indisponível · " + reason
+    elif status.eligible:
+        availability = "✅ Conta disponível para uso"
+    else:
+        availability = "⚪ Uso ainda não confirmado pelo Codex"
+    details = [describe(e) for e in events if set(e["kinds"]) - {"short", "weekly"}]
+    for i, (kind, title) in enumerate((("short", "🟢 Limite de 5h renovado"),
+                                       ("weekly", "🔵 Limite semanal renovado"))):
+        # Sem amostra persistida, só inferir a recuperação ao sair de zero.
+        if kind in selected and (any(kind in e["kinds"] for e in events) or
+                (not events and previous and previous[i] == 0 and status.remaining[i] > 0)):
+            yield f"{title}\n\n👤 {label}\n\n{balances}\n\n{availability}"
+    if details:
+        yield (f"👤 {label}\n\n" + "\n\n".join(details[-4:]) +
+               f"\n\n{balances}\n\n{availability}\n\nHistórico completo em /resets.")
+
+
 async def notify(monitor, owner, scope, limits):
     gate = monitor.service.gate
     labels = accounts(gate, owner, scope)
@@ -69,25 +92,25 @@ async def notify(monitor, owner, scope, limits):
         if not status or None in status.remaining[:2]:
             continue
         returning = tag in monitor.blocked and all(v > 0 for v in status.remaining[:2])
-        if returning and not status.eligible:
-            continue
         if monitor.bind() != (owner, scope):
             break
-        if next_send > time.monotonic():
-            await asyncio.sleep(max(0, next_send - time.monotonic()))
-            if monitor.bind() != (owner, scope) or accounts(gate, owner, scope) != labels:
-                break
         settings = preferences(gate, owner, scope)
         now = time.time()
+        selected = enabled(settings)
         with record(gate, owner, scope, tag, now) as state:
-            events = claim(state, now, enabled(settings))
-        if not events:
-            continue
-        text = "👤 " + label + "\n\n" + "\n\n".join(map(describe, events[-4:])) + "\n\nHistórico completo em /resets."
-        if returning:
-            text = "🟢 Cota disponível novamente\n\n" + text
+            events = claim(state, now, selected)
+        for text in renewal_messages(label, status, events, selected, monitor.balances.get(tag)):
+            if next_send > time.monotonic():
+                await asyncio.sleep(next_send - time.monotonic())
+            if monitor.bind() != (owner, scope) or accounts(gate, owner, scope) != labels:
+                return delivered
+            current = preferences(gate, owner, scope)
+            if not current.get("alerts", True) or enabled(current) != selected:
+                return delivered
+            if returning and status.eligible and not text.startswith(("🟢", "🔵")):
+                text = "🟢 Cota disponível novamente\n\n" + text
+            await send_panel(monitor.app.bot, text, chat_id=owner, protect_content=not copy_allowed(gate, owner),
+                             reply_markup=quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]]))
             delivered.add(tag)
-        await send_panel(monitor.app.bot, text, chat_id=owner, protect_content=not copy_allowed(gate, owner),
-                         reply_markup=quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]]))
-        next_send = time.monotonic() + 1.1
+            next_send = time.monotonic() + 1.1
     return delivered

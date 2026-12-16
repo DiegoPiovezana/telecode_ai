@@ -149,6 +149,7 @@ class Alerts:
         self.tails = EventTail(self.since)
         self.goals = {}
         self.blocked = set()
+        self.balances = {}
         self.recent = {}
         self.next_quota = 300
         self.due = {}
@@ -292,6 +293,7 @@ class Alerts:
                 await self.capacity_alert(owner, scope, rows, limits, due)
             except Exception as exc:
                 logger.warning("Capacidade geral indisponível (%s)", type(exc).__name__)
+        self.balances = {k:v for k,v in self.balances.items() if k in self.due}
         delivered = set()
         if self.app.bot_data.get("alerts") is self:
             try:
@@ -317,6 +319,9 @@ class Alerts:
             else:
                 self.risks.pop(tag, None)
             short, week = status.remaining[:2] if status else (None, None)
+            old = self.balances.get(tag)
+            if None not in (short, week):
+                self.balances[tag] = (short, week)
             value = ("weekly" if week == 0 else "short" if short == 0 else
                      "error" if None in (short, week) else "ok")
             self.errors[tag] = self.errors.get(tag, 0) + 1 if value == "error" else 0
@@ -325,12 +330,16 @@ class Alerts:
             previous = self.accounts.get(tag)
             if value in ("short", "weekly"):
                 self.blocked.add(tag)
-                if status.retry_at:
-                    self.due[tag] = time.monotonic() + min(300, max(30, status.retry_at - time.time() + 3))
+                retry = min((t for v,t in zip((short, week), status.resets) if v == 0 and t),
+                            default=status.retry_at)
+                if retry:
+                    self.due[tag] = time.monotonic() + min(300, max(30, retry - time.time() + 3))
             elif value == "ok" and tag in self.blocked and status.eligible:
                 self.blocked.remove(tag)
                 value = "recovered"
-            if not (value == "recovered" and tag in delivered) and value in BALANCE and value != previous and (previous is not None or value == "error"):
+            unchanged = old and ((value == "short" and old[0] == 0) or (value == "weekly" and old[1] == 0))
+            if (not unchanged and not (value == "recovered" and tag in delivered)
+                    and value in BALANCE and value != previous and (previous is not None or value == "error")):
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
         self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())

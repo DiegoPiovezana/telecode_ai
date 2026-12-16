@@ -15,6 +15,23 @@ def sample(f=20, w=10, c=1, soon=18000, end=604800, expiry=90000):
 
 
 class Events(unittest.TestCase):
+    def test_independent_renewals_and_status(self):
+        from bot.reset_panel import renewal_messages
+        for balances, kinds, count in [((83,0), ["short"], 1), ((0,72), ["weekly"], 1),
+                                       ((83,72), ["short","weekly"], 2)]:
+            status = sample(*balances)
+            status.eligible = all(balances)
+            events = [dict(kinds=kinds)]
+            messages = list(renewal_messages("Exemplo", status, events, DEFAULT, (0,0)))
+            self.assertEqual(len(messages), count)
+            for kind, text in zip(kinds, messages):
+                self.assertIn("5h renovado" if kind == "short" else "semanal renovado", text)
+                self.assertIn(f"5h · {balances[0]}%", text)
+                self.assertIn(f"Semanal · {balances[1]}%", text)
+                self.assertIn("Conta disponível" if status.eligible else "Conta indisponível", text)
+            self.assertFalse(list(renewal_messages("Exemplo", status, events, (), (0,0))))
+            self.assertFalse(list(renewal_messages("Exemplo", status, [], DEFAULT, balances)))
+
     def test_classification(self):
         for old,new,kind in [
                 (sample(),sample(100,100,0),"bank"),
@@ -31,7 +48,7 @@ class Events(unittest.TestCase):
             self.assertIn(kind, event["kinds"])
             self.assertIsNone(observe(state,new,302))
             self.assertIsNone(observe(state,old,300))
-            self.assertEqual(len(claim(state,310,DEFAULT)), int(kind != "short"))
+            self.assertEqual(len(claim(state,310,DEFAULT)), 1)
             self.assertFalse(claim(state,320,DEFAULT))
             prune(state, 90*86400+302)
             self.assertEqual(state["resets"], [])
@@ -111,8 +128,8 @@ class Resets(unittest.IsolatedAsyncioTestCase):
         panel = await self.command("/resets")
         self.assertIn("Reset bancado provável",panel.args[0])
         options = await self.click(self.keys(panel)["🔔 Configurar avisos"])
-        new = await self.click(self.keys(options)["🔕 Renovação de 5h prevista"])
-        self.assertIn("🔔 Renovação de 5h prevista",self.keys(new))
+        new = await self.click(self.keys(options)["🔔 Renovação de 5h prevista"])
+        self.assertIn("🔕 Renovação de 5h prevista",self.keys(new))
         with patch("bot.reset_panel.send_panel") as send:
             for _ in range(2):
                 monitor = Alerts(self.ctx.application)
