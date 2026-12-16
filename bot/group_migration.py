@@ -232,7 +232,8 @@ async def apply(forum, owner, context, number, expected, saved, title):
                     raise DesktopError(STALE)
             except Exception:
                 raise DesktopError("Criação incerta. Confira o grupo e abra /topicos antes de repetir.") from None
-            row["title_hash"] = title_hash(title)
+            from bot.topic_directory import seal
+            row.update(title_hash=title_hash(title), name_box=seal(title))
             if await destination(forum, owner, group["migration"]["token"]) != (group, dest, name, plain):
                 raise DesktopError(STALE)
             idle(service, context)
@@ -257,6 +258,9 @@ async def apply(forum, owner, context, number, expected, saved, title):
     root.focus = dest
     forum.sessions.clear()
     forum.topic_names.clear()
+    forum.linked_titles.clear()
+    if not plain and saved:
+        forum.topic_names[num] = title
     forum.group, forum.chat, forum.request = new, dest, None
     from bot.group_commands import register, unregister
     if dest != group["chat"]:

@@ -81,6 +81,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.dispatch_group(update)
         return query
 
+    async def admin(self, page=None):
+        page = page or await self.command("/topicos")
+        return await self.click(self.keys(page)["⚙️ Administrar grupo"])
+
     async def authorize(self):
         await self.group("/vincular@synthetic_bot", topic=None)
         page = await self.command("/topicos")
@@ -139,7 +143,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
     async def test_group_copy_is_separate_confirmed_and_reversible(self):
         await self.create()
         page = await self.command("/topicos")
-        ask = await self.click(self.keys(page)["📋 Cópia no grupo · Protegida"])
+        ask = await self.click(self.keys(await self.admin(page))["📋 Cópia no grupo · Protegida"])
         self.assertTrue(self.forum.protect(42))
         page = await self.click(self.keys(ask)["✅ Confirmar cópia"])
         await self.group("/help")
@@ -360,6 +364,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.prepare(0)
         await self.command("/refresh")
         page = await self.command("/topicos")
+        page = await self.click(self.keys(page)["🛠 Gerenciar vínculos"])
         preview = await self.click(self.keys(page)["👤 Atualizar conta · Original"])
         await self.click(self.keys(preview)["Vincular ao tópico · Original"])
         second = self.forum.sessions[12]
@@ -373,6 +378,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.a.start_turn.assert_not_called()
         self.b.start_turn.assert_not_called()
         page = await self.command("/topicos")
+        page = await self.click(self.keys(page)["🛠 Gerenciar vínculos"])
         preview = await self.click(self.keys(page)["❌ Desvincular · Original"])
         await self.click(self.keys(preview)["Desvincular"])
         with self.assertRaises(DesktopError):
@@ -556,7 +562,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         from bot.topic_sync import scan
         await self.authorize()
         page = await self.command("/topicos")
-        page = await self.click(self.keys(page)["⚙️ Sincronização · Assistida"])
+        page = await self.click(self.keys(await self.admin(page))["⚙️ Sincronização · Assistida"])
         page = await self.click(self.keys(page)["Automática"])
         self.assertNotIn("sync", self.forum.group)
         await self.click(self.keys(page)["Confirmar"])
@@ -588,6 +594,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.forum.save(42, dict(self.forum.group, topics=rows))
         page = await self.command("/topicos")
         self.assertIn("➡️ Próximos", self.keys(page))
+        page = await self.click(self.keys(page)["🛠 Gerenciar vínculos"])
         self.assertEqual(sum(k.startswith("❌") for k in self.keys(page)), 8)
         key = self.forum.group["key"]
         with self.assertRaises(DesktopError):
@@ -785,7 +792,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
         page = await self.command("/topicos")
         self.assertEqual(self.bot.set_my_commands.await_count, 2)
-        review = await self.click(self.keys(page)["🔓 Desvincular grupo"])
+        review = await self.click(self.keys(await self.admin(page))["🔓 Desvincular grupo"])
         await self.click(self.keys(review)["Desvincular"])
         self.bot.delete_my_commands.assert_awaited_once_with(scope=scope)
 
@@ -813,6 +820,103 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.command("/topicos")
         preview = await self.click(self.keys(page)["🔗 Vincular ao tópico · Equipe Azul"])
         self.assertIn("Vincular ao tópico · Equipe Azul", self.keys(preview))
+
+    async def test_directory_search_and_filter_across_104_topics(self):
+        from bot.telegram_rich import content
+        await self.create()
+        row = self.forum.group["topics"]["12"]
+        topics = {}
+        for i in range(104):
+            num = 100+i
+            saved = dict(row["saved"], thread_id=f"item-{i}")
+            topics[str(num)] = dict(version=str(i), saved=saved, pin=None)
+            self.forum.topic_names[num] = f"Ações de revisão {i}" if i >= 94 else f"Conversa {i}"
+        topics["203"].update(recovery={"turn": "a"}, audit=dict(count=102, total=1529, retry=1234))
+        self.forum.save(42, dict(self.forum.group, topics=topics))
+        page = await self.command("/topicos")
+        html = content(page.args[0])
+        self.assertIn("Página 1 de 13", page.args[0])
+        self.assertIn("<table bordered striped>", html)
+        self.assertIn("102/1529 turnos", html.split("<details>")[1])
+        self.assertIn("aguardando nova tentativa", html.split("<details>")[0])
+        self.assertNotIn("🔓 Desvincular grupo", self.keys(page))
+        await self.click(self.keys(page)["🔎 Pesquisar"])
+        page = await self.command("REVISAO acoes")
+        self.assertIn("10 de 104", page.args[0])
+        page = await self.click(self.keys(page)["➡️ Próximos"])
+        self.assertIn("Página 2 de 2", page.args[0])
+        self.assertIn("Ações de revisão 103", page.args[0])
+        choices = await self.click(self.keys(page)["🎛 Filtros"])
+        accounts = await self.click(self.keys(choices)["👤 Por conta"])
+        page = await self.click(self.keys(accounts)[self.service.route.title])
+        self.assertIn("10 de 104", page.args[0])
+        choices = await self.click(self.keys(page)["🎛 Filtros"])
+        result = await self.click(self.keys(choices)["📚 Histórico pendente"])
+        self.assertIn("1 de 104", result.args[0])
+        self.assertIn("Ações de revisão 103", result.args[0])
+        self.assertNotIn("Ações de revisão 102", result.args[0])
+        page = await self.click(self.keys(result)["✖️ Limpar filtros"])
+        choices = await self.click(self.keys(page)["🎛 Filtros"])
+        with patch("bot.topic_directory.writer_in_use", side_effect=lambda tid: tid == "item-101"):
+            result = await self.click(self.keys(choices)["🔒 Em uso"])
+        self.assertIn("1 de 104", result.args[0])
+        self.assertIn("Ações de revisão 101", result.args[0])
+        self.b.start_turn.assert_not_called()
+
+    async def test_directory_links_only_visible_group_topics(self):
+        self.info.id = -1000000000222
+        await self.group("/vincular", topic=None, chat=self.info.id)
+        page = await self.command("/topicos")
+        await self.click(self.keys(page)["🔐 Autorizar no PC"])
+        await self.enter()
+        page = await self.command("/topicos")
+        preview = await self.click(self.keys(page)["➕ Criar tópico da conversa"])
+        await self.click(self.keys(preview)["Criar tópico"])
+        page = await self.command("/topicos")
+        links = await self.click(self.keys(page)["↗️ Abrir tópico"])
+        rows = links.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(rows[0][0].url, "https://t.me/c/222/12")
+        self.assertIsNone(rows[0][0].callback_data)
+        self.assertEqual(len(rows), 2)
+        self.b.start_turn.assert_not_called()
+
+    async def test_directory_legacy_titles_from_bound_account_only(self):
+        await self.create()
+        group = self.forum.group
+        row = dict(group["topics"]["12"])
+        row.pop("name_box", None)
+        self.forum.save(42, dict(group, topics={"12": row}))
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        self.ctx.user_data.clear()
+        page = await self.command("/topicos")
+        route = self.service.route
+        original = self.b.call
+        async def metadata(method, params):
+            self.assertNotIn(method, ("thread/read", "thread/turns/list", "turn/start"))
+            return await original(method, params)
+        with patch.object(self.b, "call", side_effect=metadata):
+            page = await self.click(self.keys(page)["🔄 Buscar nomes no Codex"])
+        self.assertIn("💬 Original", page.args[0])
+        self.assertEqual(route, self.service.route)
+        self.assertNotIn("Original", str(preferences(self.gate, 42, self.scope)))
+        self.assertEqual(self.forum.group["topics"]["12"]["saved"], row["saved"])
+        self.b.start_turn.assert_not_called()
+
+    async def test_directory_encrypted_rename_survives_restart(self):
+        import os
+        if os.name != "nt":
+            self.skipTest("DPAPI do Windows")
+        await self.create()
+        update = self.incoming(None)
+        update.message.forum_topic_edited = NS(name="Equipe Azul & <teste>")
+        await self.dispatch_group(update)
+        self.assertNotIn("Equipe Azul", str(preferences(self.gate, 42, self.scope)))
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        page = await self.command("/topicos")
+        self.assertIn("💬 Equipe Azul & <teste>", page.args[0])
+        from bot.telegram_rich import content
+        self.assertIn("Equipe Azul &amp; &lt;teste&gt;", content(page.args[0]))
+        self.assertFalse(self.forum.sessions)
 
     async def test_renamed_topic_across_panels(self):
         await self.create()
@@ -1043,10 +1147,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.command("/topicos")
         self.assertIn("Trabalho", page.args[0])
         self.assertNotIn("-100222", page.args[0])
-        page = await self.click(self.keys(page)["👤 Conta padrão do grupo"])
+        page = await self.click(self.keys(await self.admin(page))["👤 Conta padrão do grupo"])
         page = await self.click(self.keys(page)[self.service.routes(42)[1].title])
         await self.click(self.keys(page)["✅ Usar como padrão"])
-        page = await self.click(self.keys(await self.command("/topicos"))["⚙️ Sincronização · Assistida"])
+        page = await self.click(self.keys(await self.admin())["⚙️ Sincronização · Assistida"])
         page = await self.click(self.keys(page)["📲 Novos tópicos → Codex"])
         page = await self.click(self.keys(page)["Automática"])
         await self.click(self.keys(page)["Confirmar"])
@@ -1089,7 +1193,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.service.connector = connector
 
     async def exclusive_page(self, group=True):
-        parent = await self.command("/topicos" if group else "/chats")
+        parent = await self.admin() if group else await self.command("/chats")
         button = "🔒 Tópicos exclusivos por conta" if group else "🔒 Conversas exclusivas"
         return await self.click(self.keys(parent)[button])
 
@@ -1344,11 +1448,11 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.authorize()
         key = self.forum.group["key"]
         configure(self.forum, 42, key, "manual", self.service)
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Importar conversas existentes"])
+        page = await self.click(self.keys(await self.admin())["📥 Importar conversas existentes"])
         start = await self.click(self.keys(page)["📥 Importar todas (1)"], mid=778)
         self.assertIn("Atualização automática", start.args[0])
         self.assertEqual(self.forum.load(42)["job"]["mid"], 778)
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(await self.admin())["📥 Gerenciar importação"])
         before = self.forum.load(42)["job"]
         page = await self.click(self.keys(page)["🔄 Atualizar progresso"])
         self.assertEqual(before, self.forum.load(42)["job"])
@@ -1385,15 +1489,15 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.authorize()
         key = self.forum.group["key"]
         configure(self.forum, 42, key, "manual", self.service)
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Importar conversas existentes"])
+        page = await self.click(self.keys(await self.admin())["📥 Importar conversas existentes"])
         self.bot.create_forum_topic.assert_not_called()
         await self.click(self.keys(page)["📥 Importar todas (1)"])
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(await self.admin())["📥 Gerenciar importação"])
         await self.click(self.keys(page)["⏸ Pausar"])
         await step(self.forum, 42)
         self.bot.create_forum_topic.assert_not_called()
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(await self.admin())["📥 Gerenciar importação"])
         await self.click(self.keys(page)["▶️ Retomar"])
         self.bot.create_forum_topic.side_effect = NetworkError("timeout")
         await step(self.forum, 42)
@@ -1425,7 +1529,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once()
         job = self.forum.group["job"]
         self.assertIn("Concluída com pendências", progress(job))
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(await self.admin())["📥 Gerenciar importação"])
         detail = await self.click(self.keys(page)["🔎 Ver pendências"])
         self.assertIn("Posições no lote sem arquivo de origem", detail.args[0])
         self.assertTrue(detail.args[0].endswith("\n1"))
@@ -1461,7 +1565,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.b.call = read
         self.enterContext(patch("bot.topic_recovery.history_stamp", return_value=("file", 1)))
         await step(self.forum, 42)
-        page = await self.click(self.keys(await self.command("/topicos"))["📥 Gerenciar importação"])
+        page = await self.click(self.keys(await self.admin())["📥 Gerenciar importação"])
         page = await self.click(self.keys(page)["🔒 Criar tópicos das pendentes"])
         self.bot.create_forum_topic.assert_not_called()
         self.assertIn("envio continuará bloqueado", page.args[0])
@@ -1673,7 +1777,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         from bot.history_audit import candidates
         await self.reserve_pending()
         page = await self.command("/topicos")
-        page = await self.click(self.keys(page)["⏸ Pausar leitura"])
+        page = await self.click(self.keys(await self.admin(page))["⏸ Pausar leitura"])
         self.assertFalse(list(candidates([self.forum.load(42)])))
         await self.click(self.keys(page)["▶️ Retomar leitura"])
         self.assertEqual(len(list(candidates([self.forum.load(42)]))), 1)

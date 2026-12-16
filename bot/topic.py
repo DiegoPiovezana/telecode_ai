@@ -93,7 +93,9 @@ class Topic:
         row = self.validate()
         self.forum.topic_names[self.topic] = self.name
         group = self.forum.group
-        topics = {**group["topics"], str(self.topic): dict(row, title_hash=digest)}
+        from bot.topic_directory import seal
+        updated = dict(row, title_hash=digest, name_box=seal(self.name), from_codex=False)
+        topics = {**group["topics"], str(self.topic): updated}
         self.forum.save(self.owner, dict(group, topics=topics))
 
     async def pin(self, balances=None, *, force=False, started=None, automatic=False):

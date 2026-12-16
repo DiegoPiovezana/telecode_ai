@@ -8,7 +8,7 @@
 | --- | --- |
 | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
 | `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
-| `/topicos` | Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
+| `/topicos` | Permite [pesquisar, filtrar e abrir tópicos vinculados](TOPICOS.md#encontrar-um-tópico-vinculado). Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
 | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/help` | Mostra os atalhos do Desktop. |
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
@@ -52,7 +52,7 @@ Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
 ## Tópicos com envio bloqueado
 
-Em **/topicos → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **🔄 Recuperar** no fixado para validar cada conversa. O painel mostra a leitura automática, com pausa por grupo e atualização do progresso. Depois da conferência, use `/history` no tópico para navegar pelos turnos. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).
+Em **/topicos → Administrar grupo → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **🔄 Recuperar** no fixado para validar cada conversa. O painel mostra a leitura automática, com pausa por grupo e atualização do progresso. Depois da conferência, use `/history` no tópico para navegar pelos turnos. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).
 
 ## Menu e mensagem fixada
 
@@ -135,7 +135,7 @@ Responda em até cinco minutos. A resposta durante a edição fica fora da conve
 
 Abra **/chats** ou **/accounts → 🔒 Conversas exclusivas**. Escolha a conta autorizada e confirme **Criar ou abrir no privado**. A primeira vez cria uma conversa vazia no Codex com o apelido da conta. As próximas abrem a mesma conversa neste projeto. Nenhum prompt é enviado durante a criação.
 
-Para levar a conversa ao grupo, use **/topicos → 🔒 Tópicos exclusivos por conta**. Escolha uma conta ou todas as restantes e confira o grupo antes de confirmar. Consulte os [detalhes de criação e retomada](TOPICOS.md#tópicos-exclusivos-por-conta).
+Para levar a conversa ao grupo, use **/topicos → Administrar grupo → 🔒 Tópicos exclusivos por conta**. Escolha uma conta ou todas as restantes e confira o grupo antes de confirmar. Consulte os [detalhes de criação e retomada](TOPICOS.md#tópicos-exclusivos-por-conta).
 
 A conta fica fixa no Telecode AI. A escolha manual, a prioridade por conversa e a troca por esgotamento não podem substituir a conta de uma conversa exclusiva. Para usar outra, abra outra conversa. Se a autorização for revogada, o envio fica bloqueado. O Codex Desktop e outros clientes externos não são controlados por essa regra.
 
@@ -169,7 +169,7 @@ Em **/menu → Permissões → Central de Segurança**, confira o nível ativo. 
 
 Por padrão, as mensagens do Desktop ficam protegidas. Para copiar, abra `/menu` → **🔐 Permissões** → **📋 Permitir cópia e encaminhamento**. Toque em **🔄 Reabrir conversa**, use `/refresh` ou consulte `/usage` novamente. A seleção e a cópia do texto são feitas no aplicativo do Telegram.
 
-A permissão vale para todas as contas no privado pareado, incluindo menus, mensagens de sistema, alertas, erros, confirmações, fixado, históricos, respostas, gráficos e limites. O [Telegram](https://core.telegram.org/bots/api#sendmessage) também permite salvar e encaminhar essas mensagens. Isso inclui os e-mails completos de `/accounts` e da edição de apelidos. Confira o conteúdo antes de encaminhar. Cada grupo tem uma preferência independente. No privado, abra **/topicos → Cópia no grupo → Confirmar cópia**. Para revogar, toque em **Cópia no grupo → Confirmar proteção**. A escolha vale para novas mensagens em todos os tópicos desse grupo, incluindo avisos, históricos e respostas. O Telegram pode impor restrições adicionais. Fixados e mensagens anteriores conservam a proteção original. O botão **Copiar ID** em `/id` funciona independentemente dessa preferência.
+A permissão vale para todas as contas no privado pareado, incluindo menus, mensagens de sistema, alertas, erros, confirmações, fixado, históricos, respostas, gráficos e limites. O [Telegram](https://core.telegram.org/bots/api#sendmessage) também permite salvar e encaminhar essas mensagens. Isso inclui os e-mails completos de `/accounts` e da edição de apelidos. Confira o conteúdo antes de encaminhar. Cada grupo tem uma preferência independente. No privado, abra **/topicos → Administrar grupo → Cópia no grupo → Confirmar cópia**. Para revogar, toque em **Cópia no grupo → Confirmar proteção**. A escolha vale para novas mensagens em todos os tópicos desse grupo, incluindo avisos, históricos e respostas. O Telegram pode impor restrições adicionais. Fixados e mensagens anteriores conservam a proteção original. O botão **Copiar ID** em `/id` funciona independentemente dessa preferência.
 
 Para voltar à proteção, toque em **🔒 Bloquear cópia** no mesmo menu. A mudança só vale para mensagens abertas depois dela. Quando a proteção muda, o bot envia uma nova mensagem porque a [edição de texto](https://core.telegram.org/bots/api#editmessagetext) preserva a proteção original. Mensagens já entregues conservam a configuração que tinham. Reabra o painel desejado pelo comando correspondente. Ao atualizar a conversa ativa, o bot substitui o próprio fixado se a proteção mudou e preserva os demais fixados. Um novo pareamento volta ao padrão protegido.
 

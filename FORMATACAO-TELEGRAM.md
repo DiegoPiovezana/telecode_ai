@@ -50,6 +50,8 @@ O formatador cria um título, agrupa os campos e destaca o aviso. Passe `texto` 
 
 ### Painéis com várias contas ou tópicos
 
+No painel de tópicos, use `topics_html` para mostrar os modos de sincronização em duas linhas de tabela. Mantenha a porcentagem e o total de históricos verificados visíveis. Recolha apenas a contagem técnica dos turnos. Mostre pendências e bloqueios no grupo ou tópico correspondente, com uma linha em branco entre tópicos. A navegação usa apenas os IDs validados do grupo e do tópico. Nunca derive URLs do título.
+
 Use uma única separação entre blocos. Em listas repetidas, evite acrescentar `<br>` entre parágrafos e cabeçalhos que já têm margens. Agrupe o título do tópico, os avisos de bloqueio e a conta na mesma seção. Não oculte avisos, pedidos de confirmação ou permissões.
 
 Siga o [exemplo compacto de limites](LIMITES.md#o-que-aparece). Use barras de 10 segmentos no compacto e 20 nos detalhes. Mantenha o percentual numérico junto da barra. Omita apenas resets confirmados como zero. Com a semana zerada, mostre só a renovação semanal na prévia. O detalhe mantém as duas janelas.

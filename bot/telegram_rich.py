@@ -108,6 +108,37 @@ def panel_html(text, *, tight=False):
     return ("" if tight else "<br>").join(html)
 
 
+def topics_html(text):
+    """Separar tópicos e manter pendências fora dos detalhes recolhidos."""
+    title, _, rest = text.partition("\n")
+    html = [f"<h3>{literal(title)}</h3>"]
+    for part in rest.strip().split("\n\n"):
+        lines = part.splitlines()
+        if not lines:
+            continue
+        if (len(lines) == 3 and lines[0] == "🔄 Sincronização"
+                and lines[1].startswith("Codex → Telegram · ") and lines[2].startswith("Telegram → Codex · ")):
+            rows = []
+            for line in lines[1:]:
+                direction, mode = line.split(" · ", 1)
+                rows.append(f"<tr><td>{literal(direction)}</td><td>{literal(mode)}</td></tr>")
+            html.append("<b>🔄 Sincronização</b><table bordered striped>" + "".join(rows) + "</table>")
+        elif lines[0].startswith("📚 Históricos · ") and len(lines) > 1:
+            details = [s for s in lines[2:] if s.startswith("📖 ")]
+            visible = [s for s in lines if s not in details]
+            html.append(_paragraph(visible))
+            if details:
+                html.append("<details><summary>📖 Detalhes da verificação</summary>"
+                            + _paragraph(details) + "</details>")
+        elif lines[0].startswith("💬 "):
+            html.append("<p><b>" + literal(lines[0]) + "</b><br>"
+                        + "<br>".join(literal(s) if s.startswith("👤 ") else _field(s)
+                                     for s in lines[1:]) + "</p>")
+        else:
+            html.append(_paragraph(lines))
+    return "<br>".join(html)
+
+
 def accounts_html(text):
     """Cartões por conta. Não buscar e-mails ou alterar a seleção ao formatar."""
     overview, *cards = text.split("\n\n" + DIVIDER + "\n\n")
@@ -236,7 +267,9 @@ def content(text, body=None, *, limits=False):
         return limits_html(text)
     if text.startswith(("👤 Minhas contas\n", "👤 Contas autorizadas · ")):
         return accounts_html(text)
-    return panel_html(text, tight=text.startswith("🗂 ") and "\n📁 Projeto · " in text)
+    if text.startswith("🗂 ") and "\n📁 Projeto · " in text:
+        return topics_html(text)
+    return panel_html(text)
 
 
 def payload(html):

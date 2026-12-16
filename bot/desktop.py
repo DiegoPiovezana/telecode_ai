@@ -750,7 +750,9 @@ async def dispatch(update, context):
         context.user_data.pop("panel", None)
         if time.monotonic() > until:
             raise DesktopError("Pesquisa expirada. Nada enviado ao Codex.")
-        return await context.bot_data["forum"].menu(update, context, "topics_pick_query", key, proof, text.strip())
+        from bot.topic_directory import Browse
+        action = "topics_dir_query" if isinstance(proof, Browse) else "topics_pick_query"
+        return await context.bot_data["forum"].menu(update, context, action, key, proof, text.strip())
     deadline = context.user_data.pop("editing_deadline", None)
     if deadline and not cmd.startswith("/"):
         context.user_data.pop("panel", None)

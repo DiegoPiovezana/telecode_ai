@@ -100,10 +100,10 @@ def notice(forum, job, detail="", *, cancelled=False):
     if cancelled:
         hint = "Os tópicos criados foram mantidos."
     elif not job["queue"]:
-        hint = ("Em /topicos, abra Gerenciar importação para revisar e tentar as pendentes."
+        hint = ("Em /topicos → Administrar grupo, abra Gerenciar importação para revisar e tentar as pendentes."
                 if job.get("pending") else "Confira os vínculos em /topicos.")
     elif job["paused"]:
-        hint = "Para retomar, abra /topicos → Gerenciar importação."
+        hint = "Para retomar, abra /topicos → Administrar grupo → Gerenciar importação."
     else:
         hint = "🔄 Atualização automática a cada item.\nGerencie o lote em /topicos."
     return "\n\n".join(filter(None, (header, progress(job, cancelled=cancelled), detail, hint)))

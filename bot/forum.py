@@ -112,6 +112,7 @@ class Forum:
         self.scope = self.group = self.request = None
         self.sessions = {}
         self.topic_names = {}
+        self.linked_titles = {}
         self.recovery_due = {}
         self.release_watches = {}
         self.recovery_panels = {}
@@ -129,6 +130,7 @@ class Forum:
         self.release_watches.clear()
         self.offers.clear()
         self.topic_names.clear()
+        self.linked_titles.clear()
         self.focus = None
         self.group = self.scope = self.request = None
         for session in self.sessions.values():
@@ -148,6 +150,8 @@ class Forum:
         if self.scope != scope:
             self.reset()
             self.scope, self.group = scope, saved
+            from bot.topic_directory import restore_names
+            restore_names(self, saved)
         if (saved or {}).get("key") != (self.group or {}).get("key"):
             raise DesktopError(STALE)
         if saved and (saved["chat"] != self.group["chat"] or saved["project"] != self.group["project"]):
@@ -177,11 +181,24 @@ class Forum:
         self.request = None
         self.offers.clear()
         self.topic_names.clear()
+        self.linked_titles.clear()
         self.save(owner, None)
+
+    def remember_name(self, owner, topic, name):
+        from bot.topic_directory import seal
+        name = title_forum(name)
+        if self.topic_names.get(topic) == name:
+            return
+        group = self.load(owner)
+        row = group["topics"].get(str(topic))
+        if row:
+            updated = dict(row, name_box=seal(name), from_codex=False)
+            self.save(owner, dict(group, topics={**group["topics"], str(topic): updated}))
+        self.topic_names[topic] = name
 
     def topic_name(self, topic, fallback=None):
         session = self.sessions.get(topic)
-        name = self.topic_names.get(topic) or fallback or (session and session.name)
+        name = self.topic_names.get(topic) or fallback or (session and session.name) or self.linked_titles.get(topic)
         if name:
             return title_forum(name)
         row = (self.group or {}).get("topics", {}).get(str(topic))
@@ -384,6 +401,10 @@ class Forum:
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
         if recovery:
             row["recovery"] = recovery
+        if not group.get("plain"):
+            from bot.topic_directory import seal
+            actual = title if created_here else self.topic_names.get(topic)
+            row.update(name_box=seal(actual or title), from_codex=not actual)
         if not group.get("plain") and (created_here or (old or {}).get("title_hash")):
             row["title_hash"] = (old or {}).get("title_hash") or title_hash(title)
         if (old or {}).get("origin") or getattr(service, "topic_origin", None) == view.thread_id:
@@ -538,8 +559,15 @@ class Forum:
                 raise DesktopError(STALE)
             group = dict(group, audit_pause=pause, audit_epoch=secrets.token_hex(12))
             self.save(owner, group)
-        if action == "topics_page":
+        if action.startswith("topics_dir_") or action in ("topics_admin", "topics_names"):
             self.binding(owner, args[0])
+        if action == "topics_dir_open":
+            group = await self.check(owner, key)
+        if action == "topics_names":
+            from bot.topic_directory import recover_names
+            await panel(update, context, "🔎 Buscando títulos no Codex…\n\nConsultando as contas vinculadas ao grupo.")
+            notice = await recover_names(self, owner, key)
+            group = self.binding(owner, key)
         if action == "topics_remove":
             self.binding(owner, *args)
             dest = "grupo e todos os vínculos"
@@ -560,6 +588,8 @@ class Forum:
                 self.sessions.pop(topic).clear()
             from bot.topic_sync import detached
             self.save(owner, detached(group, str(topic)))
+            self.linked_titles.pop(topic, None)
+            self.topic_names.pop(topic, None)
             group = self.group
             notice = "✅ Tópico desvinculado."
         if action == "topics_preview":
@@ -590,34 +620,17 @@ class Forum:
                  "Grupo sem tópicos" if plain else count]
         if notice:
             lines += ["", notice]
-        buttons = []
-        tid = context.user_data.get("selected")
+        from dataclasses import replace
+        from bot.topic_directory import PAGE, STATES, browse, controls
         from bot.topic_sync import MODES
+        from bot.history_audit import progress as audit_progress
+        admin = action in ("topics_admin", "topics_copy_apply", "topics_audit")
         mode = group.get("sync", "assist")
-        if not plain or not size:
-            buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
-                            ("topics_pick_search", key)))
-        if not plain:
-            buttons.append(("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key))))
-            buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
-                            ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
-                            ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
-                             ("topics_import", key))])
-        copying = group.get("allow_group_copy") is True
-        if security.policy.level:
-            lines.append("🔒 Cópia protegida pelo Windows")
-        else:
-            buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
-                            ("topics_copy", key, group.get("copy_revision"), not copying)))
+        tid = context.user_data.get("selected")
         items = list(group["topics"].items())
-        found = any(row["saved"]["thread_id"] == tid for _, row in items)
-        page = min(args[1] if action == "topics_page" else 0, max(0, (len(items)-1)//8))
-        if page:
-            buttons.append(("⬅️ Anteriores", ("topics_page", key, page-1)))
-        if len(items) > (page+1)*8:
-            buttons.append(("➡️ Próximos", ("topics_page", key, page+1)))
         labels = {account_proof(self.desktop, owner, self.scope, r): r.title
                   for r in self.desktop.routes(owner) if r.granted}
+        buttons = []
         if group.get("sync_account"):
             sync_name = labels.get(group["sync_account"]["account"], "Revogada")
             lines.extend(["", "👤 Conta padrão · " + sync_name])
@@ -626,35 +639,87 @@ class Forum:
         if not plain:
             lines += ["", "🔄 Sincronização", "Codex → Telegram · " + MODES[mode],
                       "Telegram → Codex · " + MODES[group.get("reverse", "assist")]]
-            from bot.history_audit import progress as audit_progress
             status = audit_progress(group)
             if status:
                 lines += status
-                pause = not group.get("audit_pause")
-                buttons.append(("⏸ Pausar leitura" if pause else "▶️ Retomar leitura",
-                                ("topics_audit", key, group.get("audit_epoch"), pause)))
-                buttons.append(("🔄 Atualizar progresso", ("topics_page", key, 0)))
+                if admin:
+                    pause = not group.get("audit_pause")
+                    buttons.append(("⏸ Pausar leitura" if pause else "▶️ Retomar leitura",
+                                    ("topics_audit", key, group.get("audit_epoch"), pause)))
+                    buttons.append(("🔄 Atualizar progresso", ("topics_admin", key)))
             if group.get("job"):
                 from bot.topic_import import progress
-                lines += ["", progress(group["job"])]
-        if len(items) > 8:
-            lines += ["", f"Página {page+1} de {(len(items)+7)//8}"]
-        for number, row in items[page*8:page*8+8]:
+                job = group["job"]
+                if admin:
+                    lines += ["", progress(job)]
+                elif job["queue"] or job.get("pending"):
+                    lines += ["", "📥 Importação · " + progress(job).splitlines()[0],
+                              f"🕓 Pendências · {len(job.get('pending', {}))}"]
+                    if job.get("reason"):
+                        lines.append(job["reason"])
+        if admin or plain:
+            if not plain:
+                lines.extend(["", "⚙️ Administração do grupo"])
+                buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
+                                ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
+                                ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
+                                 ("topics_import", key)),
+                                ("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key)))])
+            if security.policy.level:
+                lines.append("🔒 Cópia protegida pelo Windows")
+            else:
+                copying = group.get("allow_group_copy") is True
+                buttons.append(("📋 Cópia no grupo · " + ("Permitida" if copying else "Protegida"),
+                                ("topics_copy", key, group.get("copy_revision"), not copying)))
+            buttons.append(("🔓 Desvincular grupo", ("topics_remove", key)))
+            if not plain:
+                return await panel(update, context, "\n".join(lines), buttons + [TOPICS, HOME])
+        selection = await controls(update, context, key, action, args, labels, items, lines[0])
+        if selection is None:
+            return
+        matches = list(browse(self, items, labels, selection, tid, context.user_data.get("active_name")))
+        page = min(selection.page, max(0, (len(matches)-1)//PAGE))
+        manage = selection.manage or plain
+        visible = matches[page*PAGE:page*PAGE+PAGE]
+        if action == "topics_dir_open" and not plain:
+            buttons = [(f"💬 {label[:38]} · {labels.get(row['saved']['account'], 'Revogada')[:20]}",
+                        ("topic_url", group["chat"], topic)) for topic, row, label, _ in visible]
+            buttons.append(("↩️ Voltar à lista", ("topics_dir_list", key, selection)))
+            return await panel(update, context, lines[0] + "\n\n💬 Abrir no Telegram\n"
+                               "A seleção do privado será mantida.", buttons)
+        if not plain and size:
+            buttons.extend([("🔎 Pesquisar", ("topics_dir_find", key, selection)),
+                            ("🎛 Filtros", ("topics_dir_filters", key, selection))])
+            filters = [selection.query, labels.get(selection.account, "Revogada") if selection.account else "",
+                       STATES.get(selection.state)]
+            if any(filters):
+                lines += ["", f"🔎 {len(matches)} de {size} · " + " · ".join(filter(None, filters))]
+                buttons.append(("✖️ Limpar filtros", ("topics",)))
+            if len(matches) > PAGE:
+                lines.extend(["", f"📑 Tópicos · Página {page+1} de {(len(matches)+PAGE-1)//PAGE}"])
+                for step, name in ((-1, "⬅️ Anteriores"), (1, "➡️ Próximos")):
+                    if 0 <= page+step and (page+step)*PAGE < len(matches):
+                        buttons.append((name, ("topics_dir_list", key, replace(selection, page=page+step))))
+            if not matches:
+                lines.extend(["", "Nenhum tópico encontrado."])
+            else:
+                if not manage and group["chat"] < -10**12:
+                    buttons.append(("↗️ Abrir tópico", ("topics_dir_open", key, selection)))
+                buttons.append(("↩️ Voltar à lista" if manage else "🛠 Gerenciar vínculos",
+                                ("topics_dir_list", key, replace(selection, page=page, manage=not manage))))
+        from core.telegram_settings import exclusive_chats
+        exclusive = set(exclusive_chats(self.gate, owner, self.scope).values())
+        for topic, row, label, name in visible:
             saved = row["saved"]
-            topic = int(number)
-            session = self.sessions.get(topic)
-            name = session.name if session else None
-            if tid == saved["thread_id"]:
-                name = context.user_data.get("active_name") or name
-            label = self.topic_name(topic, name) or ("Conversa do grupo" if plain else "Tópico vinculado")
+            label = label or "Conversa do grupo"
             short = label[:26] + ("…" if len(label) > 26 else "")
             lines.extend(["", "💬 " + label[:64]])
             if row.get("recovery"):
                 lines.append("📖 Verificado · /history · 🔒 envio bloqueado" if row.get("audit", {}).get("done")
                              else "🔒 Histórico pendente · envio bloqueado")
-            elif self.desktop.exclusive(owner, saved["thread_id"]):
+            elif saved["thread_id"] in exclusive:
                 lines.append("🔒 Exclusiva desta conta")
-            elif tid == saved["thread_id"]:
+            elif manage and tid == saved["thread_id"]:
                 buttons.append(("👤 Atualizar conta" if plain else "👤 Atualizar conta · " + short,
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
@@ -663,14 +728,26 @@ class Forum:
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])
-            buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))
+            if manage:
+                buttons.append((f"❌ Desvincular · {short}", ("topics_remove", key, topic, row["version"])))
+        if not plain:
+            missing = sum(int(num) not in self.topic_names and int(num) not in self.linked_titles
+                          for num, _ in items)
+            if missing:
+                lines += ["", f"🏷 Nomes a confirmar · {missing}"]
+                buttons.append(("🔄 Buscar nomes no Codex", ("topics_names", key)))
+            buttons.append(("⚙️ Administrar grupo", ("topics_admin", key)))
+        if not plain or not size:
+            buttons.append(("🔎 Pesquisar e vincular" if plain else "➕ Novo tópico · buscar conversa",
+                            ("topics_pick_search", key)))
+        found = any(row["saved"]["thread_id"] == tid for _, row in items)
         if tid and not found and not (group.get("plain") and group["topics"]):
             if request and request[2] and str(request[2]) not in group["topics"]:
                 buttons.insert(0, ("🔗 " + self.link_label(request[2]), ("topics_preview", key, request[2], request[4])))
             buttons.insert(0, ("🔗 Vincular conversa ao grupo" if group.get("plain") else "➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
-        if not plain:
+        if not plain and not size:
             lines.extend(["", "Para usar uma conversa existente, envie /vincular no tópico livre."])
-        buttons += links + [CHATS, ("🔓 Desvincular grupo", ("topics_remove", key)), HOME]
+        buttons += links + [CHATS, HOME]
         await panel(update, context, "\n".join(lines), buttons)
 
     async def refresh_usage(self, owner, scope, balances, started):
@@ -722,11 +799,11 @@ class Forum:
             origin = getattr(reply, "forum_topic_created", None)
             if (topic and origin and reply.message_id == topic and reply.chat_id == chat
                     and topic not in self.topic_names):
-                self.topic_names[topic] = title_forum(origin.name)
+                self.remember_name(owner, topic, origin.name)
             if edited and topic and getattr(edited, "name", None):
-                self.topic_names[topic] = title_forum(edited.name)
+                self.remember_name(owner, topic, edited.name)
             if created and message.from_user and message.from_user.id == owner:
-                self.topic_names[topic or message.message_id] = title_forum(created.name)
+                self.remember_name(owner, topic or message.message_id, created.name)
                 from bot.topic_origin import incoming
                 return await incoming(self, owner, topic or message.message_id, created.name)
             if edited or getattr(message, "forum_topic_closed", None):

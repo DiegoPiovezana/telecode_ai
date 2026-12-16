@@ -19,6 +19,7 @@ MAX_READ_PANELS = 32
 _STATIC = {v: "nav:" + k for k, v in NAV.items()}
 _PAIRS = {(CHATS[0], ACCOUNTS[0]), (USAGE[0], HELP[0]), (CHATS[0], HOME[0]),
           (ACCOUNTS[0], HOME[0]), ("➕ Adicionar conta", "✏️ Apelidos"),
+          ("🔎 Pesquisar", "🎛 Filtros"), ("↗️ Abrir tópico", "🛠 Gerenciar vínculos"), ("⬅️ Anteriores", "➡️ Próximos"),
           ("Parte anterior", "Próxima parte"), ("Anteriores", "Próximas")}
 
 
@@ -50,7 +51,13 @@ def _keyboard(buttons, nonce):
     rows, previous = [], None
     for i, (label, action) in enumerate(buttons):
         callback = _STATIC.get(action) if len(action) == 1 or action == ("list", None) or action[0] == "order" else None
-        button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
+        if action[0] == "topic_url":
+            _, chat, topic = action
+            if type(chat) is not int or chat >= -10**12 or type(topic) is not int or topic <= 1:
+                raise DesktopError("Destino de tópico inválido.")
+            button = InlineKeyboardButton(label, url=f"https://t.me/c/{-chat - 10**12}/{topic}")
+        else:
+            button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
         pair = action[0] == "chart" and action[1] == "open" and i % 2 == 1 and previous
         if pair or (previous, label) in _PAIRS:
             rows[-1].append(button)

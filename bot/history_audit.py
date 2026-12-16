@@ -42,7 +42,7 @@ def progress(group):
     current = next((j for j in jobs if j.get("count") and not j.get("done")), None)
     size = 10 * done // len(jobs)
     lines = ["", "📚 Históricos · " + ("Pausado" if group.get("audit_pause") else "Leitura pelo Desktop"),
-             "▰" * size + "▱" * (10 - size) + f"  {done}/{len(jobs)} verificados"]
+             "█" * size + "░" * (10 - size) + f" {100*done//len(jobs)}% · {done}/{len(jobs)} verificados"]
     if current:
         lines.append(f"📖 {current['count']}/{current['total']} turnos")
     waiting = sum(bool(j.get("retry")) for j in jobs)
