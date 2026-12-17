@@ -8,6 +8,7 @@ from dataclasses import replace
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
+from bot.activity_icons import result_heading
 from bot.access import authorize
 from bot.forum import Forum, TOPICS
 from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
@@ -439,7 +440,7 @@ async def show_status(update, context, tid):
 
 def result_text(state, answer, *, limit=3300):
     if not answer:
-        return "📨 Situação do envio\n\n" + STATUS[state], None
+        return result_heading(state, answer) + "\n\n" + STATUS[state], None
     parts = body_pages([("Codex", answer)], limit)
     first = next(parts)
     suffix = "\n\nUse /refresh para ler as demais partes." if next(parts, None) else ""
@@ -469,7 +470,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                         from bot.live_progress import receipt
                         report = delivery.report(used) if delivery else ""
                         if (delivery or meter) and body is None:
-                            text, body = receipt(meter, "📨 Situação do envio",
+                            text, body = receipt(meter, result_heading(state, answer),
                                                  "\n".join(filter(None, (report, STATUS[state]))))
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
                             return
@@ -479,7 +480,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             # Remover o resumo transitório da confirmação, inclusive com cópia bloqueada.
                             try:
                                 if protect == bool(getattr(message, "has_protected_content", None)):
-                                    heading = "✅ Resposta recebida" if state == "completed" else "📨 Situação do envio"
+                                    heading = result_heading(state, answer)
                                     note = STATUS[state] if state != "completed" else ""
                                     if delivery and state == "completed":
                                         note = "🟢 Digite a próxima mensagem para revisar."

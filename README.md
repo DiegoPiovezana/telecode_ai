@@ -53,7 +53,7 @@ Por exemplo, você estava revisando a **Busca de produtos** no PC e quer continu
 3. Com a conversa disponível, digite sua mensagem. Confira o destino e toque em **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**.
 4. Use `/status` para conferir o resultado. Quando a execução terminar, volte à conversa original no PC.
 
-A mensagem fixada mostra o título, a disponibilidade, os saldos e um botão contextual. Quando há dados, a segunda linha traz o modelo, o esforço e o consumo recente. O Desktop e o VS Code podem continuar abertos em outras conversas.
+A mensagem fixada mostra o título, a disponibilidade, os saldos e um botão contextual. Durante a execução pelo bot, ⚙️ aparece ao lado do saldo e **📊 Progresso** abre o estado do pedido. A segunda linha identifica a conta pelo apelido ou número. Toque na linha do modelo e esforço para conferir os tokens das últimas 24h e a variação semanal. O Desktop e o VS Code podem continuar abertos em outras conversas.
 
 | Estado | Como prosseguir |
 | --- | --- |

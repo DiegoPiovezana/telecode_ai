@@ -637,7 +637,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🗂 Tópicos", self.keys(await self.command("/menu")))
         with patch("bot.topic.send_rich", return_value=None) as rich:
             session = await self.create()
-        self.assertFalse(any(call.kwargs.get("disable_notification") for call in rich.await_args_list))
+        sent, = [call for call in rich.await_args_list if call.kwargs.get("disable_notification")]
+        self.assertIn("<details><summary>👤 " + session.service.route.name, sent.args[1])
+        self.assertTrue(sent.kwargs["protect_content"])
+        self.assertEqual(sent.kwargs["message_thread_id"], 12)
         mid = self.forum.group["topics"]["12"]["pin"]
         pin = self.sent[mid]
         self.assertTrue(pin["protect_content"])
@@ -734,6 +737,41 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(baseline, len(self.sent))
         self.assertIsNone(self.forum.load(42))
 
+    async def test_topic_pin_edits_own_rich_message_with_updated_nickname(self):
+        from core.telegram_settings import rename
+        from core.usage_profiles import list_accounts
+        session = await self.create()
+        account = next(row for row in list_accounts(self.gate, 42, self.scope)
+                       if row.tag == session.service.route.tag)
+        rename(self.gate, 42, self.scope, account, "Oficina")
+        with patch("bot.topic.edit_rich_at", return_value=True) as edit:
+            await session.pin((73, 80))
+        args = edit.await_args.args
+        self.assertEqual(args[1:3], (session.chat, session.pinned))
+        self.assertIn("<summary>👤 Oficina", args[3])
+        self.assertIn("Tokens em 24h", args[3])
+        self.assertEqual(sum(map(len, args[4].inline_keyboard)), 1)
+
+    async def test_confirmed_topic_only_animates_while_worker_is_live(self):
+        from core.desktop_outbox import Receipt
+        session = await self.create()
+        receipt = Receipt("job", session.service.route.tag, session.tid, "running")
+        worker = asyncio.get_running_loop().create_future()
+        with patch.object(session.service.outbox, "pending", return_value=receipt), \
+                patch.object(session.service._executor, "running", (receipt, worker)), \
+                patch("bot.topic.edit_rich_at", return_value=True) as edit:
+            await session.pin((73, 80))
+            args = edit.await_args.args
+            self.assertIn(">⚙️</tg-emoji>", args[3])
+            self.assertEqual(args[4].inline_keyboard[0][0].callback_data, "topic:status")
+            await session.pin((73, 80))
+            edit.assert_awaited_once()
+            worker.set_result(None)
+            await session.pin((73, 80))
+            self.assertEqual(edit.await_count, 2)
+            self.assertNotIn("tg-emoji", edit.await_args.args[3])
+            self.assertIn("🔒", edit.await_args.args[3])
+
     async def test_two_topics_distinct_accounts_and_pins_and_existing_topic(self):
         first = await self.create()
         self.a.thread.update(id="other", sessionId="separate", name="Outra")
@@ -747,6 +785,8 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIs(first.service._lock, second.service._lock)
         self.assertIs(first.service._executor, second.service._executor)
         self.assertNotEqual(first.pinned, second.pinned)
+        for session in (first, second):
+            self.assertIn("👤 " + session.service.route.name, self.sent[session.pinned]["text"])
         self.assertNotEqual(first.tid, second.tid)
         await self.group("/refresh")
         self.assertIn("Conta 2", list(self.sent.values())[-1]["text"])

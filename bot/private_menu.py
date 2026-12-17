@@ -8,7 +8,9 @@ import unicodedata
 from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
 from telegram.error import BadRequest, TelegramError
 
-from bot.desktop_ui import quick_keys, styled
+from bot.activity_icons import GEAR, animated
+from bot.desktop_ui import Body, _units, quick_keys, styled
+from bot.telegram_rich import edit_rich_at, literal, send_rich
 from core import security
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import preferences, save_pin
@@ -94,10 +96,20 @@ def can_release(service, view):
             and service.allow_input and not service.running and not service.outbox.busy())
 
 
+RUNNING_ACTION = ("📊 Progresso", "status")
+
+
 def pin_state(service, view, route, balances, *, topic=False):
     if not view:
         return False, ("💬 Conversas", "chats")
-    if service.outbox.pending(view.thread_id):
+    pending = service.outbox.pending(view.thread_id)
+    if pending:
+        running = getattr(service, "running", None)
+        # O executor é compartilhado. Uma trava ou um recibo antigo não prova execução.
+        if (running and route and not running[1].done() and pending.state == "running"
+                and running[0].client_id == pending.client_id and pending.owner == route.tag
+                and running[0].thread_id == view.thread_id and running[0].owner == route.tag):
+            return True, RUNNING_ACTION
         return True, ("📨 Ver envio", "status")
     check = "open" if topic else "current"
     if view.availability == "busy":
@@ -115,7 +127,7 @@ def _percent(value):
     return "—" if value is None else f"{value:g}%".replace(".", ",")
 
 
-def pin_text(name, balances, *, locked=False):
+def pin_text(name, balances, *, locked=False, running=False):
     short, week = balances[:2]
     wait = balances[2] if len(balances) > 2 else "—"
     if week == 0:
@@ -125,14 +137,49 @@ def pin_text(name, balances, *, locked=False):
     else:
         icon = "⚪" if short is None or week is None else "🟢"
         prefix = f"{icon} {_percent(short)} / {_percent(week)}"
-    if locked:
-        prefix = prefix[0] + "🔒" + prefix[1:]
+    if running or locked:
+        prefix = prefix[0] + (GEAR if running else "🔒") + prefix[1:]
     prefix += " · "
     title = unicodedata.normalize("NFC", " ".join(name.split()))
     room = max(2, 32 - len(prefix))
     if len(title) > room:
         title = title[:room - 1].rstrip().rstrip("\u200d") + "…"
     return prefix + title
+
+
+def pin_card(service, owner, scope, view, route, name, balances, *, locked=False, running=False):
+    """A conta vem do vínculo da conversa, inclusive nos tópicos."""
+    from core.prompt_usage import pin_metrics
+
+    header = pin_text(name, balances, locked=locked, running=running)
+    tag = route.tag if route else view.stamp[0]
+    labels = preferences(service.gate, owner, scope)["names"]
+    number = route.number if route else view.number
+    account = labels.get(tag, f"Conta {number}")
+    summary = f"👤 {account}" if route else f"👤 {account} · Leitura"
+    heading = literal(header)
+    if running:
+        heading = heading.replace(GEAR, animated(GEAR), 1)
+    html = f"<p><b>{heading}</b></p>"
+    count = percent = "—"
+    if getattr(view, "model_pair", None):
+        model, count, percent = pin_metrics(service, owner, scope, view, tag)
+        summary += " · " + model
+        html += (f"<details><summary>{literal(summary)}</summary>"
+                 f"<p>⚡ Tokens em 24h · <b>{literal(count)}</b>"
+                 f"<br>📆 Variação semanal · {literal(percent)}</p></details>")
+    else:
+        html += f"<p>{literal(summary)}</p>"
+
+    # Sem Rich Text, um toque no spoiler revela os valores medidos.
+    text = header + "\n" + summary
+    spans = [("bold", 0, _units(header))]
+    if count != "—" or percent != "—":
+        text += " · "
+        start = _units(text)
+        text += f"24h {count} tk · Δ7d {percent}"
+        spans.append(("spoiler", start, _units(text)))
+    return Body(text, tuple(spans), html)
 
 
 async def selected_limits(service, owner, scope, view, route):
@@ -205,7 +252,10 @@ async def after_turn(context, owner, target, worker):
     pin.pending_auto = started
     delay = pin.next_auto - started
     if delay > 0:
-        await asyncio.sleep(delay)
+        # Retirar a animação sem fazer outra consulta de limites durante o intervalo.
+        if pin.last and pin.last[-1] == RUNNING_ACTION and pin.last_balances:
+            await refresh_pin(context, owner, target=target, balances=pin.last_balances[3], started=started)
+        await asyncio.sleep(max(0, pin.next_auto - time.monotonic()))
     if pin.pending_auto == started:
         if worker and started >= pin.latest:
             await recheck_pin(context, owner, target)
@@ -255,6 +305,7 @@ class ActivePin:
             mid = settings["pin"]
             if not view and not mid:
                 return
+            body = None
             route = getattr(self.service, "route", None)
             balances = (None, None)
             if view:
@@ -273,10 +324,9 @@ class ActivePin:
                 if generation != self.generation or route != getattr(self.service, "route", None):
                     return
                 locked, action = pin_state(self.service, view, route, balances)
-                text = pin_text(name, balances, locked=locked)
-                if getattr(view, "model_pair", None):
-                    from core.prompt_usage import pin_detail
-                    text += "\n" + pin_detail(self.service, owner, scope, view, route.tag if route else view.stamp[0])
+                body = pin_card(self.service, owner, scope, view, route, name, balances,
+                                locked=locked, running=action == RUNNING_ACTION)
+                text = body.text
             else:
                 text = "Telecode AI"
                 _, action = pin_state(self.service, view, route, balances)
@@ -290,20 +340,40 @@ class ActivePin:
             if view and mid and settings.get("pin_copy", False) != copyable:
                 old, mid = mid, None
             key = (scope, mid, text, action)
-            options = dict(chat_id=owner, text=text, reply_markup=quick_keys([[action]], "pin"), **styled(text))
+            keyboard = quick_keys([[action]], "pin")
+            options = dict(chat_id=owner, reply_markup=keyboard)
+
+            def still_current():
+                current = preferences(gate, owner, scope)
+                return (generation == self.generation and current["pin"] == settings["pin"]
+                        and route == getattr(self.service, "route", None)
+                        and copyable == (not security.policy.level and current.get("allow_copy", False)))
+
             if mid and key != self.last:
                 try:
-                    await self.bot.edit_message_text(message_id=mid, **options)
+                    if not body or not await edit_rich_at(self.bot, owner, mid, body.html, keyboard):
+                        if not still_current():
+                            return
+                        await self.bot.edit_message_text(message_id=mid, text=text, **options, **styled(text, body=body))
                 except BadRequest as exc:
                     reason = str(exc).lower()
                     if "message to edit not found" in reason:
                         mid = None
+                        if not still_current():
+                            return
                         save_pin(gate, owner, scope, None)
+                        settings["pin"] = None
                     elif "message is not modified" not in reason:
                         raise
             if not mid and view:
-                verify_scope(gate, owner, scope)
-                message = await self.bot.send_message(**options, protect_content=not copyable, disable_notification=True)
+                if not still_current():
+                    return
+                options.update(protect_content=not copyable, disable_notification=True)
+                message = await send_rich(self.bot, body.html, **options)
+                if message is None:
+                    if not still_current():
+                        return
+                    message = await self.bot.send_message(text=text, **options, **styled(text, body=body))
                 mid = message.message_id
                 if old:
                     verify_scope(gate, owner, scope)

@@ -13,7 +13,8 @@ from bot.desktop_panels import PAGE_TTL
 from bot.limit_cards import limit_card
 from bot.telegram_rich import content as rich_content, edit_rich_at, send_rich
 from bot.desktop_ui import body_pages, quick_keys, styled
-from bot.private_menu import AUTO_INTERVAL, can_release, pin_state, pin_text, selected_limits
+from bot.activity_icons import result_heading
+from bot.private_menu import AUTO_INTERVAL, RUNNING_ACTION, can_release, pin_card, pin_state, selected_limits
 from bot.selection import restore_snapshot, snapshot
 from core.desktop import check_visible
 from core.desktop_rpc import DesktopError
@@ -80,7 +81,7 @@ class Topic:
         options = dict(chat_id=self.chat, message_thread_id=self.destination, reply_markup=keyboard,
                        protect_content=self.forum.protect(self.owner), disable_notification=silent,
                        reply_parameters=ReplyParameters(message_id=reply, allow_sending_without_reply=False) if reply else None)
-        html = "" if pin else rich_content(text, body, limits=limits)
+        html = body.html if pin else rich_content(text, body, limits=limits)
         msg = await send_rich(self.bot, html, **options) if html else None
         if msg is None:
             if html:
@@ -104,7 +105,9 @@ class Topic:
         now = time.monotonic()
         started = now if started is None else started
         if automatic and now < self.next_auto:
-            await asyncio.sleep(self.next_auto - now)
+            if self.last_pin and self.last_pin[-1] == RUNNING_ACTION and self.last_balances:
+                await self.pin(self.last_balances, started=started)
+            await asyncio.sleep(max(0, self.next_auto - time.monotonic()))
         async with self.pin_lock:
             if started < self.latest or (automatic and time.monotonic() < self.next_auto):
                 return
@@ -131,10 +134,10 @@ class Topic:
                         self._remember_title(title_hash(self.name))
                 else:
                     self._remember_title(title_hash(self.name))
-            from core.prompt_usage import pin_detail
             locked, action = pin_state(self.service, self.view, self.service.route, balances, topic=True)
-            text = pin_text(self.name, balances, locked=locked) + "\n" + pin_detail(
-                self.service, self.owner, self.scope, self.view, self.service.route.tag)
+            body = pin_card(self.service, self.owner, self.scope, self.view, self.service.route,
+                            self.name, balances, locked=locked, running=action == RUNNING_ACTION)
+            text = body.text
             keyboard = quick_keys([[action]], "topic")
             mid = self.validate()["pin"]
             self.latest = started
@@ -143,8 +146,10 @@ class Topic:
             if mid and (force or self.last_pin != (mid, text, action)):
                 await self.guard()
                 try:
-                    await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text,
-                                                     reply_markup=keyboard, **styled(text))
+                    if not await edit_rich_at(self.bot, self.chat, mid, body.html, keyboard):
+                        await self.guard()
+                        await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text,
+                                                         reply_markup=keyboard, **styled(text, body=body))
                 except BadRequest as exc:
                     reason = str(exc).lower()
                     if "message to edit not found" in reason:
@@ -152,7 +157,7 @@ class Topic:
                     elif "message is not modified" not in reason:
                         raise
             if not mid:
-                mid = await self.post(text, keyboard=keyboard, silent=True, pin=True)
+                mid = await self.post(text, keyboard=keyboard, body=body, silent=True, pin=True)
                 row = self.validate()
                 group = self.forum.group
                 topics = {**group["topics"], str(self.topic): dict(row, pin=mid)}
@@ -325,13 +330,13 @@ class Topic:
             client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
             running = self.service.running
             if running and running[0].client_id == client:
-                await self.progress(mid, f"⏳ O Codex está respondendo\n👤 {route.title}\n\nAcompanhe em /status.")
+                from bot.live_progress import follow, started
+                await self.progress(mid, *started(route.title, topic=True))
                 if self.last_pin and not running[1].done():
                     try:
                         await self.pin(self.last_balances)
                     except Exception as exc:
                         logger.warning("Fixado ocupado indisponível (%s)", type(exc).__name__)
-                from bot.live_progress import follow
                 await follow(self.service, client, running[1], self.owner, route, view, mid,
                              topic=self, protected=protected)
                 await asyncio.shield(running[1])
@@ -343,7 +348,7 @@ class Topic:
             meter = meter_for(self.service, client)
             if meter and meter.tid != self.tid:
                 meter = None
-            heading = "✅ Resposta recebida" if state == "completed" and answer else "📨 Situação do envio"
+            heading = result_heading(state, answer)
             note = delivery.report(route.title)
             if state != "completed" or not answer:
                 note += "\n" + STATUS[state]
@@ -371,6 +376,11 @@ class Topic:
                 await selected.progress(mid, *receipt(meter, heading, "\n\n".join(filter(None, (note, notice)))))
         except Exception as exc:
             logger.warning("Envio do tópico interrompido (%s)", type(exc).__name__)
+            if self.last_pin and self.last_pin[-1] == RUNNING_ACTION and not self.service.running:
+                try:
+                    await self.pin(self.last_balances)
+                except Exception:
+                    logger.warning("Não foi possível encerrar o indicador de execução do tópico.")
             if self.scope == self.forum.scope:
                 await self.forum.private(self.owner,
                     f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e /refresh antes de repetir o pedido.")

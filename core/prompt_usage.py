@@ -171,7 +171,7 @@ def save_meter(service, owner, view, route, meter, turn):
         rows[digest(view.thread_id+"/"+turn)] = [now, route.tag, meter.total[0], meter.delta]
 
 
-def pin_detail(service, owner, scope, view, tag):
+def pin_metrics(service, owner, scope, view, tag):
     try:
         now = time.time()
         with store(service, owner, view, scope) as state:
@@ -198,7 +198,12 @@ def pin_detail(service, owner, scope, view, tag):
         percent = f"≈{sum(amounts):g}%" if amounts and None not in amounts else "—"
         count = f"{tokens:,}".replace(",", ".") if tokens else "—"
         from core.project_access import indicator
-        return f"{indicator(service).split()[0]} {label} · 24h {count} tk · Δ7d {percent}"
+        return f"{indicator(service).split()[0]} {label}", count, percent
     except Exception:
         from core.project_access import indicator
-        return f"{indicator(service).split()[0]} Modelo · — · 24h — · Δ7d —"
+        return f"{indicator(service).split()[0]} Modelo · —", "—", "—"
+
+
+def pin_detail(service, owner, scope, view, tag):
+    label, count, percent = pin_metrics(service, owner, scope, view, tag)
+    return f"{label} · 24h {count} tk · Δ7d {percent}"

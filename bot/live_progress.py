@@ -5,6 +5,7 @@ import time
 from telegram import MessageEntity
 from telegram.error import BadRequest, RetryAfter
 
+from bot.activity_icons import GEAR, activity, animated
 from bot.desktop_ui import Body, _units, styled
 from bot.telegram_rich import content, edit_rich, edit_rich_at, literal
 from core import security
@@ -14,7 +15,7 @@ from core.telegram_settings import copy_allowed, preferences
 INTERVAL = 3
 
 
-def _card(meter, heading, elapsed, *, account="", summary="", recent=(), note=""):
+def _card(meter, heading, elapsed, *, icon="", account="", summary="", recent=(), note=""):
     """O mesmo conteúdo em Rich Message e em entidades com offsets UTF-16."""
     parts, spans, html = [], [], []
     offset = 0
@@ -41,8 +42,10 @@ def _card(meter, heading, elapsed, *, account="", summary="", recent=(), note=""
         html.append(f"<details><summary>{literal(label)}</summary><p>{body}</p></details>")
 
     clock = f"{elapsed//60:02}:{elapsed%60:02}"
-    add(f"{heading} · {clock}", MessageEntity.BOLD)
-    header = f"<b>{literal(heading)}</b> · {clock}"
+    prefix = f"{icon} " if icon else ""
+    mark = animated(icon) + " " if icon else ""
+    add(f"{prefix}{heading} · {clock}", MessageEntity.BOLD)
+    header = f"<b>{mark}{literal(heading)}</b> · {clock}"
     if account:
         add(f"👤 {account}")
         header += f"<br>👤 {literal(account)}"
@@ -78,15 +81,24 @@ def _card(meter, heading, elapsed, *, account="", summary="", recent=(), note=""
     return text, Body(text, tuple(spans), "<br>".join(html))
 
 
+def started(account, *, topic=False):
+    """Mostrar a execução confirmada mesmo antes da primeira amostra."""
+    heading = "O Codex está respondendo" if topic else "Pedido iniciado"
+    note = ("Acompanhe em /status." if topic else
+            "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
+    text = f"{GEAR} {heading}\n👤 {account}\n\n{note}"
+    html = f"<p>{animated(GEAR)} <b>{heading}</b><br>👤 {literal(account)}</p><br><p>{note}</p>"
+    return text, Body(text, ((MessageEntity.BOLD, 0, _units(f"{GEAR} {heading}")),), html)
+
+
 def frame(meter, summaries, *, account=""):
     live = meter.progress
     elapsed = max(0, int(time.monotonic() - meter.started))
     # O relógio desacelera sem atrasar mudanças de atividade, resumo ou tokens.
     if elapsed >= 30:
         elapsed -= elapsed % 15
-    kind, activity = next(reversed(live.active.values())) if live.active else ("", "Processando o pedido")
-    icon = {"reasoning": "🧠", "agentMessage": "✍️", "webSearch": "🔎", "": "⏳"}.get(kind, "🔧")
-    return _card(meter, f"{icon} {activity}", elapsed, account=account,
+    icon, label = activity(live)
+    return _card(meter, label, elapsed, icon=icon, account=account,
                  summary=live.summary if summaries else "", recent=live.recent)
 
 

@@ -104,6 +104,44 @@ class Live(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertIn("130 tokens", frame(self.meter, True)[0])
 
+    def test_animated_steps_and_static_receipt(self):
+        from bot.activity_icons import ICONS, GEAR
+        from bot.live_progress import started
+        for kind, icon in (("reasoning", "🧠"), ("webSearch", "🔎"), ("agentMessage", "✍️"),
+                           ("commandExecution", GEAR), ("mcpToolCall", GEAR)):
+            self.live.event("item/started", item(kind))
+            text, body = frame(self.meter, False, account="Estúdio")
+            self.assertIn(f'<tg-emoji emoji-id="{ICONS[icon]}">{icon}</tg-emoji>', body.html)
+            self.assertTrue(text.startswith(icon + " "))
+            self.assertEqual(body.html.count("<tg-emoji "), 1)
+            self.assertNotIn("tg-emoji", text)
+            self.live.event("item/completed", item(kind))
+        self.live.waiting = "Aguardando aprovação no PC"
+        self.assertIn(">✋</tg-emoji> Aguardando aprovação no PC", frame(self.meter, False)[1].html)
+        self.assertNotIn("tg-emoji", receipt(self.meter)[1].html)
+        for topic in (False, True):
+            text, body = started("Oficina & Cia", topic=topic)
+            self.assertIn(">⚙️</tg-emoji>", body.html)
+            self.assertIn("Oficina &amp; Cia", body.html)
+            self.assertNotIn("tg-emoji", text)
+
+    async def test_custom_emoji_rejection_falls_back_once_but_timeout_does_not(self):
+        from telegram import Bot
+        from telegram.error import BadRequest, TimedOut
+        from bot.telegram_rich import edit_rich_at, send_rich
+        bot = Mock(spec=Bot)
+        html = frame(self.meter, False)[1].html
+        bot.edit_message_text = AsyncMock(side_effect=BadRequest("CUSTOM_EMOJI_INVALID"))
+        bot.do_api_request = AsyncMock(side_effect=BadRequest("PREMIUM_ACCOUNT_REQUIRED"))
+        self.assertIsNone(await edit_rich_at(bot, 42, 1, html))
+        self.assertIsNone(await send_rich(bot, html, chat_id=42))
+        bot.edit_message_text.assert_awaited_once()
+        bot.do_api_request.assert_awaited_once()
+        for error in (TimedOut(), BadRequest("chat not found")):
+            bot.do_api_request.side_effect = error
+            with self.assertRaises(type(error)):
+                await send_rich(bot, html, chat_id=42)
+
     def test_filter_and_partial_credentials_never_rendered(self):
         self.live.event("item/started", item("reasoning"))
         self.live.event("item/reasoning/summaryTextDelta", part("Examinando a sen"))
@@ -196,7 +234,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.meter.update(usage(15200, 15200))
         text, body = frame(self.meter, True)
         html = content(text, body)
-        self.assertTrue(html.startswith("<p><b>🔎 Pesquisando na web"))
+        self.assertIn(">🔎</tg-emoji> Pesquisando na web", html)
         self.assertEqual(html.count("<details>"), 2)
         self.assertIn("<summary>⚡ 15.200 tokens</summary>", html)
         self.assertIn("<footer>sample · Alto<br>Antes · ", html)
@@ -237,6 +275,8 @@ class Live(unittest.IsolatedAsyncioTestCase):
             await receive_reply(self.service, 42, "chat", "client", self.message)
         args = self.message.edit_text.await_args
         self.assertIn("falhou", args.args[0])
+        self.assertTrue(args.args[0].startswith("⚠️"))
+        self.assertNotIn("⚙", args.args[0])
         self.assertIn("12.000 tokens", args.args[0])
         self.assertTrue(any(e.type == "expandable_blockquote" for e in args.kwargs["entities"]))
         self.message.reply_text.assert_not_called()

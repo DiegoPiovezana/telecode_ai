@@ -339,16 +339,15 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     running = service.running
     worker = running[1] if running and running[0].client_id == client_id else None
     try:
-        updated = await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
-                   "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.",
-                             gate=service.gate, owner=owner)
+        from bot.live_progress import follow, receipt, started
+        opening, body = started(row.title)
+        updated = await edit(message, opening, body=body, gate=service.gate, owner=owner)
         if target and worker and not worker.done():
             pin = context.bot_data["active_pin"]
             cached = pin.last_balances
             if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
                 await refresh_pin(context, owner, target=target, balances=cached[3])
         from bot.prompt_panel import meter_for
-        from bot.live_progress import follow, receipt
         await follow(service, client_id, worker, owner, row, revision, updated or message)
         context.bot_data.pop("account_display", None)
         if automatic:

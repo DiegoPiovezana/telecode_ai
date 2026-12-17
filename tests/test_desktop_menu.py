@@ -382,7 +382,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         rename(self.gate, 42, self.scope, self.accounts[1], "Trabalho")
         await self.enter()
         options = self.bot.send_message.await_args.kwargs
-        self.assertEqual(options["text"], "🟢 45% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(options["text"], "🟢 45% / 25% · Original\n👤 Trabalho · 💬 Padrão · Auto")
         self.assertEqual([[b.callback_data for b in row] for row in options["reply_markup"].inline_keyboard],
                          [["pin:current"]])
         self.assertTrue(copy_allowed(self.gate, 42))
@@ -563,7 +563,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertNotRegex(reply.args[0], r"\d\d/\d\d \d\d:\d\d")
         self.a.wait.assert_not_called()
         self.b.wait.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 33% / 25% · Original\n👤 Conta 2 · 💬 Padrão · Auto")
 
     async def test_release_from_private_pin_requires_current_view_and_confirmation(self):
         self.writer.return_value = True
@@ -616,6 +616,98 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(pin_state(service, current, True, balances, topic=topic), (False, action))
         service.outbox.pending = lambda tid: True
         self.assertEqual(pin_state(service, view, True, (70, 65)), (True, ("📨 Ver envio", "status")))
+
+    async def test_running_pin_matches_receipt_worker_and_account_only(self):
+        from bot.private_menu import RUNNING_ACTION, pin_state, pin_text
+        from core.desktop_outbox import Receipt
+        from dataclasses import replace
+        await self.enter()
+        view = self.ctx.user_data["link"]
+        route = self.service.route
+        pin = self.data["active_pin"]
+        receipt = Receipt("job", route.tag, view.thread_id, "running")
+        worker = asyncio.get_running_loop().create_future()
+        executor = self.service._executor
+        self.addCleanup(setattr, executor, "running", None)
+        with patch.object(self.service.outbox, "pending", return_value=receipt) as pending, \
+                patch("bot.private_menu.edit_rich_at", return_value=True) as edit:
+            executor.running = receipt, worker
+            for topic in (True, False):
+                self.assertEqual(pin_state(self.service, view, route, (50, 60), topic=topic), (True, RUNNING_ACTION))
+            self.assertEqual(len(pin_text("a"*60, (50, 60), running=True)), 32)
+            await pin.update(42, view, "Original", balances=(50, 60))
+            self.assertIn(">⚙️</tg-emoji>", edit.await_args.args[3])
+            self.assertEqual(edit.await_args.args[4].inline_keyboard[0][0].callback_data, "pin:status")
+            for wrong in (replace(receipt, client_id="later"), replace(receipt, owner="other"),
+                          replace(receipt, thread_id="elsewhere")):
+                executor.running = wrong, worker
+                self.assertNotEqual(pin_state(self.service, view, route, (50, 60))[1], RUNNING_ACTION)
+            executor.running = receipt, worker
+            pending.return_value = replace(receipt, state="unknown")
+            self.assertNotEqual(pin_state(self.service, view, route, (50, 60))[1], RUNNING_ACTION)
+            pending.return_value = receipt
+            worker.set_result(None)
+            await pin.update(42, view, "Original", balances=(50, 60))
+            self.assertNotIn("tg-emoji", edit.await_args.args[3])
+            self.assertIn("🔒", edit.await_args.args[3])
+            self.assertEqual(edit.await_count, 2)
+
+    async def test_rich_pin_shows_alias_and_folds_usage_with_one_button(self):
+        rename(self.gate, 42, self.scope, self.accounts[1], "Estúdio")
+        metrics = ("🛠 gpt-6.1-terra · Alto", "287.685", "≈0%")
+        with patch("core.prompt_usage.pin_metrics", return_value=metrics), \
+                patch("bot.private_menu.send_rich", return_value=SimpleNamespace(message_id=700)) as send, \
+                patch("bot.private_menu.edit_rich_at", return_value=True) as edit:
+            await self.enter()
+            html = send.await_args.args[1]
+            options = send.await_args.kwargs
+            self.assertTrue(options["protect_content"] and options["disable_notification"])
+            self.assertEqual(options["chat_id"], 42)
+            self.assertEqual(self.keys(send.await_args), {"💬 Abrir": "pin:current"})
+            self.assertIn("<details><summary>👤 Estúdio · 🛠 gpt-6.1-terra · Alto</summary>", html)
+            self.assertNotIn("287.685", html.split("</summary>")[0])
+            self.assertIn("287.685", html.split("</summary>")[1])
+            self.assertNotIn("@", html)
+            rename(self.gate, 42, self.scope, self.accounts[1], "Outra")
+            await self.data["active_pin"].update(42, self.ctx.user_data["link"], "A & B <teste>", balances=(73, 80))
+            self.assertEqual(edit.await_args.args[1:3], (42, 700))
+            self.assertIn("A &amp; B &lt;teste&gt;", edit.await_args.args[3])
+            self.assertIn("👤 Outra", edit.await_args.args[3])
+            send.assert_awaited_once()
+            self.bot.edit_message_text.assert_not_called()
+            self.bot.send_message.assert_not_called()
+
+    async def test_pin_fallback_hides_only_measurement_in_utf16(self):
+        with patch("core.prompt_usage.pin_metrics", return_value=("🛠 Modelo · Alto", "287.685", "≈0%")):
+            await self.enter()
+        options = self.bot.send_message.await_args.kwargs
+        text = options["text"]
+        self.assertEqual(len(text.splitlines()), 2)
+        self.assertIn("👤 Conta 2 · 🛠 Modelo · Alto", text)
+        spoiler, = [e for e in options["entities"] if e.type == "spoiler"]
+        part = text.encode("utf-16-le")[2*spoiler.offset:2*(spoiler.offset+spoiler.length)]
+        self.assertEqual(part.decode("utf-16-le"), "24h 287.685 tk · Δ7d ≈0%")
+
+    async def test_pin_read_only_uses_its_own_name_and_no_email(self):
+        from bot.private_menu import pin_card
+        rename(self.gate, 42, self.scope, self.accounts[0], "Leitor")
+        view = SimpleNamespace(stamp=(self.accounts[0].tag, "seat"), number=1, model_pair=None)
+        body = pin_card(self.service, 42, self.scope, view, None, "Projeto", (40, 30))
+        self.assertEqual(body.text.splitlines()[1], "👤 Leitor · Leitura")
+        self.assertNotIn("@", body.text + body.html)
+        self.assertNotIn("<details>", body.html)
+
+    async def test_pin_rechecks_copy_permission_before_fallback(self):
+        async def refuse(*args, **kwargs):
+            set_copy(self.gate, 42, self.scope, False)
+            return None
+
+        set_copy(self.gate, 42, self.scope, True)
+        with patch("bot.private_menu.send_rich", side_effect=refuse) as rich:
+            await self.enter()
+        rich.assert_awaited_once()
+        self.bot.send_message.assert_not_called()
+        self.bot.pin_chat_message.assert_not_called()
 
     def test_dynamic_pin(self):
         from bot.private_menu import pin_text
@@ -696,7 +788,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 await self.data["usage_task"]
             read.assert_not_called()
         self.bot.edit_message_text.assert_awaited_once()
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 30% / 25% · Original\n👤 Conta 2 · 💬 Padrão · Auto")
         self.assertEqual(self.b.wait.await_count, 3)
         self.assertEqual(self.a.wait.await_count, 2)
 
@@ -745,7 +837,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         old = pin_target(self.ctx, 42)
         accounts = await self.command("/accounts")
         await self.click(next(value for key, value in self.keys(accounts).items() if key.startswith("Usar Conta 2")))
-        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original\n💬 Padrão · Auto · 24h — tk · Δ7d —")
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["text"], "🟢 45% / 25% · Original\n👤 Conta 2 · 💬 Padrão · Auto")
         from bot.private_menu import refresh_pin
         await refresh_pin(self.ctx, 42, target=old, balances=(1, 2))
         self.bot.edit_message_text.assert_awaited_once()
@@ -784,7 +876,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         first, detail = text.split("\n")
         self.assertTrue(first.endswith("…"))
         self.assertLessEqual(len(first), 32)
-        self.assertIn("24h", detail)
+        self.assertEqual(detail, "👤 Conta 2 · 💬 Padrão · Auto")
+        self.assertNotIn("24h — tk", detail)
         self.bot.send_message.assert_awaited_once()
 
     async def test_pin_recreated_only_when_missing_not_on_network_failure(self):
