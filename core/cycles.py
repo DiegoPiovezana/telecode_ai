@@ -64,19 +64,27 @@ def settings(service, owner):
     plan = prefs.get("cycles", {}).get(key, {})
     catalog = read_catalog(gate, owner, scope)
     rows = [r for r in service.routes(owner) if r.granted]
-    # A autorização manual antiga não cobre contas futuras. Manter a agenda pausada até o aceite.
+    # A versão 1.25.0 gravava a escolha por projeto no catálogo de contas.
+    legacy = {tag for tag, item in catalog.items() if item.get("cycle_project") == key}
+    manual = plan.get("mode") == "manual" or ("mode" not in plan and "excluded" not in plan
+                                             and (bool(plan) or bool(legacy)))
     excluded = plan.get("excluded", [])
-    if not isinstance(excluded, list) or any(not isinstance(tag, str) for tag in excluded):
-        raise DesktopError("Lista de exclusões inválida.")
-    selected = [r for r in rows if r.tag not in excluded]
+    included = plan.get("included", sorted(legacy))
+    if (plan.get("mode", "auto") not in ("auto", "manual")
+            or any(not isinstance(items, list) or any(not isinstance(tag, str) for tag in items)
+                   for items in (included, excluded))):
+        raise DesktopError("Preferências de inclusão inválidas.")
+    selected = [r for r in rows if (r.tag in included if manual else r.tag not in excluded)]
+    enabled = plan.get("enabled") is True and ("mode" in plan or plan.get("automatic") is True or
+              ("mode" not in plan and manual and bool(legacy)))
     rev = gate.usage_catalog_proof(owner, "cycles:" + scope, [key, plan, catalog, prefs["names"]])
-    return plan.get("automatic") is True and plan.get("enabled") is True, parse(plan.get("hours", DEFAULT)), rows, selected, rev
+    return enabled, parse(plan.get("hours", DEFAULT)), rows, selected, manual, rev
 
 
 def change(service, owner, rev, op, value=None):
     security.policy.require()
     with registration_lock():
-        enabled, hours, rows, selected, version = settings(service, owner)
+        enabled, hours, rows, selected, manual, version = settings(service, owner)
         if not service.allow_input or rev != version:
             raise DesktopError("Cadastro ou agenda alterada. Atualize os ciclos.")
         gate = service.gate
@@ -85,23 +93,35 @@ def change(service, owner, rev, op, value=None):
         prefs = preferences(gate, owner, scope)
         plan = prefs.setdefault("cycles", {}).setdefault(key, {})
         excluded = set(plan.get("excluded", []))
-        if op in ("add", "remove"):
+        included = set(plan.get("included", [r.tag for r in selected]))
+        if op == "manual" and not manual:
+            included = {r.tag for r in selected}
+            manual = True
+        elif op == "auto" and manual:
+            # As contas já ausentes continuam fora. Só novas autorizações entram sozinhas.
+            excluded.update(r.tag for r in rows if r not in selected)
+            excluded.difference_update(included)
+            manual = False
+        elif op in ("add", "remove"):
             if value not in rows or (value in selected) != (op == "remove"):
                 raise DesktopError("Conta alterada. Atualize os ciclos.")
             if op == "remove":
+                included.discard(value.tag)
                 excluded.add(value.tag)
             else:
+                included.add(value.tag)
                 excluded.discard(value.tag)
         elif op == "hours":
             hours = parse(value)
         elif op == "start" and selected and not enabled:
             enabled = True
-            plan["automatic"] = True
         elif op == "pause" and enabled:
             enabled = False
         else:
             raise DesktopError("Confira as contas e a agenda antes de ativar os ciclos.")
-        plan.update(enabled=enabled, hours=hours, excluded=sorted(excluded))
+        plan.pop("automatic", None)
+        plan.update(enabled=enabled, hours=hours, mode="manual" if manual else "auto",
+                    included=sorted(included) if manual else [], excluded=sorted(excluded))
         _save(gate, owner, scope, prefs)
         security.policy.record("cycles")
 
@@ -227,7 +247,7 @@ async def probe(service, owner, row, rpc, cwd, guard):
 async def execute(service, owner, row, rev, closing):
     def guard():
         security.policy.require()
-        enabled, hours, _, selected, version = settings(service, owner)
+        enabled, hours, _, selected, _, version = settings(service, owner)
         if (closing() or not service.allow_input or not enabled or version != rev or row not in selected
                 or not period(hours, time.time()) or service.running or service.outbox.busy()):
             raise Deferred("Ciclo adiado.")

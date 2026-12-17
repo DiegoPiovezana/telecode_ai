@@ -105,7 +105,7 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result(), "unknown")
 
     async def test_one_turn_and_no_duplicate_after_restart(self):
-        enabled, _, _, selected, rev = self.read()
+        enabled, _, _, selected, _, rev = self.read()
         self.assertFalse(enabled)
         self.assertEqual(selected, [self.row])
         self.change("hours", "07:00 03:00")
@@ -151,12 +151,44 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.change("add", self.row)
         self.assertIn(self.row, self.read()[3])
 
+    async def test_manual_round_trip_and_future_grants(self):
+        self.change("start")
+        self.change("manual")
+        self.assertTrue(self.read()[0])
+        self.service.route = self.service.session = None
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        self.assertEqual(self.read()[3], [self.row])
+        self.change("auto")
+        self.assertEqual(self.read()[3], [self.row])
+        self.change("add", self.read()[2][0])
+        self.change("manual")
+        self.change("pause")
+        self.change("auto")
+        self.assertFalse(self.read()[0])
+        self.assertEqual(len(self.read()[3]), 2)
+
+    async def test_legacy_selected_account_stays_manual(self):
+        from core.telegram_settings import preferences, _save
+        from core.usage_profiles import read_catalog, write_catalog
+        catalog = read_catalog(self.gate, 42, self.scope)
+        catalog[self.row.tag]["cycle_project"] = self.row.project_key
+        write_catalog(self.gate, 42, self.scope, catalog)
+        prefs = preferences(self.gate, 42, self.scope)
+        prefs["cycles"] = {self.row.project_key: dict(enabled=True, hours="08:00 23:00 17")}
+        _save(self.gate, 42, self.scope, prefs)
+        self.assertEqual(self.read()[3:5], ([self.row], True))
+        self.assertTrue(self.read()[0])
+        self.change("auto")
+        self.assertEqual(self.read()[3:5], ([self.row], False))
+
     async def test_manual_plan_requires_global_consent(self):
         from core.telegram_settings import preferences, _save
         prefs = preferences(self.gate, 42, self.scope)
         prefs["cycles"] = {self.row.project_key: dict(enabled=True, hours="08:00 23:00 17")}
         _save(self.gate, 42, self.scope, prefs)
         self.assertEqual(self.read()[:2], (False, "08:00 23:00 17"))
+        self.assertFalse(self.read()[3])
+        self.change("add", self.row)
         self.change("start")
         self.assertTrue(self.read()[0])
 

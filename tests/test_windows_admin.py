@@ -47,6 +47,15 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         updated = await self.call("panel")
         self.assertTrue(updated["cycleEnabled"] and updated["rows"][0]["cycle"])
         self.assertEqual(updated["cycleHours"], "07:30 23:00 23456")
+        await self.call("cycle_manual", updated)
+        manual = await self.call("panel")
+        self.assertTrue(manual["cycleManual"] and manual["rows"][0]["cycle"] and manual["cycleEnabled"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("cycle_auto", updated)
+        await self.call("cycle_auto", manual)
+        updated = await self.call("panel")
+        self.assertFalse(updated["cycleManual"])
+        self.assertTrue(updated["rows"][0]["cycle"])
         await self.call("cycle_remove", updated)
         self.assertFalse((await self.call("panel"))["rows"][0]["cycle"])
 

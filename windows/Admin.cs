@@ -29,6 +29,7 @@ namespace Telecode {
     }
     public sealed class PanelData {
         public string cycleHours { get; set; }
+        public bool cycleManual { get; set; }
         public bool cycleEnabled { get; set; }
         public string cycleLog { get; set; }
         public string cycleDetails { get; set; }
@@ -152,6 +153,11 @@ namespace Telecode {
                     (totalCycles == 0 ? "Nenhuma conta incluída" : totalCycles == 1 ? "1 conta" : totalCycles + " contas");
                 Label("CycleDetails").Text = panel.cycleDetails;
                 Label("CycleLog").Text = panel.cycleLog;
+                Label("CycleModeInfo").Text = panel.cycleManual ?
+                    "Inclusão manual · escolha as novas contas na lista abaixo." :
+                    "Inclusão automática · novas contas com envio autorizado entram na agenda.";
+                Btn("CycleMode").Content = panel.cycleManual ? "Usar inclusão automática" : "Usar inclusão manual";
+                Btn("CycleMode").IsEnabled = profile.Input;
                 Btn("CyclePower").Content = panel.cycleEnabled ? "Pausar ciclos" : "Ativar ciclos";
                 Btn("CyclePower").IsEnabled = profile.Input && (panel.cycleEnabled || panel.rows.Any(x=>x.cycle));
                 Btn("CycleSave").IsEnabled = profile.Input;
@@ -397,7 +403,7 @@ namespace Telecode {
         void CycleSelection() {
             var row = Selected("CycleAccount");
             Btn("CycleToggle").IsEnabled = profile.Input && row != null;
-            Btn("CycleToggle").Content = row != null && row.cycle ? "Retirar da agenda" : "Reincluir na agenda";
+            Btn("CycleToggle").Content = row != null && row.cycle ? "Retirar da agenda" : "Incluir na agenda";
         }
         const string CycleConsent = "\n\nEnvia OK automaticamente com GPT-6 Luna em esforço baixo, mesmo com o Windows bloqueado. Consome cota de 5h e semanal em sessão temporária.";
         async Task Change(string op, string value="", Choice account=null, Choice chat=null, string question=null) {
@@ -525,10 +531,14 @@ namespace Telecode {
             Bind("CycleToggle",async ()=>{
                 var row = Selected("CycleAccount");
                 if (row != null) await Change(row.cycle ? "cycle_remove" : "cycle_add",account:row,
-                    question:row.cycle ? "Retirar " + row.Title + " da agenda?" : "Reincluir " + row.Title + "?" + CycleConsent);
+                    question:row.cycle ? "Retirar " + row.Title + " da agenda?" : "Incluir " + row.Title + "?" + CycleConsent);
             });
+            Bind("CycleMode",()=>Change(panel.cycleManual ? "cycle_auto" : "cycle_manual",
+                question:"Manter a seleção e o estado da agenda? " + (panel.cycleManual ?
+                    "Novas contas autorizadas entrarão automaticamente." + CycleConsent :
+                    "Você escolherá manualmente as novas contas.")));
             Bind("CyclePower",()=>Change(panel.cycleEnabled ? "cycle_pause" : "cycle_start",
-                question:panel.cycleEnabled ? "Pausar ciclos?" : "Incluir contas atuais e futuras com envio autorizado neste projeto, salvo exclusões?\nAgenda " + panel.cycleHours + "?" + CycleConsent));
+                question:panel.cycleEnabled ? "Pausar ciclos?" : "Ativar ciclos nas contas selecionadas?\n" + Label("CycleModeInfo").Text + "\nAgenda " + panel.cycleHours + "?" + CycleConsent));
             Bind("CycleSave",()=>Change("cycle_hours",Input("CycleStart")+" "+Input("CycleEnd")+" "+Input("CycleDays"),
                 question:"Aplicar os novos horários às contas autorizadas?" + CycleConsent));
             ListBoxFor("ModelAccount").SelectionChanged += (s,e)=>ResetModels(true);

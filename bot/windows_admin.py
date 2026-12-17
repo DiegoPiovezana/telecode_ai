@@ -79,7 +79,7 @@ async def manage(req):
     if group and any(transient.intersection(row) for row in topics.values()):
         revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k not in transient}
                                              for num, row in topics.items()})
-    cycle_on, hours, eligible, chosen, cycle_rev = cycles.settings(service, owner)
+    cycle_on, hours, eligible, chosen, manual, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
          [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
@@ -132,7 +132,7 @@ async def manage(req):
         lines, events = cycles.overview(service, owner, eligible, chosen)
         if cycle_on and service.outbox.busy():
             lines.insert(0, "Aguardando recibo de envio. Consulte /status na conversa.")
-        return dict(cycleEnabled=cycle_on, cycleHours=hours,
+        return dict(cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
                     cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
                     cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
@@ -158,7 +158,7 @@ async def manage(req):
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
-    if action in ("cycle_start", "cycle_pause", "cycle_hours", "cycle_add", "cycle_remove"):
+    if action in ("cycle_manual", "cycle_auto", "cycle_start", "cycle_pause", "cycle_hours", "cycle_add", "cycle_remove"):
         require(enabled)
         op = action.removeprefix("cycle_")
         value = ids.get(data.get("account")) if op in ("add", "remove") else data.get("value")
