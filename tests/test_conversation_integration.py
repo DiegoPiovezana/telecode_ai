@@ -15,7 +15,7 @@ from config import Config
 from core.access_key import AccessGate
 from core.account_desktop import AccountDesktop
 from core.conversation_routes import project_key
-from core.conversation_lock import ConversationBusy
+from core.conversation_lock import ConversationBusy, writer_in_use
 from core.conversation_release import check_release, prepare_restore, restore_confirmed, still_locked
 from core.conversation_rpc import ConversationRPC, check_handoff
 from core.desktop_outbox import Outbox
@@ -39,7 +39,7 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
             while tid in (await client.call("thread/loaded/list", {}))["data"]:
                 await asyncio.sleep(.15)
 
-    async def test_desktop_to_selected_profile_and_back(self):
+    def temporary_root(self):
         directory = tempfile.TemporaryDirectory()
         base = Path(directory.name)
 
@@ -57,6 +57,69 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(.5)
 
         self.addAsyncCleanup(cleanup)
+        return base
+
+    async def test_simultaneous_resume_has_one_writer_and_preserves_turns(self):
+        """Disputa nativa antes da admissão de um executável. Não altera a lista de versões."""
+        base = self.temporary_root()
+        desktop = base / ".codex"
+        desktop.mkdir()
+        project = base / "project"
+        project.mkdir()
+        calls = []
+        http, port = await serve_model(calls)
+        await self.enterAsyncContext(http)
+        (desktop / "config.toml").write_text(
+            'model = "gpt-5.4"\nmodel_provider = "localtest"\nthread_unload_delay_secs=2\n'
+            'approval_policy = "on-request"\nsandbox_mode = "read-only"\n'
+            '[model_providers.localtest]\nname = "Test"\nwire_api = "responses"\n'
+            f'base_url = "http://127.0.0.1:{port}/v1"\nrequest_max_retries=0\nstream_max_retries=0\n',
+            encoding="utf-8")
+        clients = [await self.enterAsyncContext(offline_app(
+            desktop, executable=os.getenv("TELECODEAI_TEST_" + name, CLI)))
+            for name in ("DESKTOP", "IDE", "CLI")]
+        first = clients[0]
+        tid = (await first.call("thread/start", {"cwd": str(project)}))["thread"]["id"]
+        await self.turn(first, tid, "writer-original")
+        params = {"threadId": tid, "excludeTurns": True}
+
+        def locked():
+            with patch.object(Path, "home", return_value=base):
+                return writer_in_use(tid)
+
+        self.assertTrue(locked())
+        for client in clients[1:]:
+            with self.assertRaisesRegex(RuntimeError, "already has an active writer"):
+                await client.call("thread/resume", params)
+        await self.release(first, tid)
+        self.assertFalse(locked())
+        results = await asyncio.gather(*(client.call("thread/resume", params) for client in clients),
+                                       return_exceptions=True)
+        winners = []
+        for client, result in zip(clients, results):
+            if isinstance(result, RuntimeError):
+                self.assertIn("already has an active writer", str(result))
+            else:
+                self.assertIsInstance(result, dict)
+                self.assertEqual(result["thread"]["id"], tid)
+                winners.append(client)
+        self.assertEqual(len(winners), 1)
+        self.assertTrue(locked())
+        self.assertEqual(len(calls), 1)
+        winner = winners[0]
+        await self.turn(winner, tid, "writer-winner")
+        await self.release(winner, tid)
+        self.assertFalse(locked())
+        next_client = next(client for client in clients if client is not winner)
+        self.assertEqual((await next_client.call("thread/resume", params))["thread"]["id"], tid)
+        await self.turn(next_client, tid, "writer-after")
+        self.assertEqual(len(calls), 3)
+        for value in (b"writer-original", b"sintetico-1", b"writer-winner", b"sintetico-2", b"writer-after"):
+            self.assertEqual(calls[-1].count(value), 1)
+        self.assertEqual(len(list(desktop.rglob(f"rollout-*-{tid}.jsonl"))), 1)
+
+    async def test_desktop_to_selected_profile_and_back(self):
+        base = self.temporary_root()
         desktop = base / ".codex"
         desktop.mkdir()
         worker = base / "worker"

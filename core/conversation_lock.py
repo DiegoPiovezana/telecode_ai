@@ -17,6 +17,8 @@ from core.usage_rpc import clean_environment
 # O layout é interno ao Codex. Validar novamente a exclusão e a retomada antes
 # de admitir um binário diferente. Nunca executar caminhos obtidos do inventário.
 _BUILDS = {
+    # Desktop Store 26.1212.5555.0 x64. Nove seções PE iguais às do VS Code abaixo.
+    "8c6d10591396d6cb23fc81ffb6a837e647e69586a30ca910df54cb08c18ec95d": "0.178.0-alpha.5",
     # VS Code 26.1212.42035 assinado pela OpenAI. writer_lock.rs idêntico ao da 0.178.0.
     "6f212784bac8fed8614e971c6a72e2fcbc4fdeee47fa9e2791dd5bac6bdbd1b1": "0.178.0-alpha.5",
     # Daemon Windows x64 assinado pela OpenAI. Mesma writer_lock.rs da 0.177.4 e disputa validada.
