@@ -85,7 +85,7 @@ async def remove_private(bot, owner, message_id):
 def can_release(service, view):
     return (view.availability == "busy" and view.writer_locked and not view.method
             and view.status in (("notLoaded", "completed"), ("idle", "completed"))
-            and service.allow_input and not service.running and not service.outbox.busy())
+            and service.allow_input and not service.running and not service.outbox.pending(view.thread_id))
 
 
 RUNNING_ACTION = ("📊 Progresso", "status")

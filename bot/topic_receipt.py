@@ -1,4 +1,5 @@
 """Recibo de um único tópico. Só o botão final autoriza um novo turno."""
+import asyncio
 import secrets
 import time
 
@@ -9,6 +10,12 @@ from core.desktop_rpc import DesktopError
 
 STALE = "O recibo ou a conversa mudou. Use /status."
 STAGES = {
+    "client_exit": "O executor não apareceu na consulta do Windows",
+    "client_timeout": "O Windows demorou mais de 12 segundos para listar os processos",
+    "client_path": "O Windows não confirmou o caminho de um processo do Codex",
+    "client_inventory": "Inventário de processos indisponível após nova consulta",
+    "client_version": "Versão do Codex ainda não validada",
+    "client_io": "Falha ao consultar processos ou ler um executável",
     "clients": "Verificação dos processos do Codex",
     "writer": "Conferência da trava e do histórico",
     "proxy": "Consulta das conversas abertas no PC",
@@ -17,6 +24,69 @@ STAGES = {
     "cancelled": "Acompanhamento cancelado ou prazo esgotado",
     "session": "Alteração de sessão durante o turno",
 }
+
+
+async def recover_pending(root, due):
+    """Revalidar um único recibo aceito por rodada, sem repetir o pedido."""
+    from core import security
+    from core.telegram_settings import forums, preferences
+    security.policy.require()
+    service = root.desktop
+    owner = root.gate.paired_user_id()
+    if not owner or service.running or service._lock.locked():
+        return
+    if not service.outbox.busy():
+        due.clear()
+        return
+    root.load(owner)
+    prefs = preferences(root.gate, owner, root.scope)
+    if not prefs.get("auto_restore", True):
+        return
+    targets = {}
+    for chat, group in forums(prefs).items():
+        if not group.get("migration"):
+            for number, row in group["topics"].items():
+                if not row.get("recovery"):
+                    targets.setdefault(row["saved"]["thread_id"], []).append((chat, int(number), row))
+    receipts = [r for r in service.outbox.matching(targets) if r.accepted and len(targets[r.thread_id]) == 1]
+    for key in set(due) - {r.client_id for r in receipts}:
+        del due[key]
+    now = time.monotonic()
+    for receipt in receipts:
+        if now < due.setdefault(receipt.client_id, now + 30):
+            continue
+        due[receipt.client_id] = now + 300
+        chat, number, row = targets[receipt.thread_id][0]
+        forum = root.target(owner, chat)
+        group = forum.load(owner)
+        if not group or group["topics"].get(str(number)) != row:
+            return
+        topic = forum.session(owner, group, number)
+        recent = topic.receipt_panel and now - topic.receipt_panel[2] <= 120
+        if topic.pending or topic.watching or recent or number in forum.release_requests:
+            due[receipt.client_id] = now + 30
+            continue
+        interaction = topic.interaction
+        async with asyncio.timeout(150):
+            await forum.check(owner, group["key"])
+            await topic.restore()
+            await topic.guard()
+            if (topic.interaction != interaction or topic.tid != receipt.thread_id
+                    or not preferences(root.gate, owner, root.scope).get("auto_restore", True)):
+                return
+            if not await topic.service.recover_interruption(owner, receipt):
+                return
+            if topic.interaction != interaction:
+                return
+            await topic.read()
+            detail = STAGES.get(receipt.state, "")
+            note = ("\nÚltima verificação · " + detail) if detail else ""
+            await topic.post(f"⏸ {topic.name[:70]}\n👤 {topic.service.route.title}\n\n"
+                             "Interrupção confirmada. Recibo encerrado sem repetir o pedido. Confira /status." + note)
+            await topic.pin(force=True)
+            if topic.interaction == interaction and topic.view.method == "turn/start":
+                await offer(topic, "interrupted")
+        return
 
 
 async def panel(topic, text, actions, receipt=None, proof=None, *, delivery=None):
@@ -46,8 +116,19 @@ async def offer(topic, state):
 
 async def click(topic, context, query, mid):
     saved = topic.receipt_panel
-    if not saved or saved[0] != mid:
-        return await query.answer(STALE, show_alert=True)
+    if not saved or saved[0] != mid or time.monotonic() - saved[2] > 120:
+        # Nunca executar o callback vencido. Recriar só ações de leitura/revisão.
+        await query.answer("Painel antigo. Vou consultar o estado atual.")
+        if time.monotonic() - getattr(topic, "receipt_refresh", -100) < 10:
+            return
+        topic.receipt_refresh = time.monotonic()
+        await topic.guard()
+        await topic.read()
+        if topic.service.outbox.pending(topic.tid):
+            return await offer(topic, "unknown")
+        if topic.view.abort_stamp and topic.view.method == "turn/start":
+            return await offer(topic, "none")
+        return await topic.post("🔄 A conversa mudou. Confira /status. Nenhum pedido foi reenviado.")
     _, nonce, start, view, receipt, proof, actions, delivery = saved
     key = query.data.split(":")[-1]
     if (key not in actions or query.data != f"topic:receipt:{nonce}:{key}"
@@ -95,7 +176,7 @@ async def click(topic, context, query, mid):
         return await offer(topic, "none")
     if key == "read":
         return await topic.show()
-    if not view.abort_stamp or view.method != "turn/start" or service.outbox.busy() or topic.pending:
+    if not view.abort_stamp or view.method != "turn/start" or service.outbox.pending(topic.tid) or topic.pending:
         raise DesktopError(STALE)
     if key == "continue":
         from core.project_access import indicator, MODES
@@ -109,7 +190,8 @@ async def click(topic, context, query, mid):
     if key == "send" and delivery:
         selected = await topic.prioritize()
         if selected is not topic:
-            await selected.post("⚡ A conta mudou. Nada enviado. Confira a nova conta em /status.")
+            await selected.post(f"⚡ Conta alterada · {selected.service.route.title}\nNada enviado. Revise a continuação.")
+            await offer(selected, "none")
             return
         if time.monotonic() - start > 120 or topic.view != view or topic.pending:
             raise DesktopError(STALE)

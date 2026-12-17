@@ -42,7 +42,7 @@ async def selector(context, owner, topic=None, action=(), update=None):
             return await topic.post("✅ Modelo atualizado · " + title(topic.view.preference or topic.view.model_pair))
         current, name, _, _ = await service.history(owner, view.thread_id, previous=view, structured=True)
         context.user_data.update(link=current, active_name=name)
-        if current.method == "turn/start" and not service.outbox.busy():
+        if current.method == "turn/start" and not service.outbox.pending(current.thread_id):
             context.user_data["target"] = (current, name, time.monotonic())
         await refresh_pin(context, owner)
         return await panel(update, context, "✅ Modelo atualizado\n\n" +

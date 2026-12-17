@@ -71,7 +71,7 @@ def configure(service, owner, view, scope, pair, mode, previous):
 
 async def options(service, owner, view):
     route = service.route
-    if not route or service.running or service.outbox.busy():
+    if not route or service.running or service.outbox.pending(view.thread_id):
         raise DesktopError("Escolha uma conta autorizada e aguarde o fim do envio.")
     async with service._connection(owner) as (rpc, account):
         await service._visible(rpc, view.thread_id)

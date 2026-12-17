@@ -115,6 +115,24 @@ class WindowsLocks(unittest.TestCase):
         self.assertFalse(self.link.exists())
         self.assertEqual(sensitive.read_bytes(), b"private")
 
+    def test_transient_inventory_is_rechecked_but_unknown_version_fails_closed(self):
+        from core.conversation_lock import ClientCheckError
+        with (patch("core.conversation_lock.subprocess.run") as run,
+              patch("core.conversation_lock._validated_build", return_value=True) as validate):
+            result = SimpleNamespace(stdout=b'["codex.exe"]')
+            run.side_effect = [subprocess.CalledProcessError(3, "private"), result]
+            check_clients(42)
+            self.assertEqual(run.call_count, 2)
+            validate.return_value = False
+            run.side_effect = [result]
+            with self.assertRaises(ClientCheckError) as err:
+                check_clients(42)
+            self.assertEqual(err.exception.stage, "client_version")
+            run.side_effect = subprocess.TimeoutExpired("private", 12)
+            with self.assertRaises(ClientCheckError) as err:
+                check_clients(42)
+            self.assertEqual(err.exception.stage, "client_timeout")
+
     def test_inventory_requires_known_clients_and_does_not_expose_paths(self):
         binary = self.base / "never-execute-this.exe"
         binary.write_bytes(b"unknown version")

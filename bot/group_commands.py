@@ -194,7 +194,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     service = forum.desktop.topic_session(None)
     service.native_topic = row.get("native_topic")
     service.topic_origin = group["topics"][str(topic)].get("origin")
-    await service.choose(owner, route)
+    await service.choose(owner, route, thread_id=old["thread_id"])
     view, title, _, _ = await service.history(owner, old["thread_id"], structured=True)
     saved = snapshot(service, owner, forum.scope, view)
     if any(saved[k] != old[k] for k in ("tree", "thread_id")):

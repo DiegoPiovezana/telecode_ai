@@ -189,7 +189,11 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.assertIn(UNKNOWN, await self.press("🔓 Liberar conversa do PC"))
 
     async def test_busy_outbox_and_changed_session(self):
-        receipt = self.service.outbox.reserve("other", "tag")
+        other = self.service.outbox.reserve("other", "tag")
+        await check_release(self.service, 42, self.view)
+        self.assertEqual(self.service.outbox.pending("other"), other)
+        self.service.outbox.finish(other)
+        receipt = self.service.outbox.reserve(self.tid, "tag")
         with self.assertRaisesRegex(DesktopError, "status"):
             await check_release(self.service, 42, self.view)
         self.service.outbox.finish(receipt)

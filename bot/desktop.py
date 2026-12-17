@@ -375,7 +375,7 @@ STATUS = {
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
     "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
     "completed": "Resposta recebida. Use /atualizar para abrir o turno completo.",
-    "interrupted": "Turno interrompido. Confira o PC.",
+    "interrupted": "⏸ Turno interrompido. Recibo encerrado. Nada reenviado. Confira o pedido antes de continuar.",
     "failed": "O turno falhou. Confira o PC antes de tentar de novo.",
 }
 

@@ -80,7 +80,7 @@ async def priority_setting(update, context, panel, view, enabled, confirmed=Fals
     owner = update.effective_user.id
     state = context.user_data
     if (state.get("link") != view or state.get("selected") != view.thread_id
-            or service.running or service.outbox.busy() or uses_priority(service, owner, view) == enabled):
+            or service.running or service.outbox.pending(view.thread_id) or uses_priority(service, owner, view) == enabled):
         raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
     state.pop("target", None)
     back = ("🔄 Voltar à conversa", ("read", view.thread_id, None, 0, view))
@@ -263,7 +263,7 @@ async def handle_route(update, context, action, args, panel):
     if previous and service.exclusive(owner, previous.thread_id):
         raise DesktopError(f"🔒 Conta fixa. Abra outra conversa em {command_ref('chats')} para mudar de conta.")
     priority_was_active = uses_priority(service, owner, previous)
-    await service.choose(owner, row)
+    await service.choose(owner, row, thread_id=previous.thread_id if previous else None)
     if priority_was_active:
         priority_thread(service.gate, owner, row.scope, row.project_key,
                         snapshot(service, owner, row.scope, previous), False)
@@ -368,7 +368,7 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
-            if (automatic and not service.outbox.busy()
+            if (automatic and not service.outbox.pending(revision.thread_id)
                     and interaction is not None and context.bot_data.get("interaction") is interaction
                     and pin_target(context, owner) == target
                     and ((balances and 0 in balances[:2]) or uses_priority(service, owner, revision))):

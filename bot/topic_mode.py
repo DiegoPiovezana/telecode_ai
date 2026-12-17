@@ -120,7 +120,7 @@ async def handle(forum, owner, group, topic, query):
     if mode != menu[5] or time.monotonic() >= menu[4]:
         return await post(instructions(STALE))
     await check()
-    if (forum.desktop.running or forum.desktop.outbox.busy() or topic in forum.release_requests
+    if (forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]) or topic in forum.release_requests
             or topic in forum.release_watches or getattr(forum.sessions.get(topic), "watching", False)):
         return await post(f"⏳ Conclua a operação em andamento e use {command_ref('mode')} novamente.")
     updated = dict(row, version=secrets.token_hex(12))

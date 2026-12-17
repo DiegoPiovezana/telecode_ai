@@ -170,7 +170,7 @@ def require_current(forum, owner, item):
     if (forum.gate.paired_user_id() != owner or not values.get("auto_restore", True)
             or values.get("release_watches", {}).get(item["key"]) != item
             or project_key(forum.desktop.project) != item["project"]
-            or forum.desktop.running or forum.desktop.outbox.busy()):
+            or forum.desktop.running or forum.desktop.outbox.pending(item["saved"]["thread_id"])):
         raise DesktopError(instructions(STALE))
     if "chat" in item:
         current = forums(values).get(item["chat"])
@@ -289,7 +289,7 @@ async def check_locked_history(root, owner, item):
 async def poll(app, root, due):
     security.policy.require()
     owner = root.gate.paired_user_id()
-    if not owner or root.desktop.running or root.desktop.outbox.busy():
+    if not owner or root.desktop.running:
         return
     root.load(owner)
     values = preferences(root.gate, owner, root.scope)
@@ -308,6 +308,8 @@ async def poll(app, root, due):
         if due.get(nonce, 0) > now:
             break
         due[nonce] = now + 60
+        if root.desktop.outbox.pending(item["saved"]["thread_id"]):
+            continue
         if "chat" in item:
             group = groups.get(item["chat"])
             if not matches(group, item):
@@ -337,9 +339,15 @@ class WatchTick:
 
 
 def schedule(app, root):
-    due = {}
+    due, receipts = {}, {}
 
     async def run():
+        try:
+            from bot.topic_receipt import recover_pending
+            if app.running and not app.bot_data.get("closing"):
+                await recover_pending(root, receipts)
+        except Exception as exc:
+            logger.info("Revisão automática adiada (%s)", type(exc).__name__)
         try:
             await poll(app, root, due)
         except Exception as exc:

@@ -537,8 +537,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("desktop_mode", topic.validate())
         with patch("bot.topic_mode.probe", return_value=(first, "A")):
             mid, button = await self.desktop_button()
-            with patch.object(self.service.outbox, "busy", return_value=True):
-                await self.callback(mid, button)
+            receipt = self.service.outbox.reserve(topic.tid, topic.service.route.tag)
+            await self.callback(mid, button)
+            self.assertEqual(self.service.outbox.pending(topic.tid), receipt)
         self.assertNotIn("desktop_mode", topic.validate())
         self.b.start_turn.assert_not_called()
 
@@ -833,6 +834,79 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.b.start_turn.assert_not_called()
             self.b.resume.assert_not_called()
 
+    async def test_private_fallback_identifies_conversation_group_and_account(self):
+        session = await self.create()
+        with patch.object(session, "handle", side_effect=DesktopError("Falha de teste")), \
+                patch.object(session, "post", side_effect=TimeoutError()):
+            await self.group("/status")
+            notice = self.sent[max(self.sent)]
+            self.assertEqual(notice["chat_id"], 42)
+            for field in ("Original", "Trabalho", session.service.route.title, "Falha de teste"):
+                self.assertIn(field, notice["text"])
+            count = len(self.sent)
+            await self.group("/status")
+            self.assertEqual(count, len(self.sent))
+
+    async def test_error_stays_with_target_and_is_deduplicated(self):
+        session = await self.create()
+        with patch.object(session, "handle", side_effect=DesktopError("Verificação pendente")):
+            await self.group("/status")
+            notice = self.sent[max(self.sent)]
+            self.assertEqual(notice["message_thread_id"], 12)
+            self.assertIn("Original", notice["text"])
+            self.assertIn(session.service.route.title, notice["text"])
+            self.assertIn("Verificação pendente", notice["text"])
+            before = len(self.sent)
+            await self.group("/status")
+            self.assertEqual(before, len(self.sent))
+
+    async def test_background_recovery_only_after_delay_never_resubmits(self):
+        from bot.topic_receipt import recover_pending
+        session = await self.interrupted_topic()
+        box = session.service.outbox
+        receipt = box.pending(session.tid)
+        box.mark(receipt, "client_timeout")
+        self.forum = Forum(self.bot, self.service)
+        due = {}
+        await recover_pending(self.forum, due)
+        self.assertTrue(box.busy())
+        due[receipt.client_id] = 0
+        with patch("core.conversation_release.check_idle_receipt"):
+            await recover_pending(self.forum, due)
+        self.assertFalse(box.busy())
+        self.receipt_key("continue")
+        sent = len(self.sent)
+        await recover_pending(self.forum, due)
+        self.assertEqual(sent, len(self.sent))
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_auto_recovery_after_restart_does_not_send(self):
+        session = await self.interrupted_topic()
+        box = session.service.outbox
+        box.mark(box.pending(session.tid), "clients")
+        self.forum = Forum(self.bot, self.service)
+        with patch("core.conversation_release.check_idle_receipt") as idle:
+            idle.side_effect = DesktopError("Objetivo pendente")
+            await self.group("/status")
+            self.assertTrue(box.busy())
+            idle.side_effect = None
+            await self.group("/status")
+            self.assertFalse(box.busy())
+            self.receipt_key("continue")
+            self.b.start_turn.assert_not_called()
+            self.b.resume.assert_not_called()
+
+    async def test_expired_review_renews_without_action(self):
+        session = await self.interrupted_topic()
+        key = self.receipt_key("review")
+        state = session.receipt_panel
+        session.receipt_panel = (*state[:2], state[2] - 121, *state[3:])
+        await self.callback(*key)
+        self.assertNotEqual(key, self.receipt_key("review"))
+        self.assertTrue(session.service.outbox.busy())
+        self.b.start_turn.assert_not_called()
+
     async def test_interruption_receipt(self):
         from bot.topic_receipt import CONTINUE
         session = await self.interrupted_topic()
@@ -1103,9 +1177,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.b.resume.assert_not_called()
 
     async def test_watch_outbox_pauses_without_loading_history(self):
-        await self.create()
+        session = await self.create()
         await self.group("/acompanhar")
-        receipt = self.service.outbox.reserve("another", "tag")
+        other = self.service.outbox.reserve("another", "tag")
+        receipt = self.service.outbox.reserve(session.tid, session.service.route.tag)
         with patch("bot.release_watch.restore_snapshot") as history:
             await self.poll_watch()
             history.assert_not_called()
@@ -1113,6 +1188,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.service.outbox.finish(receipt)
         await self.poll_watch()
         self.assertFalse(self.watches())
+        self.assertEqual(self.service.outbox.pending("another"), other)
 
     async def test_watch_cancel_while_checking(self):
         from bot.selection import restore_snapshot
@@ -1356,6 +1432,25 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(edit.await_count, 2)
             self.assertNotIn("tg-emoji", edit.await_args.args[3])
             self.assertIn("🔒", edit.await_args.args[3])
+
+    async def test_pending_receipt_elsewhere_allows_restore_status_and_confirm(self):
+        first = await self.create()
+        box = first.service.outbox
+        other = box.reserve("other", "another-account")
+        self.forum = Forum(self.bot, self.service)
+        await self.group("/status")
+        self.assertIn("Limites da conta", self.sent[max(self.sent)]["text"])
+        self.assertEqual(self.sent[max(self.sent)]["message_thread_id"], 12)
+        await self.group("/usage")
+        self.assertEqual(self.sent[max(self.sent)]["message_thread_id"], 12)
+        original = await self.group("teste isolado")
+        session = self.forum.sessions[12]
+        nonce, mid, view, *_ = session.pending
+        self.assertEqual(view.method, "turn/start")
+        await self.callback(mid, f"topic:{nonce}:send", original)
+        await self.drain()
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(box.pending("other"), other)
 
     async def test_two_topics_distinct_accounts_and_pins_and_existing_topic(self):
         first = await self.create()

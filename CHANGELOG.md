@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.26.0 · Conversas independentes
+
+- Consulte e use outros tópicos mesmo com um recibo pendente em outra conversa. O bot mantém uma execução por vez.
+- Após uma interrupção confirmada, o bot verifica o histórico e a fila antes de encerrar o recibo. Use /status para revisar e confirmar a continuação na sessão original.
+- Botões antigos de recibo renovam a consulta. Avisos identificam o tópico e a conta. Falhas de verificação dos processos do Windows têm diagnóstico específico.
+
 ## 1.25.0 · Ciclos automáticos de 5h
 
 - Configure os ciclos em /ciclos no privado ou em Contas e tópicos → Ciclos de 5h no Windows. A automação começa desativada.

@@ -34,7 +34,17 @@ O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, e
 
 ### Retomar um turno interrompido
 
-Um recibo pendente impede novos envios. Se o Codex recebeu o pedido e registrou uma interrupção antes da resposta final, pode já haver trabalho parcial. Evite reenviar o prompt.
+Um recibo pendente impede novos envios na própria conversa. As outras conversas vinculadas continuam acessíveis, mesmo em outra conta. O executor mantém uma tarefa por vez e as operações globais de cadastro, migração e saída segura continuam verificando todos os recibos.
+
+O bot revisa interrupções durante o acompanhamento e em /status. Com a restauração automática habilitada, também revisa em segundo plano os recibos de tópicos com vínculo único, inclusive após reiniciar. A primeira consulta ocorre após pelo menos 30 segundos. Se a verificação falhar, uma nova tentativa pode ocorrer após cinco minutos. Um rascunho ou painel de confirmação recente adia a revisão.
+
+O encerramento automático exige aceite do envio, mesma conta e árvore original, identificador do pedido, último turno interrompido sem resposta final, registro terminal estável, fila vazia e ausência de objetivo ou continuação pendente. O bot mantém a trava do Desktop. Um botão vencido consulta a conversa novamente sem executar a ação antiga. Só uma nova confirmação pode iniciar a continuação.
+
+### Diagnóstico de interrupções no Windows
+
+O acompanhamento confere os processos do Codex a cada cinco segundos. O código antigo registrava apenas a etapa de verificação de processos. A partir da 1.26.0 o recibo diferencia tempo excedido, executor ausente, caminho indisponível, versão não validada, falha de leitura e inventário inválido. Uma falha transitória de inventário ou de caminho permite uma segunda consulta completa. Se a validação falhar, o bot interrompe o acompanhamento e mantém as proteções. Nenhum prompt é repetido.
+
+Para revisar manualmente, abra o tópico original. Se o Codex recebeu o pedido e registrou uma interrupção antes da resposta final, pode já haver trabalho parcial. Evite reenviar o prompt.
 
 1. No tópico original, abra **/status** e toque em **🔎 Verificar recibo**. O aviso também pode aparecer no fim do acompanhamento. Se o botão vencer, abra **/status** novamente.
 2. Confira a conta e a conversa. **✅ Encerrar recibo** remove apenas o recibo local. A confirmação exige o mesmo pedido e turno, evento terminal de interrupção no arquivo original, conta autorizada, fila vazia e ausência de outra execução. Se o Codex Desktop mantiver a trava, o bot também confere a origem no índice local, a fila persistente, os objetivos e as continuações pendentes. Encerrar o recibo preserva a trava. Novos envios e retomadas aguardam a liberação.

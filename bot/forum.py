@@ -129,6 +129,7 @@ class Forum:
         self.menu_key, self.menu_due, self.menu_ready = None, 0, False
         self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
+        self.topic_errors = {}
 
     def reset(self):
         for child in self.children.values():
@@ -136,6 +137,7 @@ class Forum:
         self.children.clear()
         self.indicators.clear()
         self.mode_menus.clear()
+        self.topic_errors.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
         self.held_reviews.clear()
@@ -300,6 +302,31 @@ class Forum:
         verify_scope(self.gate, owner, self.scope)
         await send_panel(self.bot, text, chat_id=owner, protect_content=not copy_allowed(self.gate, owner))
 
+    async def topic_notice(self, owner, session, detail):
+        from bot.desktop_panels import _keyboard
+        from bot.group_commands import labels
+        row = self.binding(owner, session.key, session.topic, session.version)
+        if row["saved"] != session.saved:
+            return
+        route = labels(self, owner).get(row["saved"]["account"])
+        name = self.topic_name(session.topic, session.name) or "Conversa vinculada"
+        account = route.title if route else "Conta não confirmada"
+        group = self.group_name or "Grupo privado"
+        text = (f"⚠️ {name[:80]}\n🗂 {group[:70]}\n📁 {self.desktop.project.name}\n👤 {account}\n\n"
+                f"{detail}\n\nConfira /status na conversa indicada antes de repetir o pedido.")
+        now = time.monotonic()
+        fingerprint = (session.version, hash(text))
+        previous = self.topic_errors.get(session.topic)
+        if previous and previous[0] == fingerprint and now - previous[1] < 60:
+            return
+        keyboard = None
+        if session.chat < -10**12 and session.topic > 1 and not self.group.get("plain"):
+            keyboard = _keyboard([("💬 Abrir tópico", ("topic_url", session.chat, session.topic))], "")
+        verify_scope(self.gate, owner, self.scope)
+        await send_panel(self.bot, text, chat_id=owner, reply_markup=keyboard,
+                         protect_content=not copy_allowed(self.gate, owner))
+        self.topic_errors[session.topic] = (fingerprint, now)
+
     async def request_link(self, owner, chat, topic):
         group = self.load(owner)
         if self.request and time.monotonic() - self.request[0] < 5:
@@ -363,7 +390,7 @@ class Forum:
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
         if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
-                or self.desktop.running or self.desktop.outbox.busy()
+                or self.desktop.running or self.desktop.outbox.pending(row["saved"]["thread_id"])
                 or (saved is None and row.get("priority", False) == enabled
                     and row.get("exhausted", False) == exhausted)
                 or (saved is not None and (not enabled or not row.get("priority")
@@ -386,7 +413,10 @@ class Forum:
         service = service or self.desktop
         created_here = topic is None
         group = await self.check(owner, key)
-        if self.selection(owner, context, service) != expected or service.outbox.busy() or service.running:
+        previous = group["topics"].get(str(topic))
+        if (self.selection(owner, context, service) != expected or service.running
+                or service.outbox.pending(expected["thread_id"])
+                or (previous and service.outbox.pending(previous["saved"]["thread_id"]))):
             raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
         exclusive = service.exclusive(owner, expected["thread_id"], enforce=True)
         if exclusive and (recovery or version is not None):
@@ -1005,7 +1035,33 @@ class Forum:
         if group["topics"][str(topic)].get("recovery"):
             from bot.topic_recovery import handle
             return await handle(self, owner, group, topic, query, message, command, context)
-        await self.session(owner, group, topic).handle(context, message, query, command)
+        session = self.session(owner, group, topic)
+        try:
+            await session.handle(context, message, query, command)
+        except DesktopError as exc:
+            # Só responder no tópico com vínculo e permissões ainda válidos.
+            from bot.group_commands import labels
+            row = self.binding(owner, group["key"], topic, session.version)
+            name = self.topic_name(topic, session.name) or "Conversa vinculada"
+            route = labels(self, owner).get(row["saved"]["account"])
+            account = route.title if route else "Conta não confirmada"
+            notice = f"💬 {name[:80]}\n👤 {account}\n\n{exc}"
+            if session.view and route and session.service.route == route:
+                try:
+                    await session.guard()
+                    now = time.monotonic()
+                    fingerprint = (session.version, hash(notice))
+                    previous = self.topic_errors.get(topic)
+                    if previous and previous[0] == fingerprint and now - previous[1] < 30:
+                        if query:
+                            await query.answer("Confira o aviso recente neste tópico.")
+                        return
+                    await session.post(notice)
+                    self.topic_errors[topic] = (fingerprint, now)
+                    return
+                except Exception:
+                    pass
+            await self.topic_notice(owner, session, str(exc))
 
     async def intercept(self, update, context):
         """Nenhum evento de grupo pode chegar aos handlers de administração."""

@@ -40,7 +40,7 @@ def validate(context, owner, view, draft):
 async def hold(update, context, view, draft, reason, *, status=None):
     validate(context, update.effective_user.id, view, draft)
     service = context.bot_data["desktop"]
-    if not service.running and not service.outbox.busy():
+    if not service.running and not service.outbox.pending(view.thread_id):
         from bot.release_watch import automatic
         from bot.selection import snapshot
         from core.lock_diagnostics import diagnosis
@@ -62,7 +62,7 @@ async def latest(update, context, view, draft):
     owner = update.effective_user.id
     service = context.bot_data["desktop"]
     validate(context, owner, view, draft)
-    if service.running or service.outbox.busy():
+    if service.running or service.outbox.pending(view.thread_id):
         await hold(update, context, view, draft, "⏳ Há um envio pendente. Nada enviado. Aguarde a conclusão.")
         return
     current, name, content, _ = await service.history(owner, view.thread_id, previous=view, structured=True)
@@ -72,7 +72,7 @@ async def latest(update, context, view, draft):
     if destination(service, owner, current) != draft.destination:
         raise DesktopError("A sessão mudou. Nada enviado.")
     if (current.method != "turn/start" or current.availability != "available"
-            or service.running or service.outbox.busy()):
+            or service.running or service.outbox.pending(view.thread_id)):
         await hold(update, context, view, draft, "🔒 Conversa indisponível. Nada enviado. Aguarde a liberação.",
                    status=current.status)
         return

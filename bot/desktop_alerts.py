@@ -84,12 +84,12 @@ def conversation_alert(item, event, project, preview=""):
     return "\n\n".join(blocks)
 
 
-async def _reader(service, owner, tag, routes):
+async def _reader(service, owner, tag, routes, tid):
     route = next((r for r in routes if r.tag == tag and r.granted), None)
     if route:
         probe = AccountDesktop(service.project, True, gate=service.gate, connector=service.connector,
                                outbox=service.outbox, worker=service.worker)
-        await probe.choose(owner, route)
+        await probe.choose(owner, route, thread_id=tid)
     else:
         probe = Desktop(service.project, gate=service.gate, connector=service.connector, outbox=service.outbox)
         current = await probe.accounts(owner)
@@ -114,7 +114,7 @@ async def open_alert(update, context, panel, token, cursor=None, index=0):
     tag = next((t for t in allowed if hmac.compare_digest(token, link(service, owner, scope, tid, t))), None)
     if not tag or not permitted(service, owner, scope, tag):
         raise DesktopError(f"Alerta desativado ou acesso alterado. Confira {command_ref('accounts')}.")
-    probe = await _reader(service, owner, tag, routes)
+    probe = await _reader(service, owner, tag, routes, tid)
     view, title, content, older = await probe.history(owner, tid, cursor, structured=True)
     if view.thread_id != tid or view.stamp[0] != tag or not permitted(service, owner, scope, tag):
         raise DesktopError("O acesso à conversa mudou.")
@@ -401,7 +401,7 @@ class Alerts:
         try:
             async with asyncio.timeout(4):
                 routes = service.routes(owner) if isinstance(service, AccountDesktop) else ()
-                probe = await _reader(service, owner, item.tag, routes)
+                probe = await _reader(service, owner, item.tag, routes, item.tid)
                 if (not self._current(owner, scope, item.tag, item)
                         or not preferences(service.gate, owner, scope).get("alert_previews", False)):
                     return ""

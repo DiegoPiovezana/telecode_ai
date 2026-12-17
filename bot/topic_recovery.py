@@ -81,7 +81,7 @@ def progress_text(forum, owner, group, row):
                   f"🔒 Confira a autorização da conta no privado do bot em {command_ref('accounts')}.")
     elif retry:
         detail = "🕓 O Codex não confirmou a última página. A leitura será repetida."
-    elif forum.desktop.running or forum.desktop.outbox.busy():
+    elif forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]):
         detail = "⏳ A leitura aguarda o envio atual do bot."
     else:
         detail = "🔄 Verificação em segundo plano." if count else "🕓 Na fila para verificação pelo Desktop."
@@ -187,7 +187,7 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
     saved = row["saved"]
-    if forum.desktop.running or forum.desktop.outbox.busy():
+    if forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]):
         raise DesktopError("Aguarde o envio atual.")
     try:
         async with asyncio.timeout(90):
@@ -231,7 +231,7 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
     except (DesktopError, OSError, ValueError, KeyError, TypeError):
         return FAILED
     group = await forum.check(owner, key)
-    if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.busy()
+    if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.pending(saved["thread_id"])
             or snapshot(service, owner, forum.scope, view) != saved):
         raise DesktopError(instructions(STALE))
     if watch:
@@ -242,7 +242,7 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
             return FAILED
         group = await forum.check(owner, key)
         require_current(forum, owner, watch)
-        if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.busy()
+        if (binding(forum, owner, key, topic, version) != row or service.running or service.outbox.pending(saved["thread_id"])
                 or snapshot(service, owner, forum.scope, view) != saved or group.get("audit_pause")):
             raise DesktopError(instructions(STALE))
     current = dict(row, version=watch["nonce"] if watch else secrets.token_hex(12))
@@ -299,7 +299,7 @@ async def probe(forum, owner, row):
         if local:
             return header + "🔒 Não foi possível confirmar o perfil vinculado ao tópico.", "blocked"
         return header + "🔒 O servidor local não confirmou essa conta. Confira o espaço ativo no Desktop.", "blocked"
-    if forum.desktop.running or forum.desktop.outbox.busy():
+    if forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]):
         return header + "⏳ Aguarde o envio atual do bot.", "blocked"
     try:
         locked = await asyncio.to_thread(writer_in_use, saved["thread_id"])
@@ -323,7 +323,7 @@ LOCKED_PC = ("🔒 O PC mantém a trava de escrita. Isso pode acontecer mesmo co
 
 async def attempt(forum, owner, key, topic, version, row):
     args = forum, owner, key, topic, version
-    if forum.desktop.running or forum.desktop.outbox.busy():
+    if forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]):
         return "⏳ Aguarde o envio atual do bot.", False
     try:
         if await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"]):

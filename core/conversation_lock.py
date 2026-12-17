@@ -62,7 +62,25 @@ def _validated_build(item):
     return _build(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 
 
+class ClientCheckError(DesktopError):
+    """Código estável para o recibo, sem caminhos, argumentos ou saída do Windows."""
+    def __init__(self, stage, message=_UNVERIFIED):
+        super().__init__(message)
+        self.stage = stage
+
+
 def check_clients(child):
+    # Processos breves podem sair entre a enumeração WMI e a leitura do caminho.
+    # Repetir somente a amostragem, nunca o turno ou a validação de um binário desconhecido.
+    for attempt in range(2):
+        try:
+            return _inventory(child)
+        except ClientCheckError as exc:
+            if attempt or exc.stage not in ("client_inventory", "client_path"):
+                raise
+
+
+def _inventory(child):
     if os.name != "nt":
         raise DesktopError(_UNVERIFIED)
     try:
@@ -74,14 +92,20 @@ def check_clients(child):
             creationflags=subprocess.CREATE_NO_WINDOW, check=True)
         paths = json.loads(result.stdout)
         if not isinstance(paths, list) or not paths:
-            raise DesktopError(_UNVERIFIED)
+            raise ClientCheckError("client_inventory")
         # Pode haver várias instalações locais do daemon, cada uma com seu binário.
         with ThreadPoolExecutor(max_workers=3) as pool:
             if not all(pool.map(_validated_build, paths)):
-                raise DesktopError("Há uma versão do Codex ainda não validada para envio. "
+                raise ClientCheckError("client_version", "Há uma versão do Codex ainda não validada para envio. "
                                    "Use a leitura e confira a compatibilidade no PC.")
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
-        raise DesktopError(_UNVERIFIED) from None
+    except subprocess.CalledProcessError as exc:
+        raise ClientCheckError({2: "client_exit", 3: "client_path"}.get(exc.returncode, "client_inventory")) from None
+    except subprocess.TimeoutExpired:
+        raise ClientCheckError("client_timeout") from None
+    except OSError:
+        raise ClientCheckError("client_io") from None
+    except (subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        raise ClientCheckError("client_inventory") from None
 
 
 def _directory(path):

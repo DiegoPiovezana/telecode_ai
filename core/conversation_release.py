@@ -85,7 +85,7 @@ def _check_pending(tid):
         raise DesktopError(instructions(ACTIVE))
 
 
-def check_idle_receipt(tid, path):
+def check_idle_receipt(tid, path, *, locked=True):
     """Só para baixa local de interrupção. Não concede escrita nem altera vínculos."""
     from core.lock_diagnostics import holder
     home = Path.home() / ".codex"
@@ -93,7 +93,7 @@ def check_idle_receipt(tid, path):
         row = _query(home, "state_5.sqlite", """
             SELECT rollout_path FROM threads WHERE id=:tid AND archived=0 AND daybreak_enabled=0
         """, tid)
-        if not row or not Path(row[0]).samefile(path) or holder(home, tid) != "Codex Desktop":
+        if not row or not Path(row[0]).samefile(path) or (locked and holder(home, tid) != "Codex Desktop"):
             raise DesktopError("Não foi possível confirmar a sessão ociosa no Desktop. Confira /status.")
         _check_pending(tid)
     except (OSError, sqlite3.Error, TypeError, ValueError, AttributeError) as exc:
@@ -126,7 +126,7 @@ def _check_access(service, owner, view):
             or not canonical_id(view.thread_id) or view.availability != "busy" or not view.writer_locked
             or view.method or view.status not in (("notLoaded", "completed"), ("idle", "completed"))):
         raise DesktopError(f"Abra o turno concluído mais recente com {command_ref('refresh')}.")
-    if service.running or service.outbox.busy():
+    if service.running or service.outbox.pending(view.thread_id):
         raise DesktopError("Há um envio em acompanhamento. Confira /status.")
     if service.route:
         service._check(owner, service.route)

@@ -178,6 +178,8 @@ class Topic:
         body = pages[index]
         state = "🟢 Disponível" if self.view.method == "turn/start" else (
             "🔒 Em uso no PC" if self.view.availability == "busy" else "⚪ Leitura")
+        if self.service.outbox.pending(self.tid):
+            state = "🔒 Recibo pendente · confira /status"
         header = (f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{state}\n"
                   f"📖 {'Histórico' if cursor else 'Último turno'} · {index + 1}/{len(pages)}")
         buttons = []
@@ -217,9 +219,17 @@ class Topic:
         if not self.service.running:
             await self.read()
         state, answer = await self.service.status(self.owner, self.tid)
+        if state == "interrupted":
+            await self.read()
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n📊 Limites da conta\n{details}"
+        if self.service.outbox.pending(self.tid):
+            availability = "🔒 Envio pendente nesta conversa"
+        elif self.view.method == "turn/start" and not self.service.running:
+            availability = "🟢 Conversa livre"
+        else:
+            availability = "🔒 Envio indisponível no momento"
+        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{availability}\n\n📨 {STATUS[state]}\n\n📊 Limites da conta\n{details}"
         if self.service.desktop_mode:
             text = f"🖥 Integrado ao Desktop · {command_ref('mode')}\n" + text
         if self.view.availability == "busy":
@@ -229,10 +239,11 @@ class Topic:
         await self.post(text + "\n\n" + status_metrics(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
-        if not self.pending and state in ("completed", "failed", "interrupted") and self.validate().get("priority"):
+        if not self.pending and state in ("completed", "failed") and self.validate().get("priority"):
             selected = await self.prioritize(after_reply=True)
             if selected is not self:
-                return await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
+                await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
+                return
         await self.pin(limits.remaining if limits else (None, None))
         if not self.service.running:
             from bot.topic_receipt import offer
@@ -287,7 +298,7 @@ class Topic:
         if not text.strip():
             return
         await self.read()
-        if self.view.method != "turn/start" or self.service.outbox.busy() or self.service.running:
+        if self.view.method != "turn/start" or self.service.outbox.pending(self.tid) or self.service.running:
             return await self.hold(text, message.message_id, delivery, busy=self.view.availability == "busy")
         selected = await self.prioritize()
         await selected.confirm(text, message.message_id, changed=selected is not self, delivery=delivery)
@@ -357,7 +368,7 @@ class Topic:
                 client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
             except ConversationBusy:
                 # O executor só devolve ConversationBusy antes de tentar turn/start.
-                if self.interaction != interaction or self.pending or self.service.outbox.busy():
+                if self.interaction != interaction or self.pending or self.service.outbox.pending(self.tid):
                     raise
                 await self.progress(mid, "🔒 O PC assumiu a conversa antes do envio. Nada enviado.")
                 if source is None:
@@ -379,7 +390,10 @@ class Topic:
                 await asyncio.shield(running[1])
             await self.guard()
             await self.read()
+            pending_receipt = self.service.outbox.pending(self.tid)
             state, answer = await self.service.status(self.owner, self.tid, client)
+            if state == "interrupted":
+                await self.read()
             from bot.prompt_panel import meter_for
             from bot.live_progress import receipt
             meter = meter_for(self.service, client)
@@ -389,6 +403,10 @@ class Topic:
             self.forum.indicators.touch(self.topic)
             heading = result_heading(state, answer)
             note = delivery.report(route.title)
+            if state == "interrupted" and pending_receipt and pending_receipt.client_id == client:
+                from bot.topic_receipt import STAGES
+                if pending_receipt.state in STAGES:
+                    note += "\nÚltima verificação · " + STAGES[pending_receipt.state]
             if state != "completed" or not answer:
                 note += "\n" + instructions(STATUS[state])
             else:
@@ -397,15 +415,15 @@ class Topic:
                 await self.progress(mid, *receipt(meter, heading, note))
             except Exception:
                 logger.warning("Não foi possível encerrar o painel do tópico.")
-            if state in ("uncertain", "unknown") and self.interaction == interaction:
+            if state in ("uncertain", "unknown", "interrupted") and self.interaction == interaction:
                 from bot.topic_receipt import offer
                 await offer(self, state)
             if answer:
                 await self.answer(answer)
             context.bot_data.pop("account_display", None)
             selected = self
-            if (self.interaction == interaction and self.validate().get("priority")
-                    and not self.pending and not self.service.outbox.busy()
+            if (state != "interrupted" and self.interaction == interaction and self.validate().get("priority")
+                    and not self.pending and not self.service.outbox.pending(self.tid)
                     and not self.service.running):
                 try:
                     selected = await self.prioritize(after_reply=True)
@@ -424,8 +442,7 @@ class Topic:
                 except Exception:
                     logger.warning("Não foi possível encerrar o indicador de execução do tópico.")
             if self.scope == self.forum.scope:
-                await self.forum.private(self.owner,
-                    f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e {command_ref('refresh')} antes de repetir o pedido.")
+                await self.forum.topic_notice(self.owner, self, "O bot não confirmou o resultado do envio.")
 
     async def watch_release(self):
         from bot.topic_release import assist_keys
@@ -455,7 +472,7 @@ class Topic:
             if self.stop_short_watch:
                 return
             await self.pin()
-            if self.view.method == "turn/start" and not self.service.outbox.busy():
+            if self.view.method == "turn/start" and not self.service.outbox.pending(self.tid):
                 await self.post("🟢 Conversa livre no PC. Confira o saldo no fixado antes de enviar.")
             elif self.view.availability == "busy":
                 await self.post(await self.blocked(watching=True))
@@ -526,7 +543,7 @@ class Topic:
                 await self.read()
                 if (view != self.view or view.preference != self.view.preference
                         or view.model_pair != self.view.model_pair or view.desktop_access != self.view.desktop_access
-                        or self.service.outbox.busy() or self.service.running):
+                        or self.service.outbox.pending(self.tid) or self.service.running):
                     await self.progress(mid, "🔄 Conversa alterada. Nada enviado. Revise a nova confirmação.")
                     return await self.draft(original, delivery)
                 selected = await self.prioritize()

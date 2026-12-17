@@ -141,7 +141,7 @@ async def handle_release(forum, owner, group, topic, query, message):
             return await post(f"🔒 O último turno mudou. Confira {command_ref('refresh')} antes de enviar.")
         session.use(service.route, service.session, view, title)
         await session.pin(force=True)
-        if view.method == "turn/start" and view.availability == "available" and not service.outbox.busy():
+        if view.method == "turn/start" and view.availability == "available" and not service.outbox.pending(view.thread_id):
             return await session.post("🟢 Conversa disponível\n\nConfira a conta e o saldo no fixado. "
                                       "Digite sua mensagem para iniciar um novo envio.")
         return await session.post(f"🔒 A conversa mudou ou continua ocupada. Confira {command_ref('refresh')} antes de enviar.")
