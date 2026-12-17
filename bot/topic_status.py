@@ -7,6 +7,7 @@ from telegram.error import BadRequest, RetryAfter
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
 from bot.selection import account_proof
+from bot.topic_icons import Catalog, mode
 from core import security
 from core.conversation_lock import writer_in_use
 from core.desktop_rpc import DesktopError
@@ -54,6 +55,7 @@ def desktop_event(monitor, tid, tag, since):
 class TopicStatus:
     def __init__(self):
         self.lock = asyncio.Lock()
+        self.catalog = Catalog()
         self.clear()
 
     def clear(self):
@@ -111,19 +113,24 @@ class TopicStatus:
             return "🟢"
         return "⚪"
 
-    async def edit(self, forum, owner, group, topic, row, base, icon, *, session=None):
-        """Atualiza apenas o nome. Mantém o ícone nativo do Telegram."""
+    async def edit(self, forum, owner, group, topic, row, base, prefix, *, target_icon=None, session=None):
+        """Uma única edição, omitindo nome e ícone quando não precisam mudar."""
         from bot.forum import title_hash
         from bot.topic_directory import seal
         number = str(topic)
-        if (topic <= 1 or group.get("plain") or group.get("migration") or not base
+        if (topic <= 1 or group.get("plain") or group.get("migration")
                 or time.monotonic() < max(self.pause, self.retry.get(topic, 0))):
             return
-        check_visible(base)
-        name = f"{icon} {base}" if icon else base
-        if len(name.encode("utf-16-le")) > 256:
-            name, icon = base, ""
-        if not session and row.get("indicator", "") == icon:
+        changes = {}
+        if base and (session or prefix != row.get("indicator", "")):
+            check_visible(base)
+            name = f"{prefix} {base}" if prefix else base
+            if len(name.encode("utf-16-le")) > 256:
+                name, prefix = base, ""
+            changes["name"] = name
+        if target_icon is not None:
+            changes["icon_custom_emoji_id"] = target_icon
+        if not changes:
             return
         async with self.lock:
             security.policy.require()
@@ -144,36 +151,50 @@ class TopicStatus:
                 return
             if session:
                 session.validate()
-            elif icon and row["saved"]["account"] not in routes(forum, owner):
-                return
+            elif prefix or target_icon not in (None, row.get("original_icon")):
+                if not prefs.get("auto_restore", True) or row["saved"]["account"] not in routes(forum, owner):
+                    return
             security.policy.require()
+            if target_icon is not None and not row.get("icon_uncertain"):
+                # Persistir a intenção antes da API. Uma queda pode ocultar uma edição já aplicada.
+                row = dict(row, icon_uncertain=True)
+                forum.save(owner, dict(current, topics={**current["topics"], number: row}))
             try:
-                await forum.bot.edit_forum_topic(chat_id=current["chat"], message_thread_id=topic, name=name)
+                await forum.bot.edit_forum_topic(chat_id=current["chat"], message_thread_id=topic, **changes)
             except RetryAfter as exc:
                 self.defer(exc)
                 return
             except BadRequest as exc:
-                if "not modified" not in str(exc).lower():
+                if "not modified" not in str(exc).lower().replace("_", " "):
                     self.retry[topic] = time.monotonic() + 300
-                    logger.warning("Telegram recusou a atualização do nome do tópico.")
+                    logger.warning("Telegram recusou a atualização do tópico.")
                     return
             except Exception as exc:
                 self.retry[topic] = time.monotonic() + 30
-                logger.warning("Nome do tópico pendente (%s)", type(exc).__name__)
+                logger.warning("Atualização do tópico pendente (%s)", type(exc).__name__)
                 return
             latest = forum.binding(owner, group["key"])
             live = latest["topics"].get(number)
-            if not live or live["version"] != row["version"] or live.get("name_box") != row.get("name_box"):
+            if not live or any(live.get(field) != row.get(field) for field in
+                               ("version", "name_box", "original_icon", "applied_icon", "icon_uncertain")):
                 return
             updated = dict(live)
             if session:
                 updated.update(title_hash=title_hash(base), name_box=seal(base), from_codex=False)
-            if icon:
-                updated["indicator"] = icon
-            else:
-                updated.pop("indicator", None)
+            if "name" in changes:
+                if prefix:
+                    updated["indicator"] = prefix
+                else:
+                    updated.pop("indicator", None)
+            if target_icon is not None:
+                updated.pop("icon_uncertain", None)
+                if target_icon == row["original_icon"]:
+                    updated.pop("applied_icon", None)
+                else:
+                    updated["applied_icon"] = target_icon
             forum.save(owner, dict(latest, topics={**latest["topics"], number: updated}))
-            forum.topic_names[topic] = base
+            if "name" in changes:
+                forum.topic_names[topic] = base
             self.retry.pop(topic, None)
 
     async def step(self, forum, owner, monitor=None):
@@ -181,11 +202,21 @@ class TopicStatus:
         group = forum.load(owner)
         if not group or group.get("plain") or group.get("migration") or time.monotonic() < self.pause:
             return
-        enabled = group.get("indicators", True)
+        # Sem persistência do vínculo, o original não sobreviveria a um reinício.
+        style = mode(group) if preferences(forum.gate, owner, forum.scope).get("auto_restore", True) else "off"
+        enabled = style != "off"
         topics = {int(k): v for k, v in group["topics"].items()
-                  if int(k) > 1 and int(k) in forum.topic_names and (enabled or v.get("indicator"))}
+                  if int(k) > 1 and (v.get("indicator") or "applied_icon" in v or v.get("icon_uncertain")
+                                     or style == "title" and int(k) in forum.topic_names
+                                     or style == "icon" and "original_icon" in v)}
         if not topics:
             return
+        if style == "icon":
+            try:
+                await self.catalog.refresh(forum.bot)
+            except RetryAfter as exc:
+                self.defer(exc)
+                return
         tags = routes(forum, owner) if enabled else {}
         if monitor and (monitor.binding != (owner, forum.scope) or monitor.service.project != forum.desktop.project):
             monitor = None
@@ -210,14 +241,18 @@ class TopicStatus:
             if not row or time.monotonic() < self.retry.get(topic, 0):
                 continue
             tag = tags.get(row["saved"]["account"])
-            if enabled and not tag:
-                continue
-            icon = await self.symbol(forum, topic, row, tag, monitor) if enabled else ""
             base = forum.topic_names.get(topic)
-            if icon and base and len((icon + " " + base).encode("utf-16-le")) > 256:
-                icon = ""
-            if row.get("indicator", "") != icon:
-                await self.edit(forum, owner, group, topic, row, base, icon)
+            active_style = style if tag else "off"
+            if (active_style == "icon" and not self.catalog.restorable(row)
+                    and not row.get("indicator")):
+                continue
+            symbol = await self.symbol(forum, topic, row, tag, monitor) if enabled and tag else ""
+            prefix = symbol if active_style == "title" else ""
+            if prefix and base and len((prefix + " " + base).encode("utf-16-le")) > 256:
+                prefix = ""
+            target = self.catalog.target(row, active_style, symbol)
+            if target is not None or (base and row.get("indicator", "") != prefix):
+                await self.edit(forum, owner, group, topic, row, base, prefix, target_icon=target)
                 return
 
 

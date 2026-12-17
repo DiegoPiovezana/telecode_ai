@@ -173,6 +173,11 @@ async def manage_link(forum, update, context, key, selection, topic, version, la
         buttons.append(("👤 Atualizar conta", ("topics_preview", key, topic, version)))
     else:
         lines.append(f"Para atualizar a conta, escolha o perfil em {command_ref('accounts')} e abra esta conversa em {command_ref('chats')}.")
+    from bot.topic_icons import mode
+    if topic > 1 and "original_icon" not in row and mode(forum.group) == "icon":
+        lines += ["", "🛡 Ícone original desconhecido. A edição automática está pausada neste tópico."]
+        buttons.append(("🎨 Registrar balão padrão", ("topics_balloon", key, topic, version,
+                                                       forum.group.get("indicator_revision"))))
     buttons += [("🔓 Desvincular tópico", ("topics_remove", key, topic, version)),
                 ("↩️ Voltar aos vínculos", ("topics_dir_manage", key, selection)),
                 ("↩️ Voltar à lista", ("topics_dir_list", key, selection))]

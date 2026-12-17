@@ -170,7 +170,7 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         panel = await self.call("panel")
         with self.assertRaises(admin.PanelError):
             await self.call("remove", panel)
-        group["topics"]["6"]["indicator"] = "🔒"
+        group["topics"]["6"].update(indicator="🔒", applied_icon="80", icon_uncertain=True)
         save_forum(self.gate, 42, self.scope, group, expected=group["key"])
         self.assertEqual(panel["revision"], (await self.call("panel"))["revision"])
         await self.call("detach", panel, "4")

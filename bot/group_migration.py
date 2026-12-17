@@ -234,7 +234,8 @@ async def apply(forum, owner, context, number, expected, saved, title):
             except Exception:
                 raise DesktopError(f"Criação incerta. Confira o grupo e abra {command_ref('topics')} antes de repetir.") from None
             from bot.topic_directory import seal
-            row.update(title_hash=title_hash(title), name_box=seal(title))
+            from bot.topic_icons import original
+            row.update(title_hash=title_hash(title), name_box=seal(title), original_icon=original(created))
             if await destination(forum, owner, group["migration"]["token"]) != (group, dest, name, plain):
                 raise DesktopError(instructions(STALE))
             idle(service, context)
@@ -243,8 +244,9 @@ async def apply(forum, owner, context, number, expected, saved, title):
         topics[str(num)] = row
     new = dict(chat=dest, project=group["project"], path=str(service.project), plain=plain,
                key=secrets.token_hex(12), topics=topics, since=int(time.time()), sync="assist")
-    if "indicators" in group:
-        new["indicators"] = group["indicators"]
+    for field in ("indicators", "indicator_mode"):
+        if field in group:
+            new[field] = group[field]
     if not plain and saved:
         new["sync_account"] = dict(saved, thread_id=None, tree=None)
     if forum.load(owner) != group or project_key(service.project) != group["project"]:
@@ -261,6 +263,7 @@ async def apply(forum, owner, context, number, expected, saved, title):
     root.focus = dest
     forum.sessions.clear()
     forum.topic_names.clear()
+    forum.topic_icons.clear()
     forum.indicators.clear()
     forum.linked_titles.clear()
     if not plain and saved:

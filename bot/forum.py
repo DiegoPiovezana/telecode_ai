@@ -15,6 +15,7 @@ from bot.desktop_ui import CHATS, HOME, send_panel, styled
 from bot.selection import account_proof, snapshot
 from bot.telegram_rich import content, send_rich
 from bot.topic import Topic
+from bot import topic_icons
 from bot.group_commands import register, unregister
 from bot.i18n import select_language, GROUP_COMMANDS, canonical, help_text, locale, preference
 from core import security
@@ -117,6 +118,7 @@ class Forum:
         from bot.topic_status import TopicStatus
         self.indicators = TopicStatus()
         self.topic_names = {}
+        self.topic_icons = {}
         self.linked_titles = {}
         self.recovery_due = {}
         self.release_watches = {}
@@ -141,6 +143,7 @@ class Forum:
         self.release_requests.clear()
         self.offers.clear()
         self.topic_names.clear()
+        self.topic_icons.clear()
         self.linked_titles.clear()
         self.focus = None
         self.group = self.scope = self.request = None
@@ -193,9 +196,25 @@ class Forum:
         self.request = None
         self.offers.clear()
         self.topic_names.clear()
+        self.topic_icons.clear()
         self.linked_titles.clear()
         self.indicators.clear()
         self.save(owner, None)
+
+    def remember_icon(self, owner, topic, event):
+        if not topic or topic <= 1:
+            return
+        identifier = topic_icons.original(event)
+        group = self.load(owner)
+        row = group["topics"].get(str(topic))
+        if row:
+            updated = dict(row, original_icon=identifier)
+            updated.pop("applied_icon", None)
+            updated.pop("icon_uncertain", None)
+            self.save(owner, dict(group, topics={**group["topics"], str(topic): updated}))
+            self.indicators.touch(topic)
+        else:
+            self.topic_icons[topic] = identifier
 
     def remember_name(self, owner, topic, name, *, edited=False):
         from bot.topic_directory import original_name, seal
@@ -438,7 +457,11 @@ class Forum:
             from bot.topic_directory import seal
             actual = title if created_here else self.topic_names.get(topic)
             row.update(name_box=seal(actual, exact=True) if actual else seal(title), from_codex=not actual)
-            for field in ("indicator", "custom_name"):
+            if created_here:
+                row["original_icon"] = topic_icons.original(created)
+            elif topic in self.topic_icons:
+                row["original_icon"] = self.topic_icons[topic]
+            for field in ("indicator", "custom_name", "original_icon", "applied_icon", "icon_uncertain"):
                 if old and field in old:
                     row[field] = old[field]
             if not created_here and actual and not (old or {}).get("title_hash"):
@@ -452,6 +475,7 @@ class Forum:
         self.save(owner, dict(group, topics={**topics, str(topic): row}, origins=reservations,
                               uncertain=[tid for tid in group.get("uncertain", []) if tid != view.thread_id]))
         self.offers.pop(topic, None)
+        self.topic_icons.pop(topic, None)
         if created_here and not group.get("plain"):
             self.topic_names[topic] = title
         if recovery:
@@ -504,6 +528,7 @@ class Forum:
                         child.reset()
                         del self.children[cid]
                 self.children[chat] = Forum(self.bot, self.desktop, chat)
+                self.children[chat].indicators.catalog = self.indicators.catalog
             return self.children[chat]
         project = self.desktop.project
         if saved["project"] != project_key(project):
@@ -516,6 +541,7 @@ class Forum:
                 service = self.desktop.topic_session(None)
                 service.project = project
             self.children[chat] = Forum(self.bot, service, chat)
+            self.children[chat].indicators.catalog = self.indicators.catalog
         return self.children[chat]
 
     async def menu(self, update, context, action="topics", *args):
@@ -571,17 +597,36 @@ class Forum:
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
-        if action == "topics_indicators":
-            expected, revision, enable = args
+        if action in ("topics_balloon", "topics_balloon_apply"):
+            expected, topic, version, revision = args
             group = await self.check(owner, expected)
-            if (group.get("plain") or revision != group.get("indicator_revision")
-                    or enable == group.get("indicators", True)):
+            row = self.binding(owner, expected, topic, version)
+            if (topic <= 1 or group.get("plain") or "original_icon" in row or topic_icons.mode(group) != "icon"
+                    or group.get("indicator_revision") != revision):
                 raise DesktopError(instructions(STALE))
-            group = dict(group, indicators=enable, indicator_revision=secrets.token_hex(12))
-            self.save(owner, group)
-            notice = ("🟢 Atualizando os nomes aos poucos." if enable else
-                      "🏷 Removendo os indicadores aos poucos. Os títulos serão mantidos.")
-            action, args = "topics_admin", (expected,)
+            if action == "topics_balloon":
+                return await panel(update, context,
+                    f"🎨 {self.topic_name(topic)}\n🗂 {self.group_name}\n\n"
+                    "O tópico usa o balão colorido padrão, sem emoji?\n\n"
+                    "Confirme somente se o balão estiver visível. Se houver um emoji, edite o ícone no Telegram "
+                    "com o bot ligado para registrar o original. Uma confirmação incorreta pode apagá-lo.",
+                    [("✅ Sim, usa o balão padrão", ("topics_balloon_apply", *args)), TOPICS])
+            self.remember_icon(owner, topic, None)
+            return await panel(update, context, "✅ Balão original registrado. O status será atualizado em breve.", [TOPICS])
+        if action in ("topics_indicator_menu", "topics_indicators"):
+            group = await self.check(owner, args[0])
+            if group.get("plain"):
+                raise DesktopError(instructions(STALE))
+            if action == "topics_indicators":
+                _, revision, choice = args
+                if (revision != group.get("indicator_revision") or choice not in topic_icons.MODES
+                        or choice == topic_icons.mode(group)):
+                    raise DesktopError(instructions(STALE))
+                group = dict(group, indicators=choice != "off", indicator_mode=choice,
+                             indicator_revision=secrets.token_hex(12))
+                self.save(owner, group)
+                notice = "✅ Preferência salva para este grupo."
+            return await topic_icons.settings(self, update, context, group, notice)
         if action in ("topics_copy", "topics_copy_apply"):
             if security.policy.level:
                 raise DesktopError("Cópia protegida pela Central de Segurança no Windows.")
@@ -715,17 +760,12 @@ class Forum:
                     if job.get("reason"):
                         lines.append(job["reason"])
         if admin and not plain:
-            indicators = group.get("indicators", True)
-            lines += ["", "🏷 Status no nome · " + ("Ativado" if indicators else "Desativado")]
-            if indicators:
-                lines += ["🟢 Disponível  ·  ⚙️ Executando", "🟡 Pergunta  ·  🟠 Aprovação",
-                          "🔒 Em uso no PC  ·  ✅ Concluída", "🔴 Limite ou falha  ·  ⚪ A verificar"]
+            style = topic_icons.MODES[topic_icons.mode(group)]
             buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
                             ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
                             ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
                              ("topics_import", key)),
-                            ("🏷 Desativar status no nome" if indicators else "🏷 Ativar status no nome",
-                             ("topics_indicators", key, group.get("indicator_revision"), not indicators)),
+                            ("🎨 Status · " + style, ("topics_indicator_menu", key)),
                             ("📚 Históricos e nomes", ("topics_history", key)),
                             ("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key))),
                             ("🛡 Segurança do grupo", ("topics_safety", key))])
@@ -889,9 +929,13 @@ class Forum:
                     and topic not in self.topic_names
                     and not group["topics"].get(str(topic), {}).get("custom_name")):
                 self.remember_name(owner, topic, origin.name)
+            if edited and topic and getattr(edited, "icon_custom_emoji_id", None) is not None:
+                self.remember_icon(owner, topic, edited)
             if edited and topic and getattr(edited, "name", None):
                 self.remember_name(owner, topic, edited.name, edited=True)
             if created and message.from_user and message.from_user.id == owner:
+                if str(topic or message.message_id) not in group["topics"]:
+                    self.remember_icon(owner, topic or message.message_id, created)
                 self.remember_name(owner, topic or message.message_id, created.name)
                 from bot.topic_origin import incoming
                 return await incoming(self, owner, topic or message.message_id, created.name)

@@ -38,6 +38,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             user=NS(id=uid), status="creator" if uid == 42 else "administrator",
             can_manage_topics=True, can_pin_messages=True)
         self.bot.create_forum_topic.return_value = NS(message_thread_id=12)
+        self.bot.get_forum_topic_icon_stickers.return_value = [
+            NS(emoji=e, custom_emoji_id=str(i), is_animated=True, is_video=False)
+            for i, e in enumerate(("💬", "⚡️", "❓", "✍️", "💻", "❗️", "✅", "🔎", "☕️"), 1)]
         self.pc = self.enterContext(patch("bot.forum.confirm_at_pc", return_value=True))
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
         self.sent = {}
@@ -112,8 +115,160 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
         return self.forum.sessions[12]
 
+    async def indicator_mode(self, choice):
+        from bot.topic_icons import MODES, mode
+        page = await self.group_settings(section="🎨 Status · " + MODES[mode(self.forum.group)])
+        return await self.click(self.keys(page)[MODES[choice]])
+
+    async def test_icon_catalog_prefers_animated_and_normalizes_variation_selectors(self):
+        from bot.topic_icons import Catalog
+        catalog = Catalog()
+        catalog.load([NS(emoji="⚡", custom_emoji_id="10", is_animated=False, is_video=False),
+                      NS(emoji="⚡️", custom_emoji_id="20", is_animated=True, is_video=False),
+                      NS(emoji="💻", custom_emoji_id="21", is_animated=False, is_video=False)])
+        self.assertEqual(catalog.selected, {"⚙️": ("⚡", "20"), "🔒": ("💻", "21")})
+        self.assertIsNone(catalog.target({}, "icon", "⚙️"))
+        self.assertIsNone(catalog.target({"original_icon": "999"}, "icon", "⚙️"))
+        self.assertIsNone(catalog.target({"original_icon": ""}, "icon", "🟠"))
+        self.assertEqual(catalog.target({"original_icon": "10"}, "icon", "⚙️"), "20")
+
+    async def test_icon_default_deduplicates_and_restores_balloon_after_restart(self):
+        from bot.topic_icons import mode
+        topic = await self.create()
+        await topic.pin((56, 20))
+        self.assertEqual(mode(self.forum.group), "icon")
+        with patch("bot.topic_status.writer_in_use", return_value=False):
+            await self.forum.indicators.step(self.forum, 42)
+            await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_once_with(chat_id=self.info.id, message_thread_id=12,
+                                                          icon_custom_emoji_id="1")
+        self.bot.get_forum_topic_icon_stickers.assert_awaited_once()
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        self.forum.load(42)
+        await self.indicator_mode("off")
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                     icon_custom_emoji_id="")
+        self.assertNotIn("applied_icon", self.forum.group["topics"]["12"])
+        self.assertEqual(self.forum.group["topics"]["12"]["original_icon"], "")
+
+    async def test_icon_native_title_native_atomic_and_custom_restore(self):
+        self.bot.create_forum_topic.return_value.icon_custom_emoji_id = "9"
+        await self.create()
+        with patch("bot.topic_status.writer_in_use", return_value=True):
+            await self.forum.indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["icon_custom_emoji_id"], "5")
+            await self.indicator_mode("title")
+            await self.forum.indicators.step(self.forum, 42)
+            self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                         name="🔒 Original", icon_custom_emoji_id="9")
+            page = await self.indicator_mode("icon")
+            self.assertIn("⚡  Executando", page.args[0])
+            await self.forum.indicators.step(self.forum, 42)
+            self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                         name="Original", icon_custom_emoji_id="5")
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 3)
+            await self.indicator_mode("off")
+            await self.forum.indicators.step(self.forum, 42)
+            self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                         icon_custom_emoji_id="9")
+
+    async def test_icon_preserves_external_changes_and_out_of_catalog_emoji(self):
+        await self.create()
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.reset_mock()
+        for uid in (900, 43, 42):
+            event = self.incoming(None, uid=uid)
+            event.message.forum_topic_edited = NS(icon_custom_emoji_id="999")
+            await self.dispatch_group(event)
+            original = self.forum.group["topics"]["12"]["original_icon"]
+            self.assertEqual(original, "999" if uid == 42 else "")
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_not_called()
+        event = self.incoming(None)
+        event.message.forum_topic_edited = NS(name="📁 Meu título", icon_custom_emoji_id="9")
+        await self.dispatch_group(event)
+        with patch("bot.topic_status.writer_in_use", return_value=True):
+            await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.forum.topic_name(12), "📁 Meu título")
+        self.assertNotIn("name", self.bot.edit_forum_topic.await_args.kwargs)
+        await self.indicator_mode("off")
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["icon_custom_emoji_id"], "9")
+
+    async def test_icon_uncertain_failure_recovered_without_catalog(self):
+        await self.create()
+        self.bot.edit_forum_topic.side_effect = NetworkError("offline")
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertTrue(self.forum.group["topics"]["12"]["icon_uncertain"])
+        self.bot.edit_forum_topic.side_effect = None
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        self.forum.load(42)
+        self.bot.get_forum_topic_icon_stickers.side_effect = NetworkError("offline")
+        await self.indicator_mode("off")
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                     icon_custom_emoji_id="")
+        self.assertNotIn("icon_uncertain", self.forum.group["topics"]["12"])
+
+    async def test_icon_legacy_unknown_waits_for_explicit_confirmation(self):
+        await self.create()
+        group = self.forum.group
+        row = dict(group["topics"]["12"])
+        del row["original_icon"]
+        self.forum.save(42, dict(group, topics={"12": row}))
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_not_called()
+        page = await self.command("/topicos")
+        choices = await self.click(self.keys(page)["🛠 Gerenciar vínculos"])
+        action = next(v for k, v in self.keys(choices).items() if k.startswith("💬 Original · "))
+        page = await self.click(action)
+        preview = await self.click(self.keys(page)["🎨 Registrar balão padrão"])
+        self.assertNotIn("original_icon", self.forum.group["topics"]["12"])
+        await self.click(self.keys(preview)["✅ Sim, usa o balão padrão"])
+        self.assertEqual(self.forum.group["topics"]["12"]["original_icon"], "")
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_once()
+
+    async def test_icon_pauses_without_persistence_and_restores_last_change(self):
+        from core.telegram_settings import save_selection
+        await self.create()
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_once()
+        save_selection(self.gate, 42, self.scope, None, enabled=False)
+        self.forum.pause_sync()
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_awaited_with(chat_id=self.info.id, message_thread_id=12,
+                                                     icon_custom_emoji_id="")
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
+        self.assertFalse(preferences(self.gate, 42, self.scope)["forum"]["topics"])
+
+    async def test_icon_old_mode_confirmation_rejected_after_switch(self):
+        await self.create()
+        key = self.forum.group["key"]
+        await self.indicator_mode("off")
+        with self.assertRaises(DesktopError):
+            await self.forum.menu(self.update, self.ctx, "topics_indicators", key, None, "title")
+        self.assertEqual(self.forum.group["indicator_mode"], "off")
+
+    async def test_icon_catalog_failure_and_unauthorized_group_do_not_write(self):
+        await self.create()
+        self.bot.get_forum_topic_icon_stickers.side_effect = NetworkError("offline")
+        await self.forum.indicators.step(self.forum, 42)
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.get_forum_topic_icon_stickers.assert_awaited_once()
+        self.bot.edit_forum_topic.assert_not_called()
+        self.forum.indicators.catalog.until = 0
+        self.bot.get_forum_topic_icon_stickers.side_effect = None
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_not_called()
+
     async def test_status_names_follow_lock_quota_and_finish_without_duplicate_edits(self):
         topic = await self.create()
+        await self.indicator_mode("title")
         indicators = self.forum.indicators
         await topic.pin((90, 60))
         with patch("bot.topic_status.writer_in_use", return_value=False) as writer:
@@ -142,6 +297,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         if os.name != "nt":
             self.skipTest("DPAPI do Windows")
         topic = await self.create()
+        await self.indicator_mode("title")
         update = self.incoming(None)
         update.message.forum_topic_edited = NS(name="✅ Minha  equipe")
         await self.dispatch_group(update)
@@ -151,9 +307,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🟢 ✅ Minha  equipe")
         self.assertNotIn("Minha", str(preferences(self.gate, 42, self.scope)))
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
-        page = await self.admin()
-        page = await self.click(self.keys(page)["🏷 Desativar status no nome"])
-        self.assertIn("🏷 Ativar status no nome", self.keys(page))
+        self.forum.load(42)
+        page = await self.indicator_mode("off")
+        self.assertIn("Emoji no título", self.keys(page))
         await self.forum.indicators.step(self.forum, 42)
         self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "✅ Minha  equipe")
         self.assertNotIn("indicator", self.forum.group["topics"]["12"])
@@ -161,12 +317,12 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.forum.indicators.step(self.forum, 42)
         self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
         self.assertFalse(self.forum.group["indicators"])
-        page = await self.admin()
-        await self.click(self.keys(page)["🏷 Ativar status no nome"])
+        await self.indicator_mode("title")
         self.assertTrue(self.forum.group["indicators"])
 
     async def test_status_does_not_edit_unknown_long_migrating_or_insecure_topics(self):
         await self.create()
+        await self.indicator_mode("title")
         indicators = self.forum.indicators
         self.forum.topic_names.clear()
         await indicators.step(self.forum, 42)
@@ -247,11 +403,12 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ApplicationHandlerStop):
                     await handlers[0].callback(tick, self.ctx)
         self.bot.edit_forum_topic.assert_awaited_once_with(
-            chat_id=self.info.id, message_thread_id=12, name="🔒 Original")
+            chat_id=self.info.id, message_thread_id=12, icon_custom_emoji_id="5")
         self.assertFalse(self.forum.children[-100999].group["indicators"])
 
     async def test_status_does_not_cancel_release_or_replace_original_user_emoji(self):
         await self.create()
+        await self.indicator_mode("title")
         self.forum.remember_name(42, 12, "🟢 Projeto", edited=True)
         self.forum.release_requests[12] = NS(request=NS(expires=time.monotonic()+90))
         await self.forum.indicators.step(self.forum, 42)
@@ -261,8 +418,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             await self.forum.indicators.step(self.forum, 42)
         self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🔒 🟢 Projeto")
         self.forum.remember_name(42, 12, "🔒 🟢 Meu projeto", edited=True)
-        page = await self.admin()
-        await self.click(self.keys(page)["🏷 Desativar status no nome"])
+        await self.indicator_mode("off")
         await self.forum.indicators.step(self.forum, 42)
         self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🟢 Meu projeto")
 

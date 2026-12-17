@@ -132,7 +132,8 @@ class Topic:
                 indicators.limits({self.service.route.tag: balances}, started)
             if row.get("title_hash") != title_hash(self.name) and self.follows_title(row):
                 group = self.forum.group
-                icon = row.get("indicator", "") if group.get("indicators", True) else ""
+                from bot.topic_icons import mode
+                icon = row.get("indicator", "") if mode(group) == "title" else ""
                 await indicators.edit(self.forum, self.owner, group, self.topic, row,
                                       title_forum(self.name), icon, session=self)
             locked, action = pin_state(self.service, self.view, self.service.route, balances, topic=True)

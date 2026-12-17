@@ -31,28 +31,41 @@ Durante a revisão, o bot mantém o cadastro anterior suspenso, descarta confirm
 
 Se a migração ficar pausada por falta de permissões, confira o aviso no privado. No grupo, toque no nome → Editar → Administradores → bot. Habilite as permissões indicadas, salve e toque em **Verificar permissões** no privado. A verificação periódica avisa quando o grupo estiver pronto. A migração continua exigindo confirmação.
 
-## Status no nome do tópico
+## Status dos tópicos
 
-No privado, abra **/topicos**, escolha o grupo e toque em **Administrar grupo → 🏷 Desativar status no nome**. Os indicadores começam ativos em cada grupo com tópicos. O mesmo botão permite reativá-los. A mudança é gradual e vale só para os vínculos desse grupo.
+No privado, abra **/topicos → Administrar grupo → 🎨 Status**. Confira o grupo e o modo atual. Os dois botões de escolha mostram as outras opções.
 
-| Exemplo na lista do Telegram | O que significa |
-| --- | --- |
-| 🟢 Ações simples | Última leitura disponível, saldo nas duas janelas e sem trava detectada. |
-| ⚙️ Ações simples | Execução identificada nessa conversa e conta. |
-| 🟡 Ações simples | Pergunta ou pedido de atenção detectado pelo monitor do Desktop. |
-| 🟠 Ações simples | Aprovação pendente. Confira a solicitação no PC ou no privado do bot. |
-| 🔒 Ações simples | Conversa em uso no PC. Consulte **/status** no tópico. |
-| 🔴 Ações simples | Limite esgotado ou falha identificada. |
-| ✅ Ações simples | Execução concluída. A próxima interação no tópico reavalia o estado. |
-| ⚪ Ações simples | Faltam dados recentes, há recibo a verificar ou o histórico ainda precisa de recuperação. |
+- **Ícone oficial** é o padrão. O bot usa o espaço do ícone do Telegram, deixando o título livre. Ele prioriza as animações disponíveis no [catálogo oficial](https://core.telegram.org/bots/api#getforumtopiciconstickers).
+- **Emoji no título** coloca o indicador no início do nome e devolve o ícone original.
+- **Desativado** remove os indicadores do bot. Quem já tinha desativado a versão anterior continua com essa opção.
 
-O bot usa o último saldo conhecido por até dez minutos e verifica a trava local sem abrir a conversa. A cobertura dos eventos do PC depende dos alertas do Desktop. O indicador é informativo. A confirmação e as verificações de conta, projeto, sessão, permissões e participantes continuam obrigatórias antes de enviar.
+| Ícone oficial | No título | Situação |
+| --- | --- | --- |
+| 💬 | 🟢 | Disponível na última leitura, com saldo nas duas janelas e sem trava detectada. |
+| ⚡ | ⚙️ | Execução identificada nessa conversa e conta. |
+| ❓ | 🟡 | Pergunta ou pedido de atenção detectado pelo monitor do Desktop. |
+| ✍️ | 🟠 | Aprovação pendente. Confira a solicitação no PC ou no privado do bot. |
+| 💻 | 🔒 | Conversa em uso no PC. Consulte **/status** no tópico. |
+| ❗ | 🔴 | Limite esgotado ou falha identificada. |
+| ✅ | ✅ | Execução concluída. A próxima interação no tópico reavalia o estado. |
+| 🔎 | ⚪ | Faltam dados recentes, há recibo a verificar ou o histórico precisa de recuperação. |
 
-O bot alterna entre os grupos, prioriza execuções e aplica no máximo uma mudança de status por ciclo de cinco segundos. Eventos curtos podem passar entre ciclos. O Telegram pode exibir um aviso de alteração do nome e pedir mais tempo entre edições.
+A legenda no painel acompanha o catálogo do Telegram. A reprodução de animações depende do cliente. A cobertura dos eventos do PC depende dos alertas do Desktop. O bot aproveita saldos de até dez minutos e verifica a trava local sem abrir a conversa. O indicador é informativo. As verificações de conta, projeto, sessão, permissões e participantes continuam obrigatórias.
 
-O [bot edita apenas o nome](https://core.telegram.org/bots/api#editforumtopic). Ele mantém o ícone nativo e guarda o título base protegido no Windows. Ao desativar, remove o prefixo que ele aplicou. Se você renomear um tópico, o novo título prevalece sobre o nome do Codex e o apelido da conta. Se ainda faltar o nome confirmado do Telegram ou o prefixo não couber, o bot deixa o título intacto. Para confirmar um título, edite o nome no Telegram com o bot ligado.
+### Como preservar o ícone original
 
-Para deixar o grupo sem indicadores antes de desvinculá-lo, desative a opção e aguarde a remoção dos prefixos. Depois de perder o acesso, o bot interrompe as edições.
+O bot registra o ícone ao criar um tópico ou ao receber a criação pelo dono. Também reconhece as [edições do ícone pelo dono](https://core.telegram.org/bots/api#forumtopicedited) enquanto está ligado. Salva o identificador junto ao vínculo protegido no PC. Ao mudar de modo, o bot [restaura o emoji ou remove o emoji de status](https://core.telegram.org/bots/api#editforumtopic) para voltar ao balão colorido.
+
+Em tópicos antigos, a API pode não informar o ícone atual. Se o bot desconhecer o original ou não puder restaurá-lo pelo catálogo, deixa o ícone intacto. Para registrar o original de um tópico antigo, confira primeiro o ícone no Telegram.
+
+- **Balão colorido sem emoji** — no privado, abra **/topicos → Gerenciar vínculos → escolha o tópico → Registrar balão padrão**. Confirme apenas se estiver vendo o balão. Uma confirmação incorreta pode substituir um emoji personalizado.
+- **Emoji personalizado** — com o bot ligado, edite o ícone no Telegram e selecione o emoji que deseja guardar como original. Se o Telegram não registrar uma edição ao escolher o mesmo ícone, desative o status, escolha outro ícone e volte ao desejado antes de reativar. Ícones fora do catálogo ficam preservados.
+
+Se você editar o ícone com o bot desligado, ele poderá desconhecer a mudança. Faça as edições com o bot ligado. No modo de título, o bot protege os nomes personalizados, remove apenas seu próprio prefixo e pula nomes sem espaço para o emoji.
+
+Se a retomada automática estiver desligada, o bot pausa os indicadores porque não poderá guardar o vínculo após reiniciar. Antes de desligar a retomada, desative o status e aguarde a restauração dos ícones.
+
+A atualização automática alterna entre os grupos, prioriza execuções e faz até uma edição por ciclo de cinco segundos. Eventos curtos podem passar entre ciclos. O Telegram pode exibir avisos de edição e pedir mais tempo entre alterações. Antes de desvincular um grupo ou tópico, desative o status e aguarde a restauração. Depois de perder o vínculo ou a permissão, o bot interrompe as edições.
 
 ## Encontrar um tópico vinculado
 

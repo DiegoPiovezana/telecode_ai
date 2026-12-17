@@ -75,8 +75,9 @@ async def manage(req):
     threshold = prefs.get("capacity_threshold", 0)
     # Uma troca de emoji não invalida o painel. Conta, sessão, versão e permissões continuam na prova.
     revision_group = group
-    if group and any("indicator" in row for row in topics.values()):
-        revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k != "indicator"}
+    transient = {"indicator", "applied_icon", "icon_uncertain"}
+    if group and any(transient.intersection(row) for row in topics.values()):
+        revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k not in transient}
                                              for num, row in topics.items()})
     cycle_on, hours, eligible, chosen, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,

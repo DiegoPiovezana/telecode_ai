@@ -85,7 +85,7 @@ Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
 ## Status dos tópicos
 
-Em **/topicos → Administrar grupo**, use **🏷 Desativar status no nome** ou **🏷 Ativar status no nome**. A preferência começa ativada por grupo. Veja a [legenda dos indicadores](TOPICOS.md#status-no-nome-do-tópico).
+No privado, abra **/topicos → Administrar grupo → 🎨 Status**. O padrão é **Ícone oficial** com preferência por animações. Também é possível escolher **Emoji no título** ou **Desativado** para cada grupo. Veja a [legenda e como registrar o ícone original de tópicos antigos](TOPICOS.md#status-dos-tópicos).
 
 ## Tópicos com envio bloqueado
 
