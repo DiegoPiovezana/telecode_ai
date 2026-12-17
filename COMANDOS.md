@@ -24,7 +24,7 @@
 | `/seguranca` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
 | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
-Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
+Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Depois da resposta automática, digite a próxima mensagem diretamente no privado ou no tópico. Se o bot oferecer **📝 Revisar rascunho**, aguarde a liberação e toque no botão para voltar à confirmação. O [rascunho](CONVERSAS.md#rascunho-e-troca-automática) expira em dez minutos. O bot não tenta reenviar automaticamente.
 
 Nos grupos autorizados, consulte as [sugestões de comandos](TOPICOS.md#sugestões-de-comandos). Use `/account` para a conta da conversa e `/accounts` no privado para a administração global.
 
@@ -46,11 +46,20 @@ O catálogo é consultado na conta escolhida. A oferta não garante acesso nem s
 
 ## Acompanhamento em tempo real
 
-No modo Desktop, ao confirmar um pedido pelo Telegram, acompanhe a mensagem de envio no privado ou no próprio tópico. O bot mostra o tempo, a atividade atual, as etapas recentes e o consumo confirmado. Toque em **💭 Resumo do Codex** para expandir a última seção pública disponível em itálico. A apresentação pode variar conforme o cliente. Se o modelo não fornecer um resumo ou o filtro de privacidade recusar o trecho, os demais indicadores continuam funcionando.
+O recibo identifica a **conta usada** e indica a troca automática quando o destino mudou. O tempo ao lado do título é o da medição. A **espera total** vai do recebimento do pedido pelo bot até a preparação do recibo e inclui verificações, tempo para confirmar, execução e consulta da resposta. Uma indicação de próxima conta vale para o próximo pedido.
+
+No detalhe dos tokens, a porcentagem em cache usa a entrada como base. Por exemplo, de 143.839 tokens de entrada, 143.810 em cache deixam 29 sem cache. A barra representa a ocupação do contexto da última chamada. Uma variação semanal indetectável pode refletir a precisão do indicador.
+
+No modo Desktop, a confirmação do pedido vira um painel no privado ou no tópico. A primeira linha mostra a atividade atual e o tempo decorrido. Logo abaixo, 👤 identifica a conta que recebeu o pedido pelo apelido e tipo. Sem apelido, aparece o número da conta e o tipo. O rodapé reúne modelo, esforço e até duas etapas anteriores. O bot verifica mudanças a cada três segundos. Depois de meio minuto, o relógio avança a cada 15 segundos, mas uma mudança de atividade ou de medição pode aparecer antes.
+
+- **💭 Resumo do Codex** abre a última seção pública completa e aprovada pelo filtro de privacidade. Quando outra seção fica pronta, o painel substitui a anterior. Textos parciais e raciocínio interno ficam de fora. Se não houver resumo disponível, o painel continua mostrando a atividade e o consumo.
+- **⚡ Total de tokens** abre entrada e saída. O cache já faz parte da entrada e os tokens de raciocínio já fazem parte da saída. Quando disponíveis, o bloco também mostra o contexto da última chamada e a variação semanal da conta. Essa variação pode incluir outras conversas da mesma conta. A medição pode chegar só no fim. A indicação de contagem parcial e o alerta de consumo alto ficam visíveis mesmo com o bloco fechado.
+
+O tamanho da fonte do rodapé e a apresentação dos blocos dependem do cliente do Telegram. Sem Rich Text, o bot usa citações expansíveis e itálico.
 
 Em **/menu → Permissões → Acompanhamento**, escolha **🙈 Ocultar resumos** para manter só os indicadores ou **⏸ Desativar acompanhamento** para parar as atualizações. Ambos vêm ativos no nível padrão. Níveis reforçados da Central de Segurança ocultam os resumos. Confira a opção antes de enviar. A filtragem reduz o risco de exposição, mas o texto pode mencionar o projeto e fica visível no Telegram enquanto publicado.
 
-O bot edita a confirmação ao encerrar o turno. A resposta automática chega separadamente. Se você escolheu consultar manualmente ou a edição falhar, confira **/status**. O Telecode não grava os resumos no histórico de consumo e não altera o contexto da conversa. Essas edições não apagam cópias nem garantem a remoção de uma prévia já enviada.
+Ao terminar, o bot retira o resumo e as etapas da confirmação. Os detalhes da medição continuam disponíveis no total de tokens. A resposta automática chega separadamente. Se você escolheu consultar manualmente ou a edição falhar, confira **/status**. O Telecode não grava os resumos no histórico de consumo e não altera o contexto da conversa. Essas edições não apagam cópias nem garantem a remoção de uma prévia já enviada.
 
 Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 

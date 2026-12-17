@@ -39,6 +39,7 @@ class Topic:
         self.watching = False
         self.stop_short_watch = False
         self.interaction = 0
+        self.automatic_from = None
 
     def use(self, route, session, view, name):
         self.service.route, self.service.session = route, session
@@ -247,6 +248,8 @@ class Topic:
         saved = snapshot(probe, self.owner, self.scope, view)
         updated = self.forum.set_priority(self.owner, self.key, self.topic, self.version, True, saved=saved, exhausted=exhausted)
         updated.use(route, probe.session, view, name)
+        if after_reply:
+            updated.automatic_from = self.service.route.title
         updated.next_auto, updated.pinned = self.next_auto, self.pinned
         try:
             await updated.pin(balances, automatic=after_reply)
@@ -254,23 +257,25 @@ class Topic:
             logger.warning("Fixado da nova conta pendente (%s)", type(exc).__name__)
         return updated
 
-    async def draft(self, message):
+    async def draft(self, message, delivery):
         text = check_visible(message.text)
         if not text.strip():
             return
         await self.read()
-        if not self.view.turn_id and self.view.method != "turn/start":
-            return await self.post("⏳ O Codex ainda está preparando a conversa. Aguarde a liberação, "
-                                   "confira /refresh e envie novamente. Nada foi enviado.")
-        if self.view.method != "turn/start" or self.service.outbox.busy():
-            keyboard = (quick_keys([[("🔔 Avisar quando livre", "notify:" + self.version)]], "topic")
-                        if self.view.availability == "busy" else None)
-            return await self.post("🔒 Nada enviado\n\nConfira a disponibilidade em /refresh e os envios em /status.",
-                                   keyboard=keyboard)
+        if self.view.method != "turn/start" or self.service.outbox.busy() or self.service.running:
+            nonce = secrets.token_hex(12)
+            buttons = [[("📝 Revisar rascunho", nonce + ":review"), ("Cancelar", nonce + ":cancel")]]
+            if self.view.availability == "busy":
+                buttons.append([("🔔 Avisar quando livre", "notify:" + self.version)])
+            mid = await self.post("🔒 Nada enviado\n\nAguarde a liberação e revise o rascunho. "
+                                  "Consulte envios pendentes em /status.",
+                                  keyboard=quick_keys(buttons, "topic"), reply=message.message_id)
+            self.keep(nonce, mid, None, text, message.message_id, delivery)
+            return
         selected = await self.prioritize()
-        await selected.confirm(text, message.message_id, changed=selected is not self)
+        await selected.confirm(text, message.message_id, changed=selected is not self, delivery=delivery)
 
-    async def confirm(self, text, source, *, changed):
+    async def confirm(self, text, source, *, changed, delivery):
         from core.prompt_usage import title
         from core.project_access import MODES, indicator
         notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
@@ -292,19 +297,24 @@ class Topic:
             "Mantenha a conversa livre no PC.",
             keyboard=quick_keys([[("✅ Enviar", nonce + ":send"), ("Cancelar", nonce + ":cancel")]], "topic"),
             reply=source)
-        self.pending = (nonce, mid, self.view, text, source, time.monotonic(),
-                        asyncio.get_running_loop().call_later(PAGE_TTL, self.clear))
+        self.keep(nonce, mid, self.view, text, source, delivery)
 
-    async def progress(self, mid, text):
+    def keep(self, nonce, mid, view, text, source, delivery):
+        self.clear()
+        self.pending = (nonce, mid, view, text, source, delivery,
+                        asyncio.get_running_loop().call_later(
+                            max(0, PAGE_TTL - (time.monotonic() - delivery.started)), self.clear))
+
+    async def progress(self, mid, text, body=None):
         await self.guard()
-        html = rich_content(text)
+        html = rich_content(text, body)
         if html:
             if await edit_rich_at(self.bot, self.chat, mid, html):
                 return
             await self.guard()
-        await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text))
+        await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text, body=body))
 
-    async def submit(self, view, text, mid, context, *, protected=False):
+    async def submit(self, view, text, mid, context, *, delivery, protected=False):
         from bot.desktop import STATUS
 
         try:
@@ -315,7 +325,7 @@ class Topic:
             client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
             running = self.service.running
             if running and running[0].client_id == client:
-                await self.progress(mid, "⏳ O Codex está respondendo. Acompanhe em /status.")
+                await self.progress(mid, f"⏳ O Codex está respondendo\n👤 {route.title}\n\nAcompanhe em /status.")
                 if self.last_pin and not running[1].done():
                     try:
                         await self.pin(self.last_balances)
@@ -329,10 +339,18 @@ class Topic:
             await self.read()
             state, answer = await self.service.status(self.owner, self.tid, client)
             from bot.prompt_panel import meter_for
+            from bot.live_progress import receipt
             meter = meter_for(self.service, client)
-            summary = "\n\n" + meter.text() if meter and (meter.previous or meter.live) else ""
+            if meter and meter.tid != self.tid:
+                meter = None
+            heading = "✅ Resposta recebida" if state == "completed" and answer else "📨 Situação do envio"
+            note = delivery.report(route.title)
+            if state != "completed" or not answer:
+                note += "\n" + STATUS[state]
+            else:
+                note += "\n🟢 Digite a próxima mensagem para revisar."
             try:
-                await self.progress(mid, "📨 " + STATUS[state] + summary)
+                await self.progress(mid, *receipt(meter, heading, note))
             except Exception:
                 logger.warning("Não foi possível encerrar o painel do tópico.")
             if answer:
@@ -349,8 +367,8 @@ class Topic:
             if selected is self:
                 await self.pin(automatic=True)
             else:
-                await selected.progress(mid, "📨 " + STATUS[state] + summary +
-                                        "\n\n⚡ Próximo pedido · " + selected.service.route.title)
+                notice = "⚡ Próximo pedido · " + selected.service.route.title
+                await selected.progress(mid, *receipt(meter, heading, "\n\n".join(filter(None, (note, notice)))))
         except Exception as exc:
             logger.warning("Envio do tópico interrompido (%s)", type(exc).__name__)
             if self.scope == self.forum.scope:
@@ -434,26 +452,33 @@ class Topic:
             await query.answer()
             return await (self.status() if data == "topic:status" else self.show())
         if self.pending and self.pending[1] == mid:
-            nonce, _, view, text, source, started, _ = self.pending
+            nonce, _, view, text, source, delivery, _ = self.pending
             self.clear()
             if data == f"topic:{nonce}:cancel":
                 await query.answer("Envio cancelado.")
                 await self.progress(mid, "🚫 Envio cancelado.")
                 return
             original = message.reply_to_message
-            if (data == f"topic:{nonce}:send" and time.monotonic() - started <= PAGE_TTL
+            action = "review" if view is None else "send"
+            if (data == f"topic:{nonce}:{action}" and time.monotonic() - delivery.started <= PAGE_TTL
                     and original and original.message_id == source and original.chat_id == self.chat
                     and (self.destination is None or original.message_thread_id == self.destination) and original.from_user
                     and original.from_user.id == self.owner and original.text == text):
                 await query.answer("Verificando a conversa…")
-                if view != self.view:
-                    return await self.progress(mid, "Conversa alterada. Nada enviado. Use /refresh.")
+                if view is None:
+                    return await self.draft(original, delivery)
+                await self.read()
+                if (view != self.view or view.preference != self.view.preference
+                        or view.model_pair != self.view.model_pair or view.desktop_access != self.view.desktop_access
+                        or self.service.outbox.busy() or self.service.running):
+                    await self.progress(mid, "🔄 Conversa alterada. Nada enviado. Revise a nova confirmação.")
+                    return await self.draft(original, delivery)
                 selected = await self.prioritize()
                 if selected is not self:
                     await selected.progress(mid, "⚡ Conta alterada. Nada enviado. Confirme a nova conta.")
-                    return await selected.confirm(text, source, changed=True)
+                    return await selected.confirm(text, source, changed=True, delivery=delivery)
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
-                track(context, self.submit(view, text, mid, context,
+                track(context, self.submit(view, text, mid, context, delivery=delivery,
                                            protected=bool(getattr(message, "has_protected_content", False))))
                 return
         if mid in self.navigation and isinstance(data, str):
@@ -470,6 +495,7 @@ class Topic:
         await query.answer("Botão expirado ou mensagem alterada. Use /refresh.", show_alert=True)
 
     async def handle(self, context, message, query, command):
+        started = time.monotonic()
         self.interaction += 1
         if query and (query.data or "").startswith("topic:acct:"):
             from bot.group_commands import account
@@ -499,4 +525,7 @@ class Topic:
             return await self.status()
         if command in ("/refresh", "/history"):
             return await self.show()
-        await self.draft(message)
+        from bot.turn_report import Delivery
+        delivery = Delivery(self.automatic_from or self.service.route.title, started)
+        self.automatic_from = None
+        await self.draft(message, delivery)

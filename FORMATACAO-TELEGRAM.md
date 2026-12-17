@@ -19,6 +19,12 @@ Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima aç
 
 Use o ponto médio (`·`) para relacionar valores curtos. Se a linha acumular assunto, estado, porcentagem, prazo e horário, divida-a. Evite alinhar colunas com espaços ou tabulações. Confira se nenhuma data, unidade ou porcentagem ficou solta na linha seguinte.
 
+## Acompanhamento de um pedido
+
+No [painel ao vivo](bot/live_progress.py), edite a confirmação original. Mostre a atividade atual e o relógio em negrito ou texto normal. Na linha seguinte, fora dos blocos recolhíveis, use 👤 e o título da conta confirmada para o pedido (`route.title`). A seleção atual pode ter mudado. Em [Rich Messages](https://core.telegram.org/bots/api#rich-message-formatting-options), use dois blocos independentes de detalhes fechados por padrão, com a última seção pública completa do resumo e a decomposição do total. O número e a indicação de medição parcial pertencem ao título do bloco de consumo. Mantenha avisos, erros e instruções de recuperação fora dos blocos.
+
+Use [rodapé](https://core.telegram.org/bots/api#inputrichblockfooter) para modelo, esforço e atividades anteriores. Como alternativa, use itálico e citações expansíveis com offsets UTF-16. Preserve as regras de privacidade, a conferência do destino e o intervalo de edição. Nunca envie fragmentos do resumo em formação. Remova o texto transitório no recibo e não deduza sucesso do encerramento da medição. Confira os dois formatos em [test_live_progress.py](tests/test_live_progress.py).
+
 ## Exemplo de painel com progresso
 
 O texto base também precisa funcionar quando a API recusar o Rich Text. Este exemplo usa os mesmos blocos na criação e na atualização do aviso.

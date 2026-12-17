@@ -226,9 +226,15 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             await self.callback(*await self.desktop_button())
             self.assertIn("desktop_mode", self.forum.group["topics"]["12"])
             self.writer.return_value = True
-            await self.group("busy")
+            busy = await self.group("busy")
             topic = self.forum.sessions[12]
-            self.assertIsNone(topic.pending)
+            nonce, mid, view, *_ = topic.pending
+            self.assertIsNone(view)
+            self.assertNotIn("✅ Enviar",
+                             [b.text for row in self.sent[mid]["reply_markup"].inline_keyboard for b in row])
+            await self.callback(mid, f"topic:{nonce}:send", busy)
+            self.b.start_turn.assert_not_called()
+            self.assertFalse(self.service.outbox.busy())
             self.writer.return_value = False
             msg = await self.group("texto original")
             nonce, mid, *_ = topic.pending
@@ -777,9 +783,16 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
     async def test_edited_draft_busy_head_change_and_duplicate_attempt(self):
         session = await self.create()
         self.writer.return_value = True
-        await self.group("aguarde")
-        self.assertIsNone(session.pending)
+        held = await self.group("aguarde")
+        nonce, mid, view, *_ = session.pending
+        self.assertIsNone(view)
         self.writer.return_value = False
+        await self.callback(mid, f"topic:{nonce}:review", held)
+        self.assertIsNotNone(session.pending[2])
+        self.assertEqual(session.pending[3], "aguarde")
+        self.b.start_turn.assert_not_called()
+        await self.callback(mid, f"topic:{nonce}:send", held)
+        self.b.start_turn.assert_not_called()
         for changed in ["edit", "turn", "cancel"]:
             original = await self.group("não enviar")
             nonce, mid, *_ = session.pending

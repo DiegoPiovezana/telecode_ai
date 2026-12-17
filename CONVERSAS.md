@@ -80,12 +80,19 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 ## Para enviar
 
 1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.
-2. Envie `/refresh` para ver o último turno. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
+2. Abra o último turno da conversa. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
 3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
 4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
-5. Após a resposta ou a conclusão confirmada em `/status`, retome a mesma conversa no PC. Quando voltar do PC para o Telegram, termine o turno, libere a conversa e use `/refresh`.
+5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/refresh** se quiser reler o último turno.
 
-Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. O bot não escolhe outra conta se faltar cota, houver recusa do Codex ou a sessão expirar.
+### Rascunho e troca automática
+
+- Se a conversa ficar ocupada, aguarde a liberação e toque em **📝 Revisar rascunho**. O botão só prepara outra confirmação. Se o último turno mudar no privado, confira o trecho recente antes de revisar.
+- Cada confirmação vale uma vez. Uma mudança automática de conta antes do envio exige conferir o novo destino. A conta indicada como próxima depois da resposta pode mudar de novo até a confirmação.
+- O bot mantém só o rascunho atual em memória por até dez minutos desde a digitação. Revisões não renovam o prazo. Cancelar, abrir outro painel, escrever outro pedido, trocar de vínculo ou reiniciar pode descartar o texto. No grupo, a mensagem de origem deve continuar íntegra no mesmo tópico.
+- Se a entrega ficou incerta, consulte **/status** antes de repetir. O bot não reenvia sozinho. A conversa original permanece no Codex com as mesmas verificações de acesso e de bloqueio.
+
+Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. A troca por limite ou prioridade depende do modo escolhido e de uma conta autorizada para o projeto. Uma recusa do Codex ou uma sessão expirada não autoriza repetir o envio.
 
 ## Permissões
 

@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.23.0 · Conversa contínua no Telegram
+
+- Digite a próxima mensagem no privado sem precisar de /refresh, inclusive após uma troca automática de conta.
+- Revise o rascunho se a conversa ficar ocupada ou mudar antes da confirmação. Cada envio continua exigindo sua autorização.
+- Confira a conta usada, a troca automática, a espera total, a entrada sem cache e o percentual em cache no recibo do pedido.
+
 ## 1.22.0 · Integração ao perfil do Desktop
 
 - Use /modo no tópico para escolher o perfil local do Desktop ou voltar ao executor isolado, que continua sendo o padrão.

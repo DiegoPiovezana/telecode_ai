@@ -254,8 +254,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.22.0", page.args[0])
-        self.assertIn("1.21.2", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.23.0", page.args[0])
+        self.assertIn("1.22.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -1051,7 +1051,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await self.enable_priority()
         draft = await self.command("pedido")
 
-        async def receive(service, owner, tid, client, message):
+        async def receive(service, owner, tid, client, message, delivery, used):
             if service.running:
                 await service.running[1]
             service.outbox.finish(service.outbox.pending(tid))
@@ -1065,8 +1065,62 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*self.data["reply_tasks"])
         self.assertEqual(self.service.route.number, 1)
         self.assertIn("Prioridade de uso", self.bot.send_message.await_args.kwargs["text"])
+        self.assertNotIn("/refresh", self.bot.send_message.await_args.kwargs["text"])
+        next_page = await self.command("Boa noite")
+        self.assertIn("Enviar e receber esta resposta", self.keys(next_page))
+        self.assertIn(self.service.route.title, next_page.args[0])
+        self.assertIn("Troca automática", next_page.args[0])
+        next_draft = self.ctx.user_data["panel"][2][0][2]
+        self.assertEqual(next_draft.text, "Boa noite")
+        self.assertIn("Troca automática", next_draft.delivery.report(self.service.route.title))
         self.b.start_turn.assert_awaited_once()
         self.a.start_turn.assert_not_called()
+
+    async def test_next_message_while_busy_survives_until_explicit_consent(self):
+        await self.enter()
+        await self.command("inicial")
+        with patch("core.account_desktop.writer_in_use", return_value=True):
+            waiting = await self.command("Tudo bem?")
+        self.assertNotIn("Enviar e receber esta resposta", self.keys(waiting))
+        review = self.keys(waiting)["📝 Revisar rascunho"]
+        prepared = await self.click(review)
+        self.assertIsNone(await self.click(review))
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(prepared)["Enviar e consultar manualmente"])
+        await asyncio.gather(*self.data["reply_tasks"])
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[-1], "Tudo bem?")
+
+    async def test_changed_turn_requires_review_and_preserves_the_prompt(self):
+        await self.enter()
+        draft = await self.command("texto sem duplicar")
+        old = self.keys(draft)["Enviar e receber esta resposta"]
+        self.b.turn["id"] = "other-turn"
+        review = await self.click(old)
+        self.assertIn("A conversa mudou", review.args[0])
+        self.assertNotIn("texto sem duplicar", repr(self.ctx.user_data))
+        self.assertNotIn("Enviar e receber esta resposta", self.keys(review))
+        self.assertIsNone(await self.click(old))
+        confirmation = await self.click(self.keys(review)["📝 Revisar rascunho"])
+        self.b.start_turn.assert_not_called()
+        await self.click(self.keys(confirmation)["Enviar e consultar manualmente"])
+        await asyncio.gather(*self.data["reply_tasks"])
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[-1], "texto sem duplicar")
+
+    async def test_expired_target_reopens_but_old_draft_cannot_send(self):
+        from bot.desktop_panels import expire_panel
+        await self.enter()
+        view, name, _ = self.ctx.user_data["target"]
+        self.ctx.user_data["target"] = (view, name, -1000)
+        first = await self.command("primeiro")
+        nonce = self.ctx.user_data["panel"][0]
+        second = await self.command("segundo")
+        expire_panel(self.ctx.user_data, nonce)
+        self.assertIsNone(await self.click(self.keys(first)["Enviar e receber esta resposta"]))
+        expire_panel(self.ctx.user_data, self.ctx.user_data["panel"][0])
+        self.assertIsNone(await self.click(self.keys(second)["Enviar e receber esta resposta"]))
+        self.b.start_turn.assert_not_called()
 
     async def test_switch_weekly_at_draft_preserves_original_and_restart(self):
         await self.enable_switch()
@@ -1156,7 +1210,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         await self.enter()
         draft = await self.command("pedido")
 
-        async def receive(service, owner, tid, client, message):
+        async def receive(service, owner, tid, client, message, delivery, used):
             if service.running:
                 await service.running[1]
             service.outbox.finish(service.outbox.pending(tid))

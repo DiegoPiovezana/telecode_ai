@@ -300,6 +300,11 @@ async def auto_switch(context, owner, revision, *, interaction=None):
     try:
         state.clear()
         state.update(link=view, active_name=title, selected=view.thread_id)
+        if "continuous" in previous:
+            from bot.private_draft import destination
+            state["continuous"] = destination(service, owner, view)
+            if interaction is not None:
+                state["automatic_from"] = source.title
         remember(context, owner)
     except Exception:
         service.route, service.session = source, revision.stamp[1]
@@ -314,7 +319,7 @@ async def auto_switch(context, owner, revision, *, interaction=None):
 
 
 async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy, context,
-                        interaction=None):
+                        interaction=None, delivery=None):
     try:
         verify_route(service.gate, owner, service.project, row)
         if service.route != row:
@@ -343,20 +348,22 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
             if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
                 await refresh_pin(context, owner, target=target, balances=cached[3])
         from bot.prompt_panel import meter_for
-        from bot.live_progress import follow
-        async def progress(value):
-            nonlocal updated
-            verify_scope(service.gate, owner, row.scope)
-            verify_route(service.gate, owner, service.project, row)
-            updated = await edit(updated or message, value, gate=service.gate, owner=owner) or updated
+        from bot.live_progress import follow, receipt
         await follow(service, client_id, worker, owner, row, revision, updated or message)
         context.bot_data.pop("account_display", None)
         if automatic:
-            await receive(service, owner, revision.thread_id, client_id, updated or message)
+            await receive(service, owner, revision.thread_id, client_id, updated or message,
+                          delivery, row.title)
         else:
             meter = meter_for(service, client_id)
-            if meter and (meter.previous or meter.live):
-                await progress(meter.text() + "\n\nConfira a resposta em /status.")
+            if meter and meter.tid != revision.thread_id:
+                meter = None
+            if delivery or (meter and (meter.previous or meter.live)):
+                verify_scope(service.gate, owner, row.scope)
+                verify_route(service.gate, owner, service.project, row)
+                report = delivery.report(row.title) + "\n" if delivery else ""
+                value, body = receipt(meter, note=report + "Confira a resposta em /status.")
+                await edit(updated or message, value, gate=service.gate, owner=owner, body=body)
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
@@ -374,5 +381,5 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                 except DesktopError:
                     notice = None
                 if notice and context.bot_data.get("interaction") is interaction:
-                    await send_panel(context.bot, notice + "\n\nUse /refresh para continuar.", chat_id=owner,
+                    await send_panel(context.bot, notice + "\n\nPróxima mensagem · digite aqui para revisar.", chat_id=owner,
                                      protect_content=not copy_allowed(service.gate, owner))
