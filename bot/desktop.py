@@ -203,6 +203,16 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     remember(context, update.effective_user.id)
     if release and isinstance(service, AccountDesktop) and can_release(service, revision):
         return await handle_release(update, context, "free_pc", (revision,), panel)
+    if (release and isinstance(service, AccountDesktop) and service.route
+            and revision.availability == "busy"):
+        from bot.release_watch import automatic
+        from bot.selection import snapshot
+        from core.lock_diagnostics import diagnosis
+        owner = update.effective_user.id
+        detail = await diagnosis(tid, revision.status)
+        saved = snapshot(service, owner, scope_for(service.gate, owner), revision)
+        return await panel(update, context, detail + "\n\nNão arquive a conversa.\n" +
+                           automatic(service, owner, saved), [("Atualizar conversa", ("read", tid, None, 0))])
     receipt = service.outbox.pending(tid)
     account_mode = isinstance(service, AccountDesktop)
     choose_account = account_mode and not service.route
@@ -411,6 +421,23 @@ async def show_status(update, context, tid):
         else:
             header += "\n\n📊 Saldo geral · consulte /usage"
         balances = limits.remaining if limits else (None, None)
+        if target:
+            await recheck_pin(context, owner, target)
+            if target != pin_target(context, owner):
+                raise DesktopError("A seleção mudou. Consulte /status novamente.")
+            view = context.user_data["link"]
+    actions = context.user_data.get("panel", (None, None, []))[2]
+    if header and isinstance(service, AccountDesktop) and route:
+        if view.availability == "busy" or (actions and actions[0][0] == "review_draft"):
+            from core.lock_diagnostics import diagnosis
+            header += "\n\n" + await diagnosis(tid, view.status)
+            verify_scope(service.gate, owner, scope)
+            if route != service.route or target != pin_target(context, owner):
+                raise DesktopError("A seleção mudou. Consulte /status novamente.")
+        if actions and actions[0][0] == "review_draft":
+            _, original, draft = actions[0]
+            validate(context, owner, original, draft)
+            buttons.insert(0, ("📝 Revisar rascunho", actions[0]))
     # Reservar espaço para o cabeçalho e a navegação de uma resposta longa.
     room = 4000 - len(header.encode("utf-16-le")) // 2
     text, body = result_text(state, answer, limit=min(2900, room) if header else 3300)
@@ -418,9 +445,9 @@ async def show_status(update, context, tid):
         text = header + ("\n\n" + text if body else "")
     await panel(update, context, text, buttons + [CHATS, HOME], body=body, limits=bool(header))
     if target:
-        await recheck_pin(context, owner, target)
         await refresh_pin(context, owner, target=target, started=started, balances=balances)
-        if (state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
+        if (not (actions and actions[0][0] == "review_draft")
+                and state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
                 and pin_target(context, owner) == target and uses_priority(service, owner, view)):
             current = context.user_data["link"]
             try:
@@ -862,6 +889,9 @@ async def dispatch(update, context):
         return await private(update, context, panel, context.user_data.get("link"),
                              cancel=cmd == "/unwatch")
     if cmd == "/release" and tid:
+        actions = context.user_data.get("panel", (None, None, []))[2]
+        if actions and actions[0][0] == "review_draft":
+            return await prepare_draft(update, context, *actions[0][1:])
         return await show_history(update, context, tid, release=True)
     if cmd == "/status" and tid:
         return await show_status(update, context, tid)

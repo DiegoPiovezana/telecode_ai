@@ -29,7 +29,7 @@ Nos grupos use `/conta` ou `/account` para a conversa vinculada. A administraç�
 | `/conversas` | `/chats` | Abre o submenu de conversas originais do projeto. |
 | `/ajuda` | `/help` | Mostra os atalhos do Desktop. |
 | `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
-| `/acompanhar` | `/watch` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
+| `/acompanhar` | `/watch` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O bot também pode ativar o aviso ao encontrar uma trava antes do envio. O rascunho aguarda revisão por até 10 minutos em memória. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
 | `/cancelar_aviso` | `/unwatch` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
 | `/modo` | `/mode` | Em um tópico ou grupo vinculado, confirma a integração ao [perfil local do Desktop](CONVERSAS.md#modo-integrado-ao-desktop) ou a volta ao executor isolado. |
 | `/liberar` | `/release` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |

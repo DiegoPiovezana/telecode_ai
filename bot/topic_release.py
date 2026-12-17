@@ -76,8 +76,12 @@ async def handle_release(forum, owner, group, topic, query, message):
         from bot.topic_recovery import progress_text
         return await report(forum, owner, key, topic, row, progress_text(forum, owner, group, row))
     if topic in forum.sessions:
-        forum.sessions[topic].clear()
-    restored = None
+        forum.sessions[topic].clear_confirmation()
+    async def monitor(view, prefix=""):
+        from bot.release_watch import blocked
+        return await post(prefix + await blocked(forum, owner, group, topic, row, view.status))
+
+    restored = view = None
     try:
         await guard()
         service = forum.desktop.topic_session(None)
@@ -117,6 +121,8 @@ async def handle_release(forum, owner, group, topic, query, message):
                     mid = await post(text, keyboard)
                     forum.release_requests[topic] = Pending(row, key, mid, nonce, request)
                     return
+            elif view.availability == "busy":
+                return await monitor(view)
             elif view.availability != "available" or view.method != "turn/start":
                 return await post("🔒 Aguarde a conclusão das tarefas e confira /status. Não arquive agora.")
 
@@ -140,6 +146,9 @@ async def handle_release(forum, owner, group, topic, query, message):
         return await session.post("🔒 A conversa mudou ou continua ocupada. Confira /refresh antes de enviar.")
     except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
         reason = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a sessão."
+        from core.conversation_release import LINKED, ACTIVE
+        if not confirming and view and reason in (LINKED, ACTIVE):
+            return await monitor(view, reason + "\n\n")
         tip = ("Se continuar arquivada, restaure pelo PC e use /refresh." if confirming
                else "Não arquive agora. Confira /status.")
         await post(f"🔒 Liberação sem confirmação\n\n{reason}\n\n{tip}")

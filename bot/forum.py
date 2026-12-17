@@ -119,6 +119,7 @@ class Forum:
         self.release_watches = {}
         self.release_requests = {}
         self.recovery_panels = {}
+        self.held_reviews = {}
         self.audit_nav = {}
         self.menu_key, self.menu_due, self.menu_ready = None, 0, False
         self.migration_notice = self.group_name = None
@@ -131,6 +132,7 @@ class Forum:
         self.mode_menus.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
+        self.held_reviews.clear()
         self.release_watches.clear()
         self.release_requests.clear()
         self.offers.clear()

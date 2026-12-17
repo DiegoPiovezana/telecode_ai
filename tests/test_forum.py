@@ -388,6 +388,89 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
     def watches(self):
         return preferences(self.gate, 42, self.scope).get("release_watches", {})
 
+    async def test_auto_watch_linked_pin_and_release_single_notice_with_draft(self):
+        from core.conversation_release import LINKED
+        session = await self.create()
+        self.writer.return_value = True
+        with (patch("core.lock_diagnostics.diagnosis", return_value="Codex Desktop · Worktree ausente"),
+              patch("core.conversation_release.check_release", side_effect=DesktopError(LINKED)),
+              patch("bot.topic_release.check_release", side_effect=DesktopError(LINKED))):
+            source = await self.group("texto privado")
+            nonce, mid = session.pending[:2]
+            self.assertIn("Worktree ausente", self.sent[mid]["text"])
+            self.assertEqual(len(self.watches()), 1)
+            self.assertNotIn("texto privado", repr(self.watches()))
+            await self.group("/status")
+            await self.group("/liberar")
+            self.assertIn("Não arquive", self.sent[max(self.sent)]["text"])
+            await self.callback(session.validate()["pin"], "topic:watch")
+            await self.drain()
+            self.assertEqual(session.pending[:2], (nonce, mid))
+            self.assertEqual(len(self.watches()), 1)
+            self.assertFalse(self.forum.release_requests)
+        await self.poll_watch(True)
+        self.writer.return_value = False
+        await self.poll_watch()
+        await self.poll_watch()
+        self.assertFalse(self.watches())
+        notices = [msg for msg in self.sent.values() if "🟢 Conversa disponível" in msg["text"]]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("Revisar rascunho", notices[0]["text"])
+        self.assertEqual(notices[0]["message_thread_id"], 12)
+        await self.callback(mid, f"topic:{nonce}:review", source)
+        self.assertIsNotNone(session.pending[2])
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_cancel_during_diagnosis(self):
+        session = await self.create()
+        self.writer.return_value = True
+
+        async def cancel(*args):
+            await self.group("/cancelar_aviso")
+            return "Codex Desktop"
+
+        with patch("core.lock_diagnostics.diagnosis", side_effect=cancel):
+            await session.blocked(watching=True)
+        self.assertTrue(session.stop_short_watch)
+        self.assertFalse(self.watches())
+
+    async def test_writer_race_before_start_preserves_only_review(self):
+        from core.conversation_lock import ConversationBusy
+        session = await self.create()
+        source = await self.group("somente revisar")
+        nonce, mid = session.pending[:2]
+        self.b.resume.side_effect = ConversationBusy()
+        await self.callback(mid, f"topic:{nonce}:send", source)
+        await self.drain()
+        self.assertTrue(self.watches())
+        self.assertIsNone(session.pending[2])
+        self.assertEqual(session.pending[3], source.text)
+        self.assertNotEqual(session.pending[0], nonce)
+        self.assertFalse(self.service.outbox.busy())
+        self.b.start_turn.assert_not_called()
+
+    async def test_auto_watch_disabled_still_allows_review(self):
+        from core.telegram_settings import save_selection
+        session = await self.create()
+        save_selection(self.gate, 42, self.scope, None, enabled=False)
+        self.writer.return_value = True
+        await self.group("aguarde")
+        self.assertFalse(self.watches())
+        self.assertIn("Aviso desativado", self.sent[session.pending[1]]["text"])
+        self.assertIsNone(session.pending[2])
+        self.b.start_turn.assert_not_called()
+
+    async def test_auto_watch_cancel_does_not_restart_on_status(self):
+        await self.create()
+        self.writer.return_value = True
+        await self.group("aguarde")
+        self.assertTrue(self.watches())
+        await self.group("/cancelar_aviso")
+        await self.group("/status")
+        self.assertFalse(self.watches())
+        self.b.start_turn.assert_not_called()
+
     async def test_watch_tick_restarts_after_error(self):
         from bot.release_watch import schedule, WatchTick
         handlers = []
@@ -565,6 +648,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         row = self.forum.group["topics"]["12"]
         update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
         self.broken = False
+        with patch("bot.topic_recovery.writer_in_use", return_value=True):
+            source = await self.group("revisar depois")
+        self.assertEqual(len(self.forum.held_reviews), 1)
+        self.assertNotIn("revisar depois", str(self.watches()))
         await self.group("/acompanhar")
         history = AccountDesktop.history
 
@@ -585,6 +672,14 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recovery", active)
         self.assertEqual(active["saved"], row["saved"])
         self.assertEqual(active["native_topic"]["tid"], row["saved"]["thread_id"])
+        self.assertFalse(self.forum.held_reviews)
+        session = self.forum.sessions[12]
+        nonce, mid, view, text, *_ = session.pending
+        self.assertIsNone(view)
+        self.assertEqual(text, source.text)
+        source.text = "editado"
+        await self.callback(mid, f"topic:{nonce}:review", source)
+        self.assertIsNone(session.pending)
         self.assertIn("Conversa disponível", self.sent[max(self.sent)]["text"])
         self.b.start_turn.assert_not_called()
         self.b.resume.assert_not_called()

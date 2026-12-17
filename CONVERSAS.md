@@ -34,6 +34,12 @@ O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, e
 
 ### Acompanhar sem arquivar
 
+Quando uma mensagem encontra a conversa ocupada antes do envio, o Telecode tenta ativar o aviso automaticamente com a retomada habilitada. O diagnóstico informa a trava de escrita, a atividade conhecida, filas, objetivos e vínculos. O Windows pode identificar o aplicativo quando há um único processo reconhecido com o arquivo da trava aberto. Se a identificação for inconclusiva, o bot informa a incerteza. Caminhos e identificadores de processo ficam no PC.
+
+O diagnóstico da worktree distingue diretório ausente, presença dos metadados Git e estado não confirmado. Também pode indicar quantas conversas compartilham o vínculo. Uma pasta ausente pode indicar um vínculo antigo. Isso não autoriza arquivar, desvincular, recriar a pasta ou ignorar a trava.
+
+O rascunho fica somente na memória do bot por até 10 minutos desde a mensagem original. Reiniciar o bot descarta esse texto. Mantenha a mensagem original intacta e use **Revisar rascunho** antes de confirmar. Se expirar, envie o texto novamente depois do aviso. Um pedido de acompanhamento já salvo pode continuar após a expiração.
+
 No privado, selecione a conta autorizada e abra a conversa. No grupo, entre no tópico vinculado. Envie **/acompanhar** ou toque em **🔔 Avisar quando livre**. Se estiver no painel de arquivamento, escolha **🔔 Aguardar sem arquivar** antes de arquivar. Mantenha a retomada automática habilitada em Permissões.
 
 - Pode mudar de conversa no Telegram e reiniciar o Telecode AI. O pedido fica nas preferências assinadas do pareamento, sem textos, rascunhos, títulos ou autorização de envio. Cada tópico é independente do privado.

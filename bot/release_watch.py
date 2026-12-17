@@ -1,6 +1,7 @@
 """Avisos de disponibilidade. Nenhum pedido contém texto ou permissão para criar um turno."""
 import asyncio
 import logging
+from dataclasses import dataclass, field
 import secrets
 import time
 
@@ -49,6 +50,56 @@ def change(service, owner, saved, *, group=None, topic=None, cancel=False, nonce
     return item["nonce"]
 
 
+@dataclass(frozen=True, repr=False)
+class HeldReview:
+    source: int
+    text: str = field(repr=False)
+    started: float
+
+
+def hold_for_recovery(forum, owner, topic, row, message, started):
+    from bot.desktop_panels import PAGE_TTL
+    from core.desktop import check_visible
+    key = f"{forum.chat}:{topic}"
+    item = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(key)
+    if (not item or item["saved"] != row["saved"] or item["version"] != row["version"]
+            or not matches(forum.group, item)):
+        return False
+    nonce = item["nonce"]
+    held = HeldReview(message.message_id, check_visible(message.text), started)
+    forum.held_reviews[nonce] = held
+
+    def expire():
+        current = forum.held_reviews.get(nonce)
+        if current and current.started == started:
+            forum.held_reviews.pop(nonce, None)
+
+    asyncio.get_running_loop().call_later(max(0, PAGE_TTL - (time.monotonic() - started)), expire)
+    return True
+
+
+def automatic(service, owner, saved, *, group=None, topic=None):
+    """Somente após ação do usuário. Uma consulta de status nunca reativa um aviso cancelado."""
+    if not saved or not saved.get("thread_id"):
+        raise DesktopError(STALE)
+    if not preferences(service.gate, owner, scope_for(service.gate, owner)).get("auto_restore", True):
+        return "🔕 Aviso desativado · ative a retomada em Permissões no privado."
+    change(service, owner, saved, group=group, topic=topic)
+    return "🔔 Vou avisar quando estiver livre e verificada. Para parar, use /cancelar_aviso."
+
+
+async def blocked(forum, owner, group, topic, row, status=None, *, cancelled=None):
+    from core.lock_diagnostics import diagnosis
+    detail = await diagnosis(row["saved"]["thread_id"], status)
+    current = await forum.check(owner, group["key"])
+    if current != group or forum.binding(owner, group["key"], topic, row["version"]) != row:
+        raise DesktopError(STALE)
+    if cancelled and cancelled():
+        return STOPPED
+    notice = automatic(forum.desktop, owner, row["saved"], group=current, topic=topic)
+    return detail + "\n\nNão arquive a conversa.\n" + notice
+
+
 async def private(update, context, panel, view, nonce=None, *, cancel=False):
     owner = update.effective_user.id
     service = context.bot_data["desktop"]
@@ -80,7 +131,10 @@ async def group_request(forum, owner, group, topic, query, command):
         elif query.data != "topic:notify:" + row["version"]:
             return await query.answer(STALE)
         await query.answer()
+    previous = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
     token = change(forum.desktop, owner, row["saved"], group=group, topic=topic, cancel=cancel, nonce=nonce)
+    if cancel and previous:
+        forum.held_reviews.pop(previous["nonce"], None)
     if token:
         forum.release_requests.pop(topic, None)
     forum.release_watches.pop(topic, None)
@@ -156,8 +210,8 @@ async def inspect(app, root, owner, item):
         await forum.check(owner, item["group"])
         require_current(forum, owner, item)
         session = forum.session(owner, forum.group, topic)
-        if session.pending:
-            return
+        if session.pending and session.pending[2] is not None:
+            return  # Não substituir uma confirmação que já autoriza o próximo turno.
         session.use(service.route, service.session, view, title)
         await session.pin(force=True, started=started)
     else:
@@ -172,11 +226,37 @@ async def inspect(app, root, owner, item):
     require_current(forum, owner, item)
     if snapshot(service, owner, forum.scope, view) != saved:
         return
-    text = (f"🟢 Conversa disponível\n\n💬 {title[:90]}\n👤 {service.route.title}\n\n"
-            "Confira o último turno e o saldo antes de enviar. " +
-            ("Use /refresh neste tópico." if topic else "Abra a conversa em /chats."))
     if topic:
-        await session.post(text)
+        held = session.pending and session.pending[2] is None
+    else:
+        actions = state.get("panel", (None, None, []))[2]
+        held = previous and previous.thread_id == tid and actions and actions[0][0] == "review_draft"
+    tip = ("📝 Toque em Revisar rascunho no painel anterior se ainda estiver válido. Nada foi enviado."
+           if held else "Confira o último turno e o saldo antes de enviar. " +
+           ("Use /refresh neste tópico." if topic else "Abra a conversa em /chats."))
+    text = f"🟢 Conversa disponível\n\n💬 {title[:90]}\n👤 {service.route.title}\n\n{tip}"
+    if topic:
+        from bot.desktop_panels import PAGE_TTL
+        from bot.turn_report import Delivery
+        from telegram.error import BadRequest
+        draft = forum.held_reviews.get(item["nonce"])
+        if (draft and not session.pending and session.version == item["nonce"]
+                and time.monotonic() - draft.started < PAGE_TTL):
+            nonce = secrets.token_hex(12)
+            keyboard = quick_keys([[("📝 Revisar rascunho", nonce + ":review"),
+                                    ("Cancelar", nonce + ":cancel")]], "topic")
+            try:
+                mid = await session.post(text + "\n\n📝 Revise o pedido original antes de confirmar.",
+                                         keyboard=keyboard, reply=draft.source)
+            except BadRequest as exc:
+                if "reply" not in str(exc).lower():
+                    raise
+                await session.post(text)
+            else:
+                session.keep(nonce, mid, None, draft.text, draft.source, Delivery(service.route.title, draft.started))
+        else:
+            await session.post(text)
+        forum.held_reviews.pop(item["nonce"], None)
     else:
         await send_panel(app.bot, text, chat_id=owner, protect_content=not copy_allowed(root.gate, owner))
     save_watch(forum.gate, owner, forum.scope, item["key"], item, None)

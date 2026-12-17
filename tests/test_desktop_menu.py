@@ -254,8 +254,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.23.0", page.args[0])
-        self.assertIn("1.22.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.24.0", page.args[0])
+        self.assertIn("1.23.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -597,7 +597,9 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_status_updates_lock_and_completed_release_refreshes_pin(self):
         await self.enter()
         self.writer.return_value = True
-        await self.command("/status")
+        with patch("core.lock_diagnostics.diagnosis", return_value="Trava de escrita · Codex Desktop"):
+            current = await self.command("/status")
+        self.assertIn("Trava de escrita · Codex Desktop", current.args[0])
         self.assertIn("🟢🔒", self.bot.edit_message_text.await_args.kwargs["text"])
         view = self.ctx.user_data["link"]
         check = SimpleNamespace(view=view, name="Original", locked=False)
@@ -1183,7 +1185,9 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         with patch("core.account_desktop.writer_in_use", return_value=True):
             waiting = await self.command("Tudo bem?")
         self.assertNotIn("Enviar e receber esta resposta", self.keys(waiting))
-        review = self.keys(waiting)["📝 Revisar rascunho"]
+        self.assertIn("Vou avisar", waiting.args[0])
+        self.assertTrue(preferences(self.gate, 42, self.scope)["release_watches"])
+        review = self.keys(await self.command("/status"))["📝 Revisar rascunho"]
         prepared = await self.click(review)
         self.assertIsNone(await self.click(review))
         self.b.start_turn.assert_not_called()

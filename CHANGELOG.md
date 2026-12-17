@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.24.0 · Diagnóstico e aviso de disponibilidade
+
+- Confira em /status o aplicativo associado à trava, os sinais de atividade e os vínculos com worktrees.
+- Se o PC bloquear o pedido, o bot acompanha a conversa e avisa após revalidar o envio. Use /cancelar_aviso para parar.
+- O rascunho fica em memória por até dez minutos. Revise e confirme para enviar. Nenhuma tarefa é interrompida.
+
 ## 1.23.0 · Conversa contínua no Telegram
 
 - Digite a próxima mensagem no privado sem precisar de /refresh, inclusive após uma troca automática de conta.

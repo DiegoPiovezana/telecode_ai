@@ -311,7 +311,8 @@ async def probe(forum, owner, row):
                     "O servidor local não confirmou a atividade da janela do PC.")
         if local:
             activity = "O perfil isolado não consegue confirmar se a tarefa do PC terminou."
-        return header + activity + "\n\n" + LOCKED_PC, "locked"
+        from core.lock_diagnostics import diagnosis
+        return header + activity + "\n\n" + await diagnosis(saved["thread_id"]) + "\n\n" + LOCKED_PC, "locked"
     return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada.", "free"
 
 
@@ -362,9 +363,11 @@ async def watch(forum, owner, key, topic, version, row, token):
                 text, _ = await attempt(*args, row)
                 break
         else:
-            text = ("🔒 O PC ainda mantém a trava após 2 minutos.\n\n"
-                    "Use /acompanhar para receber um aviso quando a conversa estiver disponível. "
-                    "Nenhuma tarefa foi interrompida.")
+            if forum.release_watches.get(topic) is not token or binding(*args) != row:
+                return
+            from bot.release_watch import blocked
+            text = await blocked(forum, owner, forum.group, topic, row,
+                                 cancelled=lambda: forum.release_watches.get(topic) is not token)
         if forum.release_watches.get(topic) is token:
             await report(forum, owner, key, topic, row, text)
     finally:
@@ -374,6 +377,7 @@ async def watch(forum, owner, key, topic, version, row, token):
 
 
 async def handle(forum, owner, group, topic, query, message, command, context):
+    started = time.monotonic()
     row = group["topics"][str(topic)]
     args = forum, owner, group["key"], topic, row["version"]
     verified = row.get("audit", {}).get("done")
@@ -439,6 +443,16 @@ async def handle(forum, owner, group, topic, query, message, command, context):
                 text += "\n\n⏳ Vou acompanhar por 2 minutos e revalidar o histórico se a trava cair. Nada será enviado ao Codex."
         else:
             text = await recover(*args)
+    elif (verified and not command.startswith("/") and message.text.strip()
+          and await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"])):
+        from bot.release_watch import blocked, hold_for_recovery
+        from core.desktop import check_visible
+        check_visible(message.text)
+        text = "📖 Histórico verificado · somente leitura\n\n" + await blocked(forum, owner, group, topic, row)
+        if hold_for_recovery(forum, owner, topic, row, message, started):
+            text += "\n\n📝 Rascunho em memória por até 10 min. Nada enviado."
+        else:
+            text += "\n\nNada enviado. Reenvie após a liberação."
     else:
         if not row["pin"]:
             await pin(*args)

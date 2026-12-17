@@ -33,9 +33,22 @@ def validate(context, owner, view, draft):
         raise DesktopError("Rascunho expirado. Nada enviado.")
 
 
-async def hold(update, context, view, draft, reason):
+async def hold(update, context, view, draft, reason, *, status=None):
     validate(context, update.effective_user.id, view, draft)
-    return await panel(update, context, reason + "\n\n📝 Rascunho mantido. Revise antes de confirmar.",
+    service = context.bot_data["desktop"]
+    if not service.running and not service.outbox.busy():
+        from bot.release_watch import automatic
+        from bot.selection import snapshot
+        from core.lock_diagnostics import diagnosis
+        owner = update.effective_user.id
+        previous = context.user_data.get("panel")
+        detail = await diagnosis(view.thread_id, status or view.status)
+        if context.user_data.get("panel") is not previous:
+            return
+        validate(context, owner, view, draft)
+        saved = snapshot(service, owner, service.route.scope, view)
+        reason += "\n\n" + detail + "\n\n" + automatic(service, owner, saved)
+    return await panel(update, context, reason + "\n\n📝 Rascunho mantido por até 10 min desde a mensagem original.",
                        [("📝 Revisar rascunho", ("review_draft", view, draft)),
                         ("Atualizar conversa", ("read", view.thread_id, None, 0, view)),
                         ("Escolher outra conversa", ("list", None))])
@@ -54,7 +67,8 @@ async def latest(update, context, view, draft):
         raise DesktopError("A sessão mudou. Nada enviado.")
     if (current.method != "turn/start" or current.availability != "available"
             or service.running or service.outbox.busy()):
-        await hold(update, context, view, draft, "🔒 Conversa indisponível. Nada enviado. Aguarde a liberação.")
+        await hold(update, context, view, draft, "🔒 Conversa indisponível. Nada enviado. Aguarde a liberação.",
+                   status=current.status)
         return
     name = " ".join(name.split())
     context.user_data.update(link=current, active_name=name)
