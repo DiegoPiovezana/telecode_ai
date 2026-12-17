@@ -107,21 +107,22 @@ O vínculo usa o identificador e a árvore da conversa, inclusive quando duas se
 
 ## Sugestões de comandos
 
-Digite `/` no grupo privado autorizado. O Telecode AI cadastra as sugestões [somente para o proprietário pareado naquele grupo](https://core.telegram.org/bots/api#botcommandscopechatmember). A lista é comum aos tópicos, mas as respostas usam o vínculo da conversa de origem. O menu é registrado na autorização e na migração. Grupos existentes recebem o menu durante a verificação periódica ou ao abrir o grupo em **/topicos** no privado.
+Digite `/` no grupo privado autorizado. Para mudar o [idioma das sugestões e da ajuda](COMANDOS.md#idioma-dos-comandos), envie `/idioma` no privado. Use qualquer uma das duas grafias no grupo, inclusive com o sufixo do próprio bot, como `/ajuda@nome_do_bot`. O Telecode AI cadastra as sugestões [somente para o proprietário pareado naquele grupo](https://core.telegram.org/bots/api#botcommandscopechatmember). A lista é comum aos tópicos, mas as respostas usam o vínculo da conversa de origem. O menu é registrado na autorização e na migração. Grupos existentes recebem o menu durante a verificação periódica ou ao abrir o grupo em **/topicos** no privado.
 
-| Comando | Ação |
-| --- | --- |
-| `/model` | Escolhe modelo e esforço da conversa original deste tópico. |
-| `/refresh` | Atualiza a conversa e o fixado. |
-| `/acompanhar` | Ativa o [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) e a liberação automática após a verificação da conversa original. |
-| `/cancelar_aviso` | Encerra o acompanhamento neste tópico, sem alterar a conversa ou a conta. |
-| `/liberar` | Verifica a conversa e, se necessário, prepara a restauração pelo mesmo tópico. |
-| `/history` | Mostra o último turno e a navegação pelo histórico. |
-| `/status` | Mostra o estado da conversa e do envio. |
-| `/usage` | Consulta os limites somente da conta vinculada e atualiza o fixado. Aguarde um minuto entre consultas no mesmo vínculo. |
-| `/account` | Mostra a conta e permite escolher o modo e o perfil autorizado no próprio tópico. |
-| `/vincular` | Solicita o vínculo no privado. |
-| `/help` | Exibe a ajuda do grupo, inclusive no Geral. |
+| Português | English | Ação |
+| --- | --- | --- |
+| `/modo` | `/mode` | Escolhe o executor da conversa vinculada. |
+| `/modelo` | `/model` | Escolhe modelo e esforço da conversa original deste tópico. |
+| `/atualizar` | `/refresh` | Atualiza a conversa e o fixado. |
+| `/acompanhar` | `/watch` | Ativa o [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) e a liberação automática após a verificação da conversa original. |
+| `/cancelar_aviso` | `/unwatch` | Encerra o acompanhamento neste tópico, sem alterar a conversa ou a conta. |
+| `/liberar` | `/release` | Verifica a conversa e, se necessário, prepara a restauração pelo mesmo tópico. |
+| `/historico` | `/history` | Mostra o último turno e a navegação pelo histórico. |
+| `/status` | `/status` | Mostra o estado da conversa e do envio. |
+| `/limites` | `/usage` | Consulta os limites somente da conta vinculada e atualiza o fixado. Aguarde um minuto entre consultas no mesmo vínculo. |
+| `/conta` | `/account` | Mostra a conta e permite escolher o modo e o perfil autorizado no próprio tópico. |
+| `/vincular` | `/link` | Solicita o vínculo no privado. |
+| `/ajuda` | `/help` | Exibe a ajuda do grupo, inclusive no Geral. |
 
 Para trocar de conta, use **/account** na conversa vinculada, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/accounts**.
 

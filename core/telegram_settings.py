@@ -43,6 +43,8 @@ def preferences(gate, owner, scope):
         values = record["values"]
         if not hmac.compare_digest(record["proof"], _proof(gate, owner, scope, values)):
             raise DesktopError(_INVALID)
+        if values.get("language", "auto") not in ("auto", "pt", "en"):
+            raise DesktopError(_INVALID)
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
@@ -108,6 +110,14 @@ def _save(gate, owner, scope, values):
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def set_language(gate, owner, scope, value):
+    if value not in ("auto", "pt", "en"):
+        raise DesktopError("Idioma inválido.")
+    settings = preferences(gate, owner, scope)
+    settings["language"] = value
+    _save(gate, owner, scope, settings)
 
 
 def names(gate, owner):

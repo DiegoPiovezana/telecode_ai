@@ -5,9 +5,11 @@ import logging
 import time
 import unicodedata
 
-from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
+from telegram import BotCommandScopeChat, BotCommandScopeDefault, MenuButtonCommands, MenuButtonDefault
 from telegram.error import BadRequest, TelegramError
 
+from bot.command_menus import clear, publish, variants
+from bot.i18n import DESKTOP_COMMANDS, preference
 from bot.activity_icons import GEAR, animated
 from bot.desktop_ui import Body, _units, quick_keys, styled
 from bot.telegram_rich import edit_rich_at, literal, send_rich
@@ -18,47 +20,30 @@ from core.usage_profiles import account_emails, list_accounts, scope_for, verify
 
 logger = logging.getLogger(__name__)
 
-DESKTOP_COMMANDS = [
-    BotCommand("model", "🧠 Modelo e esforço da conversa"),
-    BotCommand("menu", "🏠 Menu principal"),
-    BotCommand("topicos", "🗂 Grupo privado e tópicos das conversas"),
-    BotCommand("chats", "💬 Escolher uma conversa do PC"),
-    BotCommand("acompanhar", "🔔 Avisar quando a conversa ficar livre"),
-    BotCommand("cancelar_aviso", "🔕 Parar de acompanhar esta conversa"),
-    BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
-    BotCommand("refresh", "🔄 Atualizar a conversa e a disponibilidade"),
-    BotCommand("status", "📨 Conversa ativa, envio e limites da conta"),
-    BotCommand("accounts", "👤 Adicionar, nomear e escolher contas"),
-    BotCommand("resets", "🔄 Histórico e avisos de resets"),
-    BotCommand("consumo", "📈 Histórico de tokens e gráficos de consumo"),
-    BotCommand("usage", "📊 Limites, renovações e resets"),
-    BotCommand("help", "❔ Como usar o bot"),
-    BotCommand("id", "🪪 Consultar meu ID do Telegram"),
-    BotCommand("seguranca", "🛡 Ver nível de proteção e bloqueio"),
-    BotCommand("lock", "🔐 Revogar meu acesso a este bot"),
-    BotCommand("start", "Abrir o menu inicial"),
-    BotCommand("history", "Último turno da conversa ativa"),
-    BotCommand("quota", "Consultar o saldo das contas"),
-]
-
 
 async def register_private(bot, gate, commands=DESKTOP_COMMANDS):
     owner = gate.paired_user_id()
     try:
-        # Versões antigas do modo isolado registravam o menu no escopo padrão.
-        public = BotCommandScopeDefault()
-        if await bot.get_my_commands(scope=public):
-            await bot.delete_my_commands(scope=public)
+        # Remover listas públicas de versões antigas, inclusive traduções.
+        for options in variants(BotCommandScopeDefault()):
+            if await bot.get_my_commands(**options):
+                await bot.delete_my_commands(**options)
         if not owner or gate.paired_user_id() != owner:
             return None
+        epoch = scope_for(gate, owner)
         scope = BotCommandScopeChat(owner)
-        await bot.set_my_commands(commands, scope=scope)
-        await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonCommands())
-        if gate.paired_user_id() != owner:
-            await bot.delete_my_commands(scope=scope)
-            return None
+        language = preference(gate, owner, epoch)
+        try:
+            await publish(bot, scope, commands, language, lambda: verify_scope(gate, owner, epoch))
+            await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonCommands())
+        finally:
+            try:
+                verify_scope(gate, owner, epoch)
+            except DesktopError:
+                await clear(bot, scope)
+                raise
         return owner
-    except TelegramError as exc:
+    except (TelegramError, DesktopError, OSError) as exc:
         logger.warning("Registro privado de comandos incompleto (%s)", type(exc).__name__)
         return None
 
@@ -74,7 +59,7 @@ async def remove_private(bot, owner, message_id):
     if not owner:
         return
     try:
-        await bot.delete_my_commands(scope=BotCommandScopeChat(owner))
+        await clear(bot, BotCommandScopeChat(owner))
         await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonDefault())
     except TelegramError as exc:
         logger.warning("Não foi possível retirar as sugestões (%s)", type(exc).__name__)

@@ -2,6 +2,12 @@
 
 > Antes de criar ou alterar mensagens do Telecode AI, use este guia para escolher a estrutura, o espaçamento e o caminho de envio. A referência é a leitura em uma tela estreita, com fonte grande.
 
+## Comandos em dois idiomas
+
+O [catálogo de comandos](bot/i18n.py) centraliza identificadores internos em inglês, nomes, descrições e ajuda por modo. Inclua novos comandos no catálogo e somente nos menus autorizados. Use `aliases` para os handlers e `canonical` para interpretar o comando, preservando argumentos e texto das conversas. Nunca traduza identificadores de callback, IDs, apelidos ou mensagens do usuário.
+
+O [registro por idioma](bot/command_menus.py) usa o chat privado do proprietário ou o membro verificado do grupo. A opção automática envia as listas `pt` e `en` mais a padrão em português. A escolha manual substitui as três listas sem mudar as permissões. Ao adicionar um idioma, cubra o registro e a remoção em [test_i18n.py](tests/test_i18n.py).
+
 ## Comece pela informação que muda a decisão
 
 Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima ação. Deixe cálculos, explicações e diagnósticos depois. Uma confirmação precisa mostrar o destino e o efeito da ação antes dos botões.

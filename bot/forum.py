@@ -14,7 +14,8 @@ from bot.desktop_ui import CHATS, HOME, send_panel
 from bot.selection import account_proof, snapshot
 from bot.telegram_rich import content, send_rich
 from bot.topic import Topic
-from bot.group_commands import COMMANDS, HELP, register, unregister
+from bot.group_commands import register, unregister
+from bot.i18n import GROUP_COMMANDS, canonical, help_text, locale, preference
 from core import security
 from core.conversation_routes import project_key
 from core.desktop import check_visible
@@ -119,7 +120,7 @@ class Forum:
         self.release_requests = {}
         self.recovery_panels = {}
         self.audit_nav = {}
-        self.menu_key, self.menu_due = None, 0
+        self.menu_key, self.menu_due, self.menu_ready = None, 0, False
         self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
 
@@ -858,13 +859,11 @@ class Forum:
             return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
-            command, _, username = command.partition("@")
-            if username and username != self.bot.username.lower():
-                return
-            if command == "/vincular":
+            command = canonical(command, self.bot.username)
+            if command == "/link":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
-            if command == "/topicos" and group:
+            if command == "/topics" and group:
                 # O link de administração enviado no grupo deve continuar útil sem abrir o painel privado aqui.
                 if group["topics"].get(str(topic), {}).get("recovery"):
                     command = "/status"
@@ -875,16 +874,18 @@ class Forum:
                         text="🗂 Gerencie os tópicos na conversa privada com o bot.\n\n"
                              "Aqui, use /status no tópico vinculado para consultar o envio.",
                         protect_content=self.protect(owner))
-            if command[1:] not in {c.command for c in COMMANDS}:
+            if command[1:] not in GROUP_COMMANDS:
                 return
         if command == "/help" and group:
             await self.check(owner, group["key"])
             options = dict(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None)
-            if sent := await send_rich(self.bot, content(HELP), protect_content=self.protect(owner), **options):
+            language = locale(preference(self.gate, owner, self.scope), update.effective_user)
+            help_message = help_text(GROUP_COMMANDS, language)
+            if sent := await send_rich(self.bot, content(help_message), protect_content=self.protect(owner), **options):
                 return sent
             await self.check(owner, group["key"])
-            return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
-        if group and command in ("/account", "/usage", "/model", "/modo", "/liberar", "/acompanhar", "/cancelar_aviso") and str(1 if group.get("plain") else topic) not in group["topics"]:
+            return await self.bot.send_message(text=help_message, protect_content=self.protect(owner), **options)
+        if group and command in ("/account", "/usage", "/model", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
@@ -896,11 +897,11 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
-        if ((not query and command == "/modo") or
+        if ((not query and command == "/mode") or
                 (query and (query.data or "").startswith("topic:mode:"))):
             from bot.topic_mode import handle
             return await handle(self, owner, group, topic, query)
-        if ((not query and command in ("/acompanhar", "/cancelar_aviso")) or
+        if ((not query and command in ("/watch", "/unwatch")) or
                 (query and (query.data or "").startswith(("topic:notify:", "topic:unwatch:")))):
             from bot.release_watch import group_request
             return await group_request(self, owner, group, topic, query, command)
@@ -908,7 +909,7 @@ class Forum:
         if pending and (time.monotonic() > pending.request.expires or pending.key != group["key"]
                         or pending.row != group["topics"][str(topic)]):
             self.release_requests.pop(topic)
-        if ((not query and command == "/liberar") or
+        if ((not query and command == "/release") or
                 (query and (query.data or "").startswith("topic:release:"))):
             from bot.topic_release import handle_release
             return await handle_release(self, owner, group, topic, query, message)
@@ -942,8 +943,7 @@ class Forum:
                                     await notify_move(target, owner)
                             raise ApplicationHandlerStop
                     linking = (user and user.id == owner and update.message and message
-                               and (message.text or "").strip().lower() in
-                               ("/vincular", "/vincular@" + self.bot.username.lower()))
+                               and canonical((message.text or "").strip(), self.bot.username) == "/link")
                     if (user and user.id == owner and not user.is_bot and message and (update.message or update.callback_query)):
                         known = (chat.id in groups or linking) and not (
                             message.sender_chat or message.via_bot or message.forward_origin or message.is_automatic_forward)

@@ -2,27 +2,44 @@
 
 > Administre o bot no chat privado pareado. Nos tópicos vinculados, use texto, `/status`, `/refresh` ou `/history`. O pedido de vínculo começa com `/vincular` no grupo. O modo Desktop é o padrão. Confira [como instalar e parear](README.md#início-no-windows) e [como funcionam os perfis de limites](LIMITES.md).
 
+## Idioma dos comandos
+
+A escolha vale para o proprietário pareado, inclusive nos grupos vinculados. No chat privado, use **/menu → 🌐 Idioma** no modo Desktop ou digite `/idioma` ou `/language`. A preferência é salva no PC e continua após reiniciar o bot. Um novo pareamento começa em **Automático**.
+
+| Escolha | Português | English |
+| --- | --- | --- |
+| Seguir o Telegram | `/idioma auto` | `/language auto` |
+| Português | `/idioma pt` | `/language pt` |
+| English | `/idioma en` | `/language en` |
+
+As sugestões e a ajuda usam um idioma por vez. O padrão para idiomas ainda sem tradução é português. Os demais painéis e o aplicativo Windows continuam em português. As duas grafias funcionam em qualquer idioma e preservam os argumentos. Os atalhos antigos, inclusive `/quota` para limites, continuam válidos. A lista de sugestões evita repetir atalhos da mesma função.
+
+Nos grupos use `/conta` ou `/account` para a conversa vinculada. A administração de todas as contas e a escolha de idioma ficam no privado. O Telegram pode levar algum tempo para atualizar a lista. Se houver falha de rede, abra `/menu` no privado e consulte o grupo por `/topicos` após restabelecer a conexão.
+
 ## Telegram no modo Desktop
 
-| Comando | O que faz |
-| --- | --- |
-| `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
-| `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
-| `/topicos` | Permite [pesquisar, filtrar e abrir tópicos vinculados](TOPICOS.md#encontrar-um-tópico-vinculado). Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
-| `/chats` | Abre o submenu de conversas originais do projeto. |
-| `/help` | Mostra os atalhos do Desktop. |
-| `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
-| `/acompanhar` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
-| `/cancelar_aviso` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
-| `/modo` | Em um tópico ou grupo vinculado, confirma a integração ao [perfil local do Desktop](CONVERSAS.md#modo-integrado-ao-desktop) ou a volta ao executor isolado. |
-| `/liberar` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
-| **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
-| `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
-| `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
-| `/consumo` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
-| `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
-| `/seguranca` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
-| `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
+| Português | English | O que faz |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/modelo` | `/model` | Configura o modelo e o esforço da conversa. |
+| `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
+| `/id` | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
+| `/iniciar` · `/menu` | `/start` · `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
+| `/topicos` | `/topics` | Permite [pesquisar, filtrar e abrir tópicos vinculados](TOPICOS.md#encontrar-um-tópico-vinculado). Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
+| `/conversas` | `/chats` | Abre o submenu de conversas originais do projeto. |
+| `/ajuda` | `/help` | Mostra os atalhos do Desktop. |
+| `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
+| `/acompanhar` | `/watch` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
+| `/cancelar_aviso` | `/unwatch` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
+| `/modo` | `/mode` | Em um tópico ou grupo vinculado, confirma a integração ao [perfil local do Desktop](CONVERSAS.md#modo-integrado-ao-desktop) ou a volta ao executor isolado. |
+| `/liberar` | `/release` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
+| **🔓 Liberar conversa do PC** | — | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
+| `/status` | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
+| `/contas` | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/consumo` | `/consumption` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
+| `/limites` | `/usage` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
+| `/seguranca` | `/security` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
+| `/desparear` | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
 Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Depois da resposta automática, digite a próxima mensagem diretamente no privado ou no tópico. Se o bot oferecer **📝 Revisar rascunho**, aguarde a liberação e toque no botão para voltar à confirmação. O [rascunho](CONVERSAS.md#rascunho-e-troca-automática) expira em dez minutos. O bot não tenta reenviar automaticamente.
 
@@ -233,15 +250,16 @@ Execute na raiz do projeto com o ambiente preparado. Os comandos de cadastro e d
 
 O comando `.\.venv\Scripts\python.exe run.py --isolated` inicia o perfil separado. Encerre a outra instância antes de usá-lo. Esse modo tem seus próprios logins e conversas.
 
-| Comandos | Finalidade |
-| --- | --- |
-| `/start`, `/help`, `/id`, `/lock` | Menu, ajuda, ID e revogação. |
-| `/login`, `/cancel_login`, `/accounts` | Login, cancelamento e gerenciamento de sessões do perfil isolado. |
-| `/usage`, `/quota`, `/bankedreset` | Consultar cotas e, pelo último comando, gerenciar uma renovação guardada. O Desktop só permite consulta. |
-| `/projects`, `/cd` | Selecionar o projeto. |
-| `/new`, `/resume`, `/chats`, `/sessions`, `/active` | Criar, retomar ou alternar conversas. |
-| `/draft`, `/send`, `/voice` | Preparar texto, anexos e áudio. |
-| `/model`, `/queue`, `/steer`, `/stop`, `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
+| Português | English | Finalidade |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/iniciar` · `/ajuda` · `/id` · `/desparear` | `/start` · `/help` · `/id` · `/lock` | Menu, ajuda, ID e revogação. |
+| `/entrar` · `/cancelar_login` · `/contas` | `/login` · `/cancel_login` · `/accounts` | Login, cancelamento e gerenciamento de sessões do perfil isolado. |
+| `/limites` · `/renovacao` | `/usage` · `/bankedreset` | Consultar cotas e, pelo último comando, gerenciar uma renovação guardada. O Desktop só permite consulta. |
+| `/projetos` · `/pasta` | `/projects` · `/cd` | Selecionar o projeto. |
+| `/nova` · `/retomar` · `/conversas` · `/sessoes` · `/ativas` | `/new` · `/resume` · `/chats` · `/sessions` · `/active` | Criar, retomar ou alternar conversas. |
+| `/rascunho` · `/enviar` · `/voz` | `/draft` · `/send` · `/voice` | Preparar texto, anexos e áudio. |
+| `/modelo` · `/fila` · `/orientar` · `/parar` · `/cancelar` | `/model` · `/queue` · `/steer` · `/stop` · `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
 
 ## Novidades e consulta rápida
 

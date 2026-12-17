@@ -161,7 +161,9 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(saved["topics"]), ["6"])
         with patch.object(admin, "Bot", return_value=AsyncMock()) as bot:
             await self.call("unlink", await self.call("panel"))
-            bot.return_value.__aenter__.return_value.delete_my_commands.assert_awaited_once()
+            removed = bot.return_value.__aenter__.return_value.delete_my_commands
+            self.assertEqual(removed.await_count, 3)
+            self.assertEqual({c.kwargs.get("language_code") for c in removed.await_args_list}, {None, "pt", "en"})
         self.assertNotIn("forum", preferences(self.gate, 42, self.scope))
 
     async def test_exclusive_locked_windows_and_rename(self):
@@ -249,15 +251,21 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         bot = AsyncMock()
         bot.__aenter__.return_value = bot
         self.enterContext(patch.object(admin, "Bot", return_value=bot))
-        self.enterContext(patch.object(admin, "inspect_group", AsyncMock(return_value="Grupo")))
-        self.enterContext(patch("bot.forum.inspect_group", AsyncMock(return_value="Grupo")))
+        # Simular o Telegram na borda. A migração importa inspect_group sob demanda.
+        bot.id = 900
+        bot.get_chat_member_count.return_value = 2
+        bot.get_chat_member.side_effect = lambda chat, uid: admin.SimpleNamespace(
+            user=admin.SimpleNamespace(id=uid), status="creator" if uid == 42 else "administrator",
+            can_pin_messages=True, can_manage_topics=True)
         confirm = self.enterContext(patch.object(admin, "confirm_at_pc", return_value=True))
         search = AsyncMock(return_value=([("one", "Ações", 1)], None))
         with patch.object(admin.AccountDesktop, "topic_candidates", search):
             rows = await self.call("chats", panel, query="acoes")
             search.assert_awaited_once_with(42, "acoes", None)
             self.assertEqual(rows["chats"][0]["id"], "one")
-        bot.get_chat.return_value = admin.SimpleNamespace(id=-100123, title="Meu grupo")
+        bot.get_chat.return_value = admin.SimpleNamespace(
+            id=-100123, title="Meu grupo", type="supergroup", is_forum=True, username=None,
+            active_usernames=(), linked_chat_id=None, location=None)
         await self.call("sync", panel, "auto", reverse="manual")
         with self.assertRaises(admin.PanelError):
             await self.call("sync", panel, "manual")

@@ -8,6 +8,8 @@ from dataclasses import replace
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
+from bot.i18n import aliases, canonical, locale, preference, help_text
+from bot.language import language_panel
 from bot.activity_icons import result_heading
 from bot.access import authorize
 from bot.forum import Forum, TOPICS
@@ -50,7 +52,10 @@ async def show_home(update, context):
     context.user_data.pop("target", None)
     title = context.user_data.get("active_name")
     lines = ["🏠 Telecode AI", "📁 " + (service.project.name[:60] if service.project else "Codex Desktop"), ""]
-    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY, ("✨ Novidades", ("changes",))]
+    owner = update.effective_user.id
+    lang = locale(preference(service.gate, owner, scope_for(service.gate, owner)), update.effective_user)
+    buttons = [CHATS, ACCOUNTS, USAGE, HELP, PRIVACY, ("✨ Novidades", ("changes",)),
+               ("🌐 Language" if lang == "en" else "🌐 Idioma", ("language",))]
     if "forum" in context.bot_data:
         buttons.insert(1, TOPICS)
     if isinstance(service, AccountDesktop):
@@ -137,21 +142,11 @@ async def show_privacy(update, context, section=None):
 
 
 async def show_help(update, context):
-    topics = "🗂 /topicos · Use Novo tópico para criar e Gerenciar vínculos para alterar uma conta ou desvincular.\n\n" if "forum" in context.bot_data else ""
-    await panel(update, context,
-                "❔ Como continuar no Telegram\n\n"
-                "👤 1. Escolha a conta\n/accounts · Adicione o login no PC. Em Opções de contas, defina o apelido e autorize o projeto.\n\n"
-                "💬 2. Abra a conversa\n/chats · Escolha o histórico original. O título e os saldos ficarão fixados no chat.\n\n"
-                "/refresh · Confira o último turno e a disponibilidade.\n\n"
-                "🟢 3. Confira e envie\nDigite aqui e confirme a conta de destino. Se a conversa estiver em uso, "
-                "toque em 🔓 Liberar conversa do PC.\n\n/status · Confira a conversa, o envio e os limites da conta.\n\n"
-                "🧠 /model · Modelo e esforço por conversa.\n\n"
-                "🔄 /resets · Recargas e créditos dos últimos 90 dias.\n\n"
-                "📈 /consumo · Gráficos, ranking e comparação semanal.\n\n"
-                "📊 /usage · Consulte limites e renovações.\n\n"
-                f"{topics}📋 Permissões · Configure cópia, alertas e acompanhamento.\n\n"
-                "🔐 /lock · Revogue o pareamento.\n\n🏠 /menu · Volte ao início.",
-                [CHATS, ACCOUNTS, PRIVACY, HOME])
+    service = context.bot_data["desktop"]
+    owner = update.effective_user.id
+    lang = locale(preference(service.gate, owner, scope_for(service.gate, owner)), update.effective_user)
+    keys = context.bot_data.get("private_commands", DESKTOP_COMMANDS)
+    await panel(update, context, help_text(keys, lang), [CHATS, ACCOUNTS, PRIVACY, HOME])
 
 
 async def show_chats(update, context, cursor=None):
@@ -609,6 +604,8 @@ async def dispatch(update, context):
             return
         action, *args = value
         service = context.bot_data["desktop"]
+        if action == "language":
+            return await language_panel(update, context, service.gate, *args)
         if action == "security" or (security.policy.level and action in ("set_copy", "set_alert_previews")):
             from core.project_access import indicator
             return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
@@ -801,7 +798,9 @@ async def dispatch(update, context):
         return
 
     text = update.message.text or ""
-    cmd = text.split(maxsplit=1)[0].split("@")[0].lower() if text.strip() else ""
+    parts = text.split(maxsplit=1)
+    username = getattr(context.bot, "username", None) if parts and parts[0].startswith("/") and "@" in parts[0] else None
+    cmd = canonical(parts[0], username) if parts else ""
     ready_at = context.bot_data.get("ready_at")
     if ready_at and not cmd.startswith("/") and update.message.date.timestamp() <= ready_at:
         return await panel(update, context, "🔄 Nada enviado\n\nMensagem anterior à inicialização. Confira /status.", [CHATS, HOME])
@@ -830,19 +829,22 @@ async def dispatch(update, context):
             return await panel(update, context, "⌛ Edição encerrada\n\nEscolha a conta novamente. Nada enviado ao Codex.",
                                [ACCOUNTS, HOME])
         return await finish_alias(update, context, panel, scope, row, text)
-    if cmd == "/topicos" and "forum" in context.bot_data:
+    if cmd == "/language":
+        return await language_panel(update, context, context.bot_data["desktop"].gate,
+                                    parts[1].strip().lower() if len(parts) > 1 else None)
+    if cmd == "/topics" and "forum" in context.bot_data:
         return await context.bot_data["forum"].menu(update, context)
     if cmd == "/model":
         from bot.prompt_panel import selector
         return await selector(context, user_id, update=update)
-    if cmd == "/seguranca":
+    if cmd == "/security":
         from core.project_access import indicator
         return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
                            indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
-    if cmd == "/consumo":
+    if cmd == "/consumption":
         from bot.usage_charts import charts
         return await charts(update, context, panel)
     if cmd == "/accounts":
@@ -855,11 +857,11 @@ async def dispatch(update, context):
     if cmd == "/chats":
         return await show_chats(update, context)
     tid = context.user_data.get("selected")
-    if cmd in ("/acompanhar", "/cancelar_aviso") and tid and "forum" in context.bot_data:
+    if cmd in ("/watch", "/unwatch") and tid and "forum" in context.bot_data:
         from bot.release_watch import private
         return await private(update, context, panel, context.user_data.get("link"),
-                             cancel=cmd == "/cancelar_aviso")
-    if cmd == "/liberar" and tid:
+                             cancel=cmd == "/unwatch")
+    if cmd == "/release" and tid:
         return await show_history(update, context, tid, release=True)
     if cmd == "/status" and tid:
         return await show_status(update, context, tid)
@@ -926,11 +928,11 @@ def build_desktop_application(token, desktop):
     app = Application.builder().bot(SecureBot(token)).concurrent_updates(False).build()
     app.add_handler(TypeHandler(Update, screen), group=-3)
     app.bot_data["desktop"] = desktop
-    app.bot_data["private_commands"] = [c for c in DESKTOP_COMMANDS
-                                        if c.command not in ("topicos", "model", "acompanhar", "cancelar_aviso", "liberar")
-                                        or isinstance(desktop, AccountDesktop)]
+    sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
+    app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
+                                              if sending or key not in ("topics", "model", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
-    if isinstance(desktop, AccountDesktop) and desktop.allow_input:
+    if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
         from bot.topic_sync import schedule
         schedule(app, forum)
@@ -939,14 +941,15 @@ def build_desktop_application(token, desktop):
         from bot.release_watch import schedule as schedule_watches
         schedule_watches(app, forum)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
-        app.add_handler(CommandHandler("topicos", safe_dispatch))
+        app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     from bot.project_review import decide
     app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no)$"))
-    app.add_handler(CommandHandler(["usage", "quota"], usage_command))
+    app.add_handler(CommandHandler(aliases("usage"), usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    app.add_handler(CommandHandler(["start", "menu", "chats", "history", "refresh", "liberar", "acompanhar", "cancelar_aviso", "help", "accounts", "status", "consumo", "resets", "model", "seguranca"], safe_dispatch))
+    regular = [key for key in DESKTOP_COMMANDS if key not in ("topics", "usage", "id", "lock")]
+    app.add_handler(CommandHandler(aliases("start", *regular), safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
         history = application.bot_data.pop("history_task", None)

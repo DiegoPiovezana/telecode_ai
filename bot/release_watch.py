@@ -69,7 +69,7 @@ async def private(update, context, panel, view, nonce=None, *, cancel=False):
 
 async def group_request(forum, owner, group, topic, query, command):
     row = group["topics"][str(topic)]
-    cancel = command == "/cancelar_aviso"
+    cancel = command == "/unwatch"
     nonce = None
     if query:
         cancel = query.data.startswith("topic:unwatch:")

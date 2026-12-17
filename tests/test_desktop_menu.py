@@ -130,7 +130,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_menu_separate_from_chats_and_stable_after_restart(self):
         home = await self.command("/start")
         self.assertEqual(set(self.keys(home).values()),
-                         {"nav:chats", "nav:accounts", "nav:usage", "nav:help", "nav:privacy", "nav:changes"})
+                         {"nav:chats", "nav:accounts", "nav:usage", "nav:help", "nav:privacy", "nav:changes", "nav:language"})
         self.assertTrue(home.kwargs["entities"])
         self.assertTrue(home.kwargs["protect_content"])
         self.assertNotIn("Original", home.args[0])
@@ -508,8 +508,14 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_commands_private_and_lock_revokes_them(self):
         self.bot.get_my_commands.return_value = ["legacy"]
         await register_private(self.bot, self.gate)
-        self.bot.delete_my_commands.assert_awaited_once_with(scope=BotCommandScopeDefault())
-        self.bot.set_my_commands.assert_awaited_once_with(DESKTOP_COMMANDS, scope=BotCommandScopeChat(42))
+        from bot.i18n import menu
+        self.assertEqual(self.bot.delete_my_commands.await_count, 3)
+        self.assertEqual(self.bot.set_my_commands.await_count, 3)
+        for code in ("pt", "en", ""):
+            kwargs = dict(language_code=code) if code else {}
+            self.bot.delete_my_commands.assert_any_await(scope=BotCommandScopeDefault(), **kwargs)
+            self.bot.set_my_commands.assert_any_await(menu(DESKTOP_COMMANDS, code or "pt"),
+                                                       scope=BotCommandScopeChat(42), **kwargs)
         self.assertEqual(self.bot.set_chat_menu_button.await_args.kwargs["chat_id"], 42)
         await self.enter()
         self.update.callback_query = None
@@ -517,12 +523,14 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         with patch("bot.access.AccessGate", return_value=self.gate), self.assertRaises(ApplicationHandlerStop):
             await authorize(self.update, self.ctx)
         self.bot.delete_my_commands.assert_awaited_with(scope=BotCommandScopeChat(42))
+        for code in ("pt", "en"):
+            self.bot.delete_my_commands.assert_any_await(scope=BotCommandScopeChat(42), language_code=code)
         self.bot.unpin_chat_message.assert_awaited_once_with(chat_id=42, message_id=700)
         self.bot.unpin_all_chat_messages.assert_not_called()
         self.assertNotIn("read_panels", self.data)
         self.assertIsNone(self.gate.paired_user_id())
         await register_private(self.bot, self.gate)
-        self.bot.set_my_commands.assert_awaited_once()
+        self.assertEqual(self.bot.set_my_commands.await_count, 3)
 
     async def test_pin_unique_protected_and_never_edited_into_transcript(self):
         await self.enter()

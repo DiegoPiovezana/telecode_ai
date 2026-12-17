@@ -1304,11 +1304,15 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         from telegram import BotCommandScopeChatMember
         scope = BotCommandScopeChatMember(self.info.id, 42)
         await self.authorize()
-        self.bot.set_my_commands.assert_awaited_once()
+        from bot.i18n import GROUP_COMMANDS, menu
+        self.assertEqual(self.bot.set_my_commands.await_count, 3)
+        for code in ("pt", "en", ""):
+            kwargs = dict(language_code=code) if code else {}
+            self.bot.set_my_commands.assert_any_await(menu(GROUP_COMMANDS, code or "pt"), scope=scope, **kwargs)
         args = self.bot.set_my_commands.await_args
-        self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"modo", "refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar", "acompanhar", "cancelar_aviso"})
+                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "conta",
+                          "vincular", "ajuda", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)
@@ -1316,14 +1320,22 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.group("/help@synthetic_bot", topic=None)
         help_msg = list(self.sent.values())[-1]
         self.assertTrue(help_msg["protect_content"])
-        self.assertIn("/usage", help_msg["text"])
+        self.assertIn("/limites", help_msg["text"])
+        self.assertNotIn("/contas", help_msg["text"])
+        en = self.incoming("/ajuda@synthetic_bot", topic=None)
+        en.effective_user.language_code = "en-US"
+        await self.dispatch_group(en)
+        self.assertIn("/usage", list(self.sent.values())[-1]["text"])
         self.assertNotIn("/accounts", help_msg["text"])
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
         page = await self.command("/topicos")
-        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        self.assertEqual(self.bot.set_my_commands.await_count, 6)
         review = await self.click(self.keys(await self.group_settings(page))["🔓 Desvincular grupo"])
         await self.click(self.keys(review)["Desvincular"])
-        self.bot.delete_my_commands.assert_awaited_once_with(scope=scope)
+        self.assertEqual(self.bot.delete_my_commands.await_count, 3)
+        self.bot.delete_my_commands.assert_any_await(scope=scope)
+        for code in ("pt", "en"):
+            self.bot.delete_my_commands.assert_any_await(scope=scope, language_code=code)
 
     async def test_usage_is_local_and_rate_limited(self):
         session = await self.create()
@@ -1543,11 +1555,11 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.set_my_commands.assert_awaited_once()
         self.forum.menu_due = 0
         await self.command("/topicos")
-        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        self.assertEqual(self.bot.set_my_commands.await_count, 4)
         self.bot.get_chat_member_count.return_value = 3
         await self.group("/help")
         self.assertIsNone(self.forum.group)
-        self.bot.delete_my_commands.assert_awaited_once()
+        self.assertEqual(self.bot.delete_my_commands.await_count, 3)
 
     async def priority_menu(self):
         await self.group("/account")

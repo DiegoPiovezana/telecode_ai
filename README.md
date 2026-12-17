@@ -102,37 +102,43 @@ Em **Administrar grupo → Sincronização**, escolha como tratar novas conversa
 
 ## Comandos do Telegram
 
+**Digite em português ou inglês.** No privado, abra **/menu → 🌐 Idioma** ou envie `/idioma`. No modo automático, as sugestões e a ajuda acompanham o idioma do Telegram, com português como padrão. Os demais painéis continuam em português. O atalho anterior `/quota` continua funcionando como `/limites` ou `/usage`.
+
+Apenas o proprietário pareado recebe sugestões no privado e nos grupos autorizados. Veja [como mudar o idioma](COMANDOS.md#idioma-dos-comandos).
+
 ### Chat privado do Desktop
 
-| Comando | O que faz |
-| --- | --- |
-| `/start` · `/menu` · `/help` | Abre o menu ou a ajuda. Antes do pareamento, `/start` informa seu ID. |
-| `/id` | Mostra o ID do Telegram para conferir no PC. |
-| `/chats` | Lista as conversas disponíveis no projeto. |
-| `/refresh` · `/history` | Reabre o último turno e atualiza a disponibilidade. |
-| `/status` | Confere conversa, conta, envio e limites da seleção atual. |
-| `/model` | Escolhe o modelo e o esforço da conversa. |
-| `/acompanhar` · `/cancelar_aviso` | Ativa ou cancela o aviso de conversa livre. O cancelamento não interrompe a execução. |
-| `/liberar` | Verifica a trava e orienta a liberação pelo PC. |
-| `/accounts` | Gerencia logins, apelidos, autorizações, prazos e troca de conta. |
-| `/usage` · `/quota` | Compara os limites das contas e mostra as renovações. |
-| `/resets` | Consulta o histórico de recargas e configura avisos. |
-| `/consumo` | Abre gráficos, filtros e exportação. |
-| `/topicos` | Gerencia grupos, vínculos, importações e sincronização. |
-| `/seguranca` | Consulta o nível de proteção e o modo de acesso ao projeto. |
-| `/lock` | Revoga o pareamento. O próximo acesso exige novo vínculo e autorizações no PC. |
+| Português | English | O que faz |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/iniciar` · `/menu` · `/ajuda` | `/start` · `/menu` · `/help` | Abre o menu ou a ajuda. Antes do pareamento, `/start` informa seu ID. |
+| `/id` | `/id` | Mostra o ID do Telegram para conferir no PC. |
+| `/conversas` | `/chats` | Lista as conversas disponíveis no projeto. |
+| `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o último turno e atualiza a disponibilidade. |
+| `/status` | `/status` | Confere conversa, conta, envio e limites da seleção atual. |
+| `/modelo` | `/model` | Escolhe o modelo e o esforço da conversa. |
+| `/acompanhar` · `/cancelar_aviso` | `/watch` · `/unwatch` | Ativa ou cancela o aviso de conversa livre. O cancelamento não interrompe a execução. |
+| `/liberar` | `/release` | Verifica a trava e orienta a liberação pelo PC. |
+| `/contas` | `/accounts` | Gerencia logins, apelidos, autorizações, prazos e troca de conta. |
+| `/limites` | `/usage` | Compara os limites das contas e mostra as renovações. |
+| `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
+| `/consumo` | `/consumption` | Abre gráficos, filtros e exportação. |
+| `/topicos` | `/topics` | Gerencia grupos, vínculos, importações e sincronização. |
+| `/seguranca` | `/security` | Consulta o nível de proteção e o modo de acesso ao projeto. |
+| `/desparear` | `/lock` | Revoga o pareamento. O próximo acesso exige novo vínculo e autorizações no PC. |
 
 A seleção de modelo, os avisos de disponibilidade, a liberação e os tópicos dependem do modo Desktop com envio habilitado. Para consultar as mudanças de versão, abra **/menu → Novidades**.
 
 ### Dentro do grupo
 
-| Comando | Escopo |
-| --- | --- |
-| `/vincular` · `/help` | Solicita o vínculo no privado ou mostra a ajuda do grupo. |
-| `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/accounts` no privado para administrar todas. |
-| `/model` · `/status` | Ajusta o modelo ou verifica o envio da conversa vinculada. |
-| `/history` · `/refresh` | Consulta o histórico ou atualiza a conversa e a mensagem fixada. |
-| `/acompanhar` · `/cancelar_aviso` · `/liberar` | Gerencia a disponibilidade da conversa neste tópico. |
+| Português | English | Escopo |
+| --- | --- | --- |
+| `/modo` | `/mode` | Alterna entre o executor isolado e a integração ao Desktop após confirmação. |
+| `/vincular` · `/ajuda` | `/link` · `/help` | Solicita o vínculo no privado ou mostra a ajuda do grupo. |
+| `/conta` · `/limites` | `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/accounts` no privado para administrar todas. |
+| `/modelo` · `/status` | `/model` · `/status` | Ajusta o modelo ou verifica o envio da conversa vinculada. |
+| `/historico` · `/atualizar` | `/history` · `/refresh` | Consulta o histórico ou atualiza a conversa e a mensagem fixada. |
+| `/acompanhar` · `/cancelar_aviso` · `/liberar` | `/watch` · `/unwatch` · `/release` | Gerencia a disponibilidade da conversa neste tópico. |
 
 Veja o [guia de comandos e permissões](COMANDOS.md) para os detalhes de cada fluxo.
 

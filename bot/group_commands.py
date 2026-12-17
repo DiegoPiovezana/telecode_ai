@@ -5,8 +5,10 @@ import time
 import secrets
 from types import SimpleNamespace
 
-from telegram import BotCommand, BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
 
+from bot.command_menus import clear, publish
+from bot.i18n import GROUP_COMMANDS, preference
 from bot.conversation_accounts import PRIORITY_INFO, PRIORITY_OFF, PRIORITY_ON, ranked_granted
 from bot.desktop_panels import panel
 from bot.desktop_ui import HOME, send_panel
@@ -15,23 +17,6 @@ from core.desktop_rpc import DesktopError
 from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
-COMMANDS = (
-    BotCommand("modo", "🖥 Escolher executor isolado ou integrado ao Desktop"),
-    BotCommand("acompanhar", "🔔 Avisar quando a conversa ficar livre"),
-    BotCommand("cancelar_aviso", "🔕 Parar de acompanhar esta conversa"),
-    BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
-    BotCommand("refresh", "🔄 Atualizar conversa e fixado"),
-    BotCommand("history", "💬 Consultar histórico"),
-    BotCommand("status", "📊 Verificar conversa e envio"),
-    BotCommand("model", "🧠 Modelo e esforço deste tópico"),
-    BotCommand("usage", "🔋 Limites da conta vinculada"),
-    BotCommand("account", "👤 Escolher conta e modo da conversa"),
-    BotCommand("vincular", "🔗 Solicitar vínculo no privado"),
-    BotCommand("help", "❓ Ajuda do grupo"),
-)
-HELP = ("🗂 Comandos do grupo\n\n" + "\n\n".join(f"/{c.command} · {c.description}" for c in COMMANDS)
-        + "\n\nUse os comandos na conversa vinculada. No Geral, use /vincular para iniciar o cadastro. "
-          "Gerencie contas e permissões no privado.")
 STALE = "Vínculo alterado. Use /account novamente na conversa de origem."
 
 
@@ -45,27 +30,38 @@ def registered_chats(gate, owner):
 
 
 async def unregister(bot, owner, chat):
-    try:
-        async with asyncio.timeout(5):
-            await bot.delete_my_commands(scope=BotCommandScopeChatMember(chat, owner))
-    except Exception as exc:
-        logger.warning("Remoção de sugestões pendente (%s)", type(exc).__name__)
+    await clear(bot, BotCommandScopeChatMember(chat, owner))
 
 
 async def register(forum, owner, group):
     # O chamador acabou de validar grupo, administrador e proprietário.
-    key = (owner, forum.scope, group["chat"], group["key"])
+    language = preference(forum.gate, owner, forum.scope)
+    key = (owner, forum.scope, group["chat"], group["key"], language)
     now = time.monotonic()
     if forum.menu_key == key and now < forum.menu_due:
-        return
-    forum.menu_key, forum.menu_due = key, now + 90
+        return forum.menu_ready
+    forum.menu_key, forum.menu_due, forum.menu_ready = key, now + 90, False
+
+    def check():
+        verify_scope(forum.gate, owner, key[1])
+        current = forum.binding(owner, group["key"])
+        if current["chat"] != group["chat"] or current.get("migration"):
+            raise DesktopError(STALE)
+
     try:
-        verify_scope(forum.gate, owner, forum.scope)
-        async with asyncio.timeout(5):
-            await forum.bot.set_my_commands(COMMANDS, scope=BotCommandScopeChatMember(group["chat"], owner))
-        forum.menu_due = now + 86400
+        async with asyncio.timeout(10):
+            await publish(forum.bot, BotCommandScopeChatMember(group["chat"], owner),
+                          GROUP_COMMANDS, language, check)
+        if forum.menu_key == key:
+            forum.menu_due, forum.menu_ready = now + 86400, True
+            return True
     except Exception as exc:
+        try:
+            check()
+        except DesktopError:
+            await unregister(forum.bot, owner, group["chat"])
         logger.warning("Registro das sugestões pendente (%s)", type(exc).__name__)
+    return False
 
 
 def labels(forum, owner):
