@@ -597,6 +597,8 @@ class Forum:
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
+        if action.startswith("topics_icons_"):
+            return await topic_icons.batch(self, update, context, action, *args)
         if action in ("topics_balloon", "topics_balloon_apply"):
             expected, topic, version, revision = args
             group = await self.check(owner, expected)

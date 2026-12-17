@@ -85,7 +85,7 @@ Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
 ## Status dos tópicos
 
-No privado, abra **/topicos → Administrar grupo → 🎨 Status**. O padrão é **Ícone oficial** com preferência por animações. Também é possível escolher **Emoji no título** ou **Desativado** para cada grupo. Veja a [legenda e como registrar o ícone original de tópicos antigos](TOPICOS.md#status-dos-tópicos).
+No privado, abra **/topicos → Administrar grupo → 🎨 Status**. O padrão é **Ícone oficial** com preferência por animações. Também é possível escolher **Emoji no título** ou **Desativado** para cada grupo. Para vários tópicos antigos, use [Configurar ícones em lote](TOPICOS.md#configurar-ícones-em-lote) e marque as exceções antes de confirmar. Veja a [legenda e como registrar o ícone original de tópicos antigos](TOPICOS.md#status-dos-tópicos).
 
 ## Tópicos com envio bloqueado
 

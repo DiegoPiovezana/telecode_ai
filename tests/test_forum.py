@@ -120,6 +120,70 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.group_settings(section="🎨 Status · " + MODES[mode(self.forum.group)])
         return await self.click(self.keys(page)[MODES[choice]])
 
+    async def icon_batch(self, count):
+        await self.create()
+        group = self.forum.group
+        row = dict(group["topics"]["12"])
+        row.pop("original_icon")
+        topics = {str(i): dict(row, version=str(i), saved=dict(row["saved"], thread_id=f"test-{i}"))
+                  for i in range(100, 100 + count)}
+        topics["12"] = dict(group["topics"]["12"], original_icon="999")
+        self.forum.save(42, dict(group, topics=topics))
+        self.forum.topic_names.update({int(k): f"Chat {k}" for k in topics})
+        page = await self.group_settings(section="🎨 Status · Ícone oficial")
+        return await self.click(self.keys(page)["🎨 Configurar ícones em lote"])
+
+    async def test_icon_batch_cross_page_exceptions_and_gradual_updates(self):
+        page = await self.icon_batch(104)
+        self.assertIn("Selecionados · 104 de 104", page.args[0])
+        page = await self.click(self.keys(page)["🛡 Selecionar exceções"])
+        self.assertIn("Página 1 de 13", page.args[0])
+        page = await self.click(self.keys(page)["✅ 1. Chat 100"])
+        page = await self.click(self.keys(page)["➡️ Próximos"])
+        page = await self.click(self.keys(page)["✅ 9. Chat 108"])
+        page = await self.click(self.keys(page)["⬅️ Anteriores"])
+        self.assertIn("🛡 1. Chat 100", self.keys(page))
+        page = await self.click(self.keys(page)["📋 Revisar seleção"])
+        self.assertIn("Exceções · 2", page.args[0])
+        self.assertNotIn("original_icon", self.forum.group["topics"]["101"])
+        await self.click(self.keys(page)["✅ Confirmar balão padrão · 102"])
+        rows = preferences(self.gate, 42, self.scope)["forum"]["topics"]
+        self.assertEqual(sum(r.get("original_icon") == "" for r in rows.values()), 102)
+        self.assertEqual(rows["12"]["original_icon"], "999")
+        for n in ("100", "108"):
+            self.assertNotIn("original_icon", rows[n])
+        self.bot.edit_forum_topic.assert_not_called()
+        with patch("bot.topic_status.writer_in_use", return_value=False):
+            await self.forum.indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 1)
+            await self.forum.indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
+        for call in self.bot.edit_forum_topic.await_args_list:
+            self.assertNotIn(call.kwargs["message_thread_id"], (12, 100, 108))
+
+    async def test_icon_batch_cancel_all_and_stale_original(self):
+        page = await self.icon_batch(1)
+        page = await self.click(self.keys(page)["🛡 Selecionar exceções"])
+        page = await self.click(self.keys(page)["✅ 1. Chat 100"])
+        page = await self.click(self.keys(page)["📋 Revisar seleção"])
+        self.assertFalse(any("Confirmar" in k for k in self.keys(page)))
+        page = await self.click(self.keys(page)["❌ Cancelar"])
+        self.assertNotIn("original_icon", self.forum.group["topics"]["100"])
+        page = await self.click(self.keys(page)["🎨 Configurar ícones em lote"])
+        self.forum.remember_icon(42, 100, NS(icon_custom_emoji_id="999"))
+        with self.assertRaises(DesktopError):
+            await self.click(self.keys(page)["✅ Confirmar balão padrão · 1"])
+        self.assertEqual(self.forum.group["topics"]["100"]["original_icon"], "999")
+        self.bot.edit_forum_topic.assert_not_called()
+
+    async def test_icon_batch_rejects_new_member_before_confirmation(self):
+        page = await self.icon_batch(2)
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await self.click(self.keys(page)["✅ Confirmar balão padrão · 2"])
+        self.bot.edit_forum_topic.assert_not_called()
+        self.assertIsNone(self.forum.group)
+
     async def test_icon_catalog_prefers_animated_and_normalizes_variation_selectors(self):
         from bot.topic_icons import Catalog
         catalog = Catalog()

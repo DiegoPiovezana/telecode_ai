@@ -97,6 +97,81 @@ class Catalog:
         return desired
 
 
+def candidates(forum, group):
+    """Congelar grupo, vínculo e nome exibido. O callback leva apenas o índice do botão."""
+    from bot.forum import title_hash
+    return tuple((int(num), row["version"], title_hash(forum.topic_name(int(num))),
+                  group.get("indicator_revision"))
+                 for num, row in group["topics"].items()
+                 if int(num) > 1 and "original_icon" not in row
+                 and not row.get("applied_icon") and not row.get("icon_uncertain"))
+
+
+async def batch(forum, update, context, action, key, snapshot, excluded=frozenset(), page=0):
+    from bot.desktop_panels import panel
+    from bot.forum import STALE
+    from bot.topic_directory import PAGE
+    from core import security
+    from core.command_names import instructions
+    from core.desktop_rpc import DesktopError
+    from core.telegram_settings import forums, preferences
+
+    owner = update.effective_user.id
+    security.policy.require()
+    group = await forum.check(owner, key) if action == "topics_icons_apply" else forum.binding(owner, key)
+    prefs = preferences(forum.gate, owner, forum.scope)
+    saved = forums(prefs).get(group["chat"])
+    if (not snapshot or group.get("plain") or group.get("migration") or mode(group) != "icon"
+            or not prefs.get("auto_restore", True) or saved != group or candidates(forum, group) != snapshot):
+        raise DesktopError(instructions(STALE))
+    numbers = {item[0] for item in snapshot}
+    selected = numbers - excluded
+    if not excluded <= numbers or page < 0 or page * PAGE >= len(snapshot):
+        raise DesktopError(instructions(STALE))
+    back = ("❌ Cancelar", ("topics_indicator_menu", key))
+    heading = ["🎨 Configurar ícones em lote", "", "🗂 " + (forum.group_name or "Grupo privado")[:70],
+               "📁 " + forum.desktop.project.name, "",
+               f"Selecionados · {len(selected)} de {len(snapshot)}", f"Exceções · {len(excluded)}"]
+    if action == "topics_icons_apply":
+        if not selected:
+            raise DesktopError(instructions(STALE))
+        security.policy.require()
+        topics = dict(group["topics"])
+        for topic in selected:
+            topics[str(topic)] = dict(topics[str(topic)], original_icon="")
+        # Uma única gravação. Só o ciclo normal pode editar o Telegram.
+        forum.save(owner, dict(group, topics=topics))
+        notice = (f"✅ Balões registrados · {len(selected)}\n🛡 Exceções mantidas · {len(excluded)}\n\n"
+                  "Atualização gradual, até um tópico a cada 5 segundos.")
+        return await settings(forum, update, context, forum.group, notice)
+
+    review = ("topics_icons_review", key, snapshot, excluded, page)
+    if action == "topics_icons_exceptions":
+        heading += ["", "Toque para alternar entre incluir e preservar.",
+                    "✅ Incluir  ·  🛡 Preservar", "", f"Página {page+1} de {(len(snapshot)+PAGE-1)//PAGE}"]
+        buttons = []
+        for index, (topic, *_) in enumerate(snapshot[page*PAGE:(page+1)*PAGE], page*PAGE+1):
+            label = "🛡" if topic in excluded else "✅"
+            name = forum.topic_name(topic)
+            heading.append(f"{index}. {label} {name}")
+            buttons.append((f"{label} {index}. {name[:36]}",
+                            (action, key, snapshot, excluded ^ {topic}, page)))
+        if page:
+            buttons.append(("⬅️ Anteriores", (action, key, snapshot, excluded, page-1)))
+        if (page+1)*PAGE < len(snapshot):
+            buttons.append(("➡️ Próximos", (action, key, snapshot, excluded, page+1)))
+        buttons.append(("📋 Revisar seleção", review))
+    else:
+        heading += ["", "Confirme apenas os tópicos que usam o balão colorido padrão, sem emoji.",
+                    "", "⚠️ Um emoji personalizado incluído por engano poderá ser substituído sem recuperação.",
+                    "Os tópicos com ícone original já registrado ficam fora deste lote."]
+        buttons = [("🛡 Selecionar exceções", ("topics_icons_exceptions", key, snapshot, excluded, page))]
+        if selected:
+            buttons.append((f"✅ Confirmar balão padrão · {len(selected)}",
+                            ("topics_icons_apply", key, snapshot, excluded, page)))
+    return await panel(update, context, "\n".join(heading), buttons + [back])
+
+
 async def settings(forum, update, context, group, notice):
     from bot.desktop_panels import panel
     from core.telegram_settings import preferences
@@ -135,5 +210,10 @@ async def settings(forum, update, context, group, notice):
     key = group["key"]
     buttons = [(label, ("topics_indicators", key, group.get("indicator_revision"), choice))
                for choice, label in MODES.items() if choice != style]
+    if style == "icon" and restoring:
+        unknown = candidates(forum, group)
+        if unknown:
+            lines += ["", f"❔ Original desconhecido · {len(unknown)}"]
+            buttons.insert(0, ("🎨 Configurar ícones em lote", ("topics_icons_review", key, unknown)))
     buttons.append(("↩️ Administração", ("topics_admin", key)))
     return await panel(update, context, "\n".join(lines), buttons)

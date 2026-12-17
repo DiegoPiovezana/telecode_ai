@@ -52,6 +52,17 @@ No privado, abra **/topicos → Administrar grupo → 🎨 Status**. Confira o g
 
 A legenda no painel acompanha o catálogo do Telegram. A reprodução de animações depende do cliente. A cobertura dos eventos do PC depende dos alertas do Desktop. O bot aproveita saldos de até dez minutos e verifica a trava local sem abrir a conversa. O indicador é informativo. As verificações de conta, projeto, sessão, permissões e participantes continuam obrigatórias.
 
+### Configurar ícones em lote
+
+Em **/topicos → Administrar grupo → 🎨 Status → Configurar ícones em lote**, confirme quais tópicos antigos usam o balão colorido padrão. O botão aparece no modo **Ícone oficial** com a retomada ativa e pelo menos um original desconhecido.
+
+1. Confira o grupo e o projeto. Só entram tópicos cujo ícone original ainda não foi registrado.
+2. Em **Selecionar exceções**, toque nos tópicos que usam emojis personalizados ou sobre os quais você tem dúvida. ✅ inclui e 🛡 preserva. As escolhas acompanham a navegação entre páginas.
+3. Toque em **Revisar seleção** e confira as quantidades. Se todos usam balão padrão, você pode confirmar diretamente na primeira tela.
+4. **Confirmar balão padrão** registra os selecionados. **Cancelar** sai sem aplicar a seleção. Um emoji incluído por engano poderá ser perdido. Se o vínculo ou o título mudar, abra a configuração novamente.
+
+A atualização é gradual, com até uma edição a cada cinco segundos. As exceções continuam sem registro e podem ser revistas em outro lote. O bot não inicia conversas nem libera históricos pendentes.
+
 ### Como preservar o ícone original
 
 O bot registra o ícone ao criar um tópico ou ao receber a criação pelo dono. Também reconhece as [edições do ícone pelo dono](https://core.telegram.org/bots/api#forumtopicedited) enquanto está ligado. Salva o identificador junto ao vínculo protegido no PC. Ao mudar de modo, o bot [restaura o emoji ou remove o emoji de status](https://core.telegram.org/bots/api#editforumtopic) para voltar ao balão colorido.
