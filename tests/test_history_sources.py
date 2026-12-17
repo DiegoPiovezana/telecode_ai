@@ -34,6 +34,18 @@ class Sources(unittest.TestCase):
     def open(self, stack):
         return expose(stack, self.home, self.root, self.target, self.tid, self.project)
 
+    def test_integrated_guards_original_with_no_extra_link(self):
+        with ExitStack() as stack:
+            sources = expose(stack, None, self.root, self.target, self.tid, self.project)
+            self.assertEqual(sources[0][:2], (self.source, self.source))
+            self.assertEqual(self.source.stat().st_nlink, 1)
+            with self.assertRaises(PermissionError):
+                self.source.open("ab").close()
+        self.busy.return_value = True
+        with ExitStack() as stack, self.assertRaises(DesktopError):
+            expose(stack, None, self.root, self.target, self.tid, self.project)
+        self.assertTrue(self.source.exists())
+
     def test_busy_and_other_project(self):
         self.busy.return_value = True
         with self.assertRaises(DesktopError), ExitStack() as stack:

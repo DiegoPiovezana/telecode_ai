@@ -111,6 +111,7 @@ class Forum:
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
         self.sessions = {}
+        self.mode_menus = {}
         self.topic_names = {}
         self.linked_titles = {}
         self.recovery_due = {}
@@ -126,6 +127,7 @@ class Forum:
         for child in self.children.values():
             child.reset()
         self.children.clear()
+        self.mode_menus.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
         self.release_watches.clear()
@@ -317,6 +319,9 @@ class Forum:
     def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
+        if row.get("desktop_mode"):
+            from bot.topic_mode import FIXED
+            raise DesktopError(FIXED)
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
         if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
@@ -370,6 +375,9 @@ class Forum:
             raise DesktopError(STALE)
         if old and old.get("recovery"):
             raise DesktopError("Recupere o histórico antes de trocar a conta.")
+        if old and old.get("desktop_mode"):
+            from bot.topic_mode import FIXED
+            raise DesktopError(FIXED)
         if old and any(old["saved"][k] != expected[k] for k in ("tree", "thread_id")):
             raise DesktopError("Este tópico pertence a outra conversa.")
         if any(v["saved"]["thread_id"] == view.thread_id and k != str(topic) for k, v in topics.items()):
@@ -876,7 +884,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
-        if group and command in ("/account", "/usage", "/model", "/liberar", "/acompanhar", "/cancelar_aviso") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/modo", "/liberar", "/acompanhar", "/cancelar_aviso") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
@@ -888,6 +896,10 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
+        if ((not query and command == "/modo") or
+                (query and (query.data or "").startswith("topic:mode:"))):
+            from bot.topic_mode import handle
+            return await handle(self, owner, group, topic, query)
         if ((not query and command in ("/acompanhar", "/cancelar_aviso")) or
                 (query and (query.data or "").startswith(("topic:notify:", "topic:unwatch:")))):
             from bot.release_watch import group_request

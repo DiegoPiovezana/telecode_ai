@@ -29,8 +29,7 @@ class Topic:
         self.scope, self.version, self.saved = forum.scope, row["version"], row["saved"]
         self.tid = self.saved["thread_id"]
         self.service = forum.desktop.topic_session(self.guard)
-        self.service.topic_origin = row.get("origin")
-        self.service.native_topic = row.get("native_topic")
+        self.service.configure_topic(row)
         self.bot = forum.bot
         self.view = self.name = self.pending = None
         self.pin_lock = asyncio.Lock()
@@ -49,7 +48,8 @@ class Topic:
     def validate(self):
         row = self.forum.binding(self.owner, self.key, self.topic, self.version)
         if (not self.service.route or self.view.stamp != (self.service.route.tag, self.service.session)
-                or row.get("native_topic") != self.service.native_topic
+                or row.get("desktop_mode") != self.service.desktop_mode
+                or not self.service.desktop_mode and row.get("native_topic") != self.service.native_topic
                 or row["saved"] != self.saved
                 or snapshot(self.service, self.owner, self.scope, self.view) != self.saved):
             raise DesktopError("Vínculo alterado. Confira /topicos.")
@@ -202,6 +202,8 @@ class Topic:
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
+        if self.service.desktop_mode:
+            text = "🖥 Integrado ao Desktop · /modo\n" + text
         from core.prompt_usage import pin_detail
         await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
@@ -270,17 +272,21 @@ class Topic:
 
     async def confirm(self, text, source, *, changed):
         from core.prompt_usage import title
-        from core.project_access import indicator
+        from core.project_access import MODES, indicator
         notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
                   "🔄 Ao esgotar\n\n" if self.validate().get("exhausted") else
                   "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
         if self.service.exclusive(self.owner, self.tid):
             notice = "🔒 Conversa exclusiva desta conta\n\n"
+        access = indicator(self.service)
+        if self.service.desktop_mode:
+            access = MODES[self.view.desktop_access]
+            notice = "🖥 Integrado ao Desktop · conta fixa\n\n" + notice
         from core.telegram_settings import live_notice
         tracking = live_notice(self.service.gate, self.owner, self.scope)
         nonce = secrets.token_hex(12)
         mid = await self.post(
-            f"{notice}📨 Confirmar envio?\n{indicator(self.service)}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
+            f"{notice}📨 Confirmar envio?\n{access}\n\n👤 {self.service.route.title}\n💬 {self.name[:70]}\n\n"
             f"🧠 {title(self.view.preference or self.view.model_pair)}\n\n"
             f"{tracking}A mensagem respondida e o contexto original serão enviados a essa conta. "
             "Mantenha a conversa livre no PC.",

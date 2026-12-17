@@ -14,6 +14,7 @@
 | `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
 | `/acompanhar` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
 | `/cancelar_aviso` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
+| `/modo` | Em um tópico ou grupo vinculado, confirma a integração ao [perfil local do Desktop](CONVERSAS.md#modo-integrado-ao-desktop) ou a volta ao executor isolado. |
 | `/liberar` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
 | **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |

@@ -112,6 +112,134 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
         return self.forum.sessions[12]
 
+    async def desktop_button(self):
+        await self.group("/modo")
+        mid = max(self.sent)
+        return mid, self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data
+
+    async def test_desktop_mode_confirmation_scoped_restart_and_revert(self):
+        from bot.release_watch import matches
+        from bot.topic_recovery import digest
+        topic = await self.create()
+        self.assertIsNone(topic.service.desktop_mode)
+        await self.group("/acompanhar")
+        mode = dict(session="a"*64, fork=digest(""))
+        with (patch("bot.topic_mode.probe", return_value=(mode, "Teste")),
+              patch("bot.topic_mode.writer_in_use", return_value=True)):
+            mid, button = await self.desktop_button()
+            await self.callback(mid, button, uid=123)
+            await self.callback(mid, button, topic=21)
+            self.assertNotIn("desktop_mode", topic.validate())
+            await self.callback(mid, button)
+            group = self.forum.group
+            row = group["topics"]["12"]
+            self.assertEqual(row["desktop_mode"], mode)
+            self.assertNotEqual(topic.version, row["version"])
+            self.assertTrue(matches(group, next(iter(self.watches().values()))))
+            with self.assertRaises(DesktopError):
+                topic.validate()
+            with self.assertRaises(DesktopError):
+                self.forum.set_priority(42, topic.key, 12, row["version"], True)
+            stale = await self.callback(mid, button)
+            self.assertIn("venceu", stale.answer.await_args.args[0])
+            self.forum = Forum(self.bot, self.service)
+            current = self.forum.session(42, self.forum.load(42), 12)
+            self.assertEqual(current.service.desktop_mode, mode)
+            self.assertIsNone(self.service.desktop_mode)
+            await self.group("/account")
+            self.assertIn("Conta fixa", self.sent[max(self.sent)]["text"])
+            await self.callback(*await self.desktop_button())
+            self.assertNotIn("desktop_mode", self.forum.group["topics"]["12"])
+            self.assertTrue(matches(self.forum.group, next(iter(self.watches().values()))))
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_desktop_mode_rejects_changed_login_and_busy_outbox(self):
+        topic = await self.create()
+        first = dict(session="a"*64, fork="b"*64)
+        second = dict(first, session="c"*64)
+        with patch("bot.topic_mode.probe", side_effect=[(first, "A"), (second, "A")]):
+            await self.callback(*await self.desktop_button())
+        self.assertNotIn("desktop_mode", topic.validate())
+        with patch("bot.topic_mode.probe", return_value=(first, "A")):
+            mid, button = await self.desktop_button()
+            with patch.object(self.service.outbox, "busy", return_value=True):
+                await self.callback(mid, button)
+        self.assertNotIn("desktop_mode", topic.validate())
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_rejects_expired_security_session(self):
+        from core import security
+        topic = await self.create()
+        mode = dict(session="a"*64, fork="b"*64)
+        with patch("bot.topic_mode.probe", return_value=(mode, "A")):
+            mid, button = await self.desktop_button()
+            with patch.object(security.policy, "expired", return_value=True):
+                await self.callback(mid, button)
+        self.assertNotIn("desktop_mode", topic.validate())
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_checks_real_binding_against_local_reader(self):
+        from contextlib import asynccontextmanager
+        from bot.topic_mode import probe
+        from bot.topic_recovery import digest
+
+        @asynccontextmanager
+        async def local(*, allow_input):
+            self.assertFalse(allow_input)
+            yield self.b
+
+        topic = await self.create()
+        self.service.connector = local
+        row = topic.validate()
+        mode, name = await probe(self.forum, 42, row)
+        self.assertEqual(mode, dict(session=topic.service.session, fork=digest("")))
+        self.assertEqual(name, topic.service.route.title)
+        with patch.dict(self.b.thread, sessionId="other"), self.assertRaises(DesktopError):
+            await probe(self.forum, 42, row)
+        with patch.object(self.b, "space", "wrong"), self.assertRaises(DesktopError):
+            await probe(self.forum, 42, row)
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_headless_draft_confirms_only_on_native_channel(self):
+        from contextlib import asynccontextmanager
+        await self.create()
+
+        @asynccontextmanager
+        async def local(*, allow_input):
+            self.assertFalse(allow_input)
+            yield self.b
+
+        @asynccontextmanager
+        async def native(tid, channel=None, *, project):
+            self.assertEqual((tid, project), ("original", self.service.project))
+            self.b.native_tid = tid
+            self.b.isolated, self.b.integrated = False, True
+            yield self.b
+
+        self.service.connector = local
+        self.b._request = AsyncMock(return_value={"data": [], "nextCursor": None})
+        with (patch("core.account_desktop.native_connection", native),
+              patch("core.account_desktop.history_stamp", return_value=("stable",)),
+              patch("core.conversation_routes.confirm_at_pc", side_effect=AssertionError("GUI")),
+              patch("bot.topic_mode.writer_in_use", return_value=True)):
+            await self.callback(*await self.desktop_button())
+            self.assertIn("desktop_mode", self.forum.group["topics"]["12"])
+            self.writer.return_value = True
+            await self.group("busy")
+            topic = self.forum.sessions[12]
+            self.assertIsNone(topic.pending)
+            self.writer.return_value = False
+            msg = await self.group("texto original")
+            nonce, mid, *_ = topic.pending
+            self.assertIn("Integrado ao Desktop", self.sent[mid]["text"])
+            self.b.start_turn.assert_not_called()
+            await self.callback(mid, f"topic:{nonce}:send", msg)
+            await self.drain()
+            self.b.start_turn.assert_awaited_once()
+            self.assertEqual(self.b.start_turn.await_args.args[-1], "texto original")
+            self.b._request.assert_awaited_once_with("mcpServerStatus/list", {})
+
     async def test_model_in_topic(self):
         self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
             dict(reasoningEffort="low")])]})
@@ -1127,7 +1255,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         args = self.bot.set_my_commands.await_args
         self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar", "acompanhar", "cancelar_aviso"})
+                         {"modo", "refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)

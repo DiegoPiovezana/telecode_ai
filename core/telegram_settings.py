@@ -393,6 +393,19 @@ def save_forum(gate, owner, scope, forum, *, chat=None, expected=None, source=No
         if forum["chat"] != chat:
             raise DesktopError(_INVALID)
         stored = dict(forum)
+        # Mudar apenas o executor invalida painéis, mas preserva o aviso
+        # já solicitado para a mesma conversa, sessão, conta e grupo.
+        if old and old["key"] == forum["key"]:
+            for item in values.get("release_watches", {}).values():
+                if item.get("chat") != chat or item.get("group") != forum["key"]:
+                    continue
+                number = str(item["topic"])
+                previous = old["topics"].get(number)
+                new = forum["topics"].get(number)
+                if (previous and new and previous.get("desktop_mode") != new.get("desktop_mode")
+                        and previous["version"] == item["version"]
+                        and item["saved"] == previous["saved"] == new["saved"]):
+                    item["version"] = new["version"]
         if not values.get("auto_restore", True):
             stored["topics"] = {}
             for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):

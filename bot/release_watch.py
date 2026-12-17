@@ -146,8 +146,7 @@ async def inspect(app, root, owner, item):
                 return
     service = forum.desktop.topic_session(None)
     if topic:
-        service.native_topic = row.get("native_topic")
-        service.topic_origin = row.get("origin")
+        service.configure_topic(row)
     started = time.monotonic()
     view, title = await restore_snapshot(service, owner, forum.scope, saved, private=False)
     if not service.route or view.method != "turn/start" or view.availability != "available":

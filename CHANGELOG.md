@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.22.0 · Integração ao perfil do Desktop
+
+- Use /modo no tópico para escolher o perfil local do Desktop ou voltar ao executor isolado, que continua sendo o padrão.
+- A integração exige conta fixa, mesmo usuário e espaço, sessão validada e permissão para o projeto. Não altera o login do Desktop.
+- A conversa precisa estar livre. Use /acompanhar para receber um aviso quando a trava cair e o histórico for confirmado.
+
 ## 1.21.2 · Verificação de conversas derivadas
 
 - A leitura pode prosseguir quando o PC usa outro segmento da conversa de origem e o índice confirma a ligação direta com o arquivo compactado.

@@ -303,13 +303,6 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         await self.release(first, branch)
 
         @asynccontextmanager
-        async def native_worker(expected_id, project_channel=None):
-            self.assertEqual(expected_id, branch)
-            async with run_profile(desktop, OfflineSession, conversation=True, native=True, project_channel=project_channel) as rpc:
-                rpc.native_tid = expected_id
-                yield rpc
-
-        @asynccontextmanager
         async def active(*, allow_input):
             self.assertFalse(allow_input)
             yield account
@@ -319,15 +312,29 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
             return [str(CLI), "app-server", "--stdio"], dict(clean_environment(), CODEX_HOME=str(home))
 
         self.enterContext(patch("core.usage_rpc.process_options", native_options))
-        self.enterContext(patch("core.account_desktop.native_connection", native_worker))
+        self.enterContext(patch("core.conversation_rpc.ConversationRPC", OfflineSession))
         from bot.topic_recovery import digest
         native = service.topic_session(AsyncMock())
         native.connector = active
-        native.native_topic = dict(tid=branch, fork=digest(new_id))
+        mode = dict(session=(await login(account)).session, fork=digest(new_id))
+        native.configure_topic(dict(saved=dict(thread_id=branch), desktop_mode=mode))
         await native.choose(42, service.route)
         current, *_ = await native.history(42, branch)
         self.assertEqual(current.method, "turn/start")
         self.assertTrue(current.native_revision)
+        with patch("core.account_desktop.writer_in_use", return_value=True), self.assertRaises(ConversationBusy):
+            await native.send(42, current, "integrated-blocked")
+        self.assertFalse(native.outbox.busy())
+        with patch.dict(mode, session="stale"), self.assertRaises(DesktopError):
+            await native.history(42, branch)
+        async with native._connection(42) as (rpc, _):
+            await native._read(rpc, branch)
+            source, path, _ = rpc.sources[0]
+            self.assertEqual(source, path)
+            self.assertEqual(source.stat().st_nlink, 1)
+            with self.assertRaises(PermissionError):
+                with path.open("ab"):
+                    pass
         with patch.object(account, "space", "A"), self.assertRaises(DesktopError):
             await native.history(42, branch)
         self.assertEqual(len(calls), 8)
@@ -338,6 +345,11 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         sample = project / "local.py"
         sample.write_bytes(b"old")
         review = AsyncMock(return_value=True)
+        with self.assertRaisesRegex(DesktopError, "Permissões do projeto alteradas"):
+            await native.send(42, current, "stale-access", review=review)
+        self.assertFalse(native.outbox.busy())
+        current, *_ = await native.history(42, branch)
+        self.assertEqual(current.desktop_access, 2)
         cid = await native.send(42, current, "retomada-test", review=review)
         if native.running:
             await asyncio.wait_for(native.running[1], timeout=45)
@@ -352,8 +364,8 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         # O perfil vinculado não depende da identidade ativa no proxy.
         from core.conversation_rpc import conversation_connection
         native.worker = conversation_connection
+        native.configure_topic(dict(native_topic=dict(tid=branch, fork=digest(new_id))))
         self.enterContext(patch("core.conversation_rpc.profile_path", return_value=worker))
-        self.enterContext(patch("core.conversation_rpc.ConversationRPC", OfflineSession))
         native.connector = AsyncMock(side_effect=AssertionError("proxy não autorizado"))
         current, *_ = await native.history(42, branch)
         self.assertEqual(current.method, "turn/start")

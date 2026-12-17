@@ -21,6 +21,15 @@ Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que a
 
 O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
 
+## Modo integrado ao Desktop
+
+O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, escolha a conta fixa do tópico em **/account**, abra **/modo** no mesmo tópico e toque em **Confirmar integração** em até dois minutos. Em um grupo sem tópicos, use os comandos no grupo vinculado. Para sair, use **/modo → Voltar ao isolado**. A mudança vale só para esse vínculo e invalida confirmações anteriores. Os avisos persistentes permanecem ativos.
+
+- O perfil local é o que o servidor do Codex no Windows consegue confirmar. Pode divergir da seleção visível na janela. O login local e o login separado autorizado devem identificar o mesmo usuário e espaço. O bot não troca a conta no PC. Se o login local mudar, volte ao isolado e faça uma nova confirmação.
+- A integração usa um processo do Codex iniciado em segundo plano no perfil local para retomar o ID original. Cada envio exige confirmação no Telegram. O Telecode confere conta, projeto, permissões, último turno, arquivos de origem, fila e exclusividade da escrita. O terminal continua desativado. Use o modo isolado para voltar à troca automática de contas.
+- **A trava continua valendo.** A janela pode manter uma conversa ociosa carregada. A fila compartilhada não permite exigir que a conta e o último turno continuem os mesmos ao executar. Por isso o Telecode não deposita pedidos nessa fila. Use **/acompanhar**, aguarde o aviso, confira **/refresh** e só então envie o pedido. A validação de históricos recuperados continua obrigatória.
+- O fluxo não depende de cliques ou de uma janela desbloqueada. Com o Windows bloqueado, mantenha a sessão iniciada, o PC acordado e conectado, o bot ativo e os logins válidos. O bloqueio do Telecode em **/lock** continua valendo. Se uma etapa exigir confirmação local ou novo login, aguarde o acesso ao computador.
+
 ## Liberar conversa do PC
 
 ### Acompanhar sem arquivar

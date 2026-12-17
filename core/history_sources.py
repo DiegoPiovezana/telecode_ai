@@ -95,7 +95,9 @@ def expose(stack, home, root, target, tid, project):
     import _winapi
     from core.conversation_lock import writer_in_use
 
-    require(root.resolve() == root and home.resolve() == home and root != home)
+    # No executor do próprio Desktop não há nomes temporários. As mesmas
+    # conferências e handles de leitura protegem toda a cadeia até o fim.
+    require(root.resolve() == root and (home is None or home.resolve() == home and root != home))
     data = header(target, project)
     require(data["id"] == tid)
     # Um histórico segmentado pode retornar ao arquivo inicial, cujo ID é o
@@ -110,7 +112,7 @@ def expose(stack, home, root, target, tid, project):
         require(uid not in seen and len(seen) < 64 and base["end_byte_offset"] > 0)
         seen.add(uid)
         path = find(root, uid)
-        guard = _winapi.CreateFile(str(path), 0x80000000, 5, 0, 3, 0, 0)
+        guard = _winapi.CreateFile(str(path), 0x80000000, 1 if home is None else 5, 0, 3, 0, 0)
         stack.callback(_winapi.CloseHandle, guard)
         data = header(path, project)
         name = path.name.removesuffix(".zst").removesuffix(".jsonl")
@@ -127,6 +129,9 @@ def expose(stack, home, root, target, tid, project):
                 raise SourceError("O PC está usando uma origem do histórico. Aguarde a liberação ou use /acompanhar.")
             links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
+        if home is None:
+            links.append((path, path, path.stat()))
+            continue
         for folder in (home / "sessions", home / "archived_sessions"):
             require(folder.resolve() == folder and not any(folder.rglob("*" + uid + ".jsonl*")))
         link = home / path.relative_to(root)
@@ -152,5 +157,5 @@ def verify(links):
     for path, link, info in links:
         current = path.stat()
         require(path.resolve() == path and link.resolve() == link and link.samefile(path)
-                and current.st_nlink == 2 and os.path.samestat(info, current)
+                and current.st_nlink == (1 if path == link else 2) and os.path.samestat(info, current)
                 and current.st_size == info.st_size and current.st_mtime_ns == info.st_mtime_ns)

@@ -81,9 +81,9 @@ async def handle_release(forum, owner, group, topic, query, message):
     try:
         await guard()
         service = forum.desktop.topic_session(None)
-        service.topic_origin = row.get("origin")
-        service.native_topic = (dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
-                                if row.get("recovery") else row.get("native_topic"))
+        service.configure_topic(row)
+        if row.get("recovery"):
+            service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
         # Uma conversa arquivada não aparece na listagem normal. Revalide primeiro
         # a sessão de envio e depois a árvore assinada, antes da única escrita.
         if confirming:

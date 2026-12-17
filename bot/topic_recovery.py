@@ -205,6 +205,11 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
                     from bot.history_audit import restart
                     return await restart(forum, owner, key, topic, row)
                 service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
+                if row.get("desktop_mode"):
+                    service.configure_topic(dict(row, native_topic=service.native_topic))
+                    # A auditoria isolada confirma os arquivos. O executor local
+                    # precisa confirmar a mesma revisão com seu login próprio.
+                    revision_seen = (service.desktop_mode["session"], revision_seen[1])
                 view, name, _, _ = await service.history(owner, saved["thread_id"], structured=True)
                 if view.availability == "busy":
                     return ("🔒 Em uso no PC. Aguarde o fim da tarefa e libere esta conversa no PC. "
@@ -213,6 +218,8 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
                         or view.availability != "available" or view.method != "turn/start"):
                     return "🔒 A origem ou a disponibilidade mudou. Confira /history e tente novamente."
             else:
+                if row.get("desktop_mode"):
+                    return "🔒 Aguarde a verificação completa do histórico em /status."
                 view, name = await verify(service, owner, forum.scope, saved, row["recovery"])
     except SourceError as exc:
         return "🔒 " + str(exc)

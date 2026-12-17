@@ -16,6 +16,7 @@ from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
 COMMANDS = (
+    BotCommand("modo", "🖥 Escolher executor isolado ou integrado ao Desktop"),
     BotCommand("acompanhar", "🔔 Avisar quando a conversa ficar livre"),
     BotCommand("cancelar_aviso", "🔕 Parar de acompanhar esta conversa"),
     BotCommand("liberar", "🔓 Liberar envio da conversa no PC"),
@@ -75,7 +76,12 @@ def labels(forum, owner):
 async def account(topic, context, query=None):
     forum, owner = topic.forum, topic.owner
     await forum.check(owner, topic.key)
-    forum.binding(owner, topic.key, topic.topic, topic.version)
+    if forum.binding(owner, topic.key, topic.topic, topic.version).get("desktop_mode"):
+        from bot.topic_mode import FIXED
+        if query:
+            return await query.answer(FIXED, show_alert=True)
+        return await send_panel(forum.bot, FIXED, chat_id=topic.chat, message_thread_id=topic.destination,
+                                protect_content=forum.protect(owner))
     if forum.desktop.exclusive(owner, topic.tid):
         return await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination,
                                             protect_content=forum.protect(owner),
@@ -131,6 +137,9 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     key = group["key"]
     await forum.check(owner, key)
     row = forum.binding(owner, key, topic, version)
+    if row.get("desktop_mode"):
+        from bot.topic_mode import FIXED
+        raise DesktopError(FIXED)
     if row.get("recovery"):
         raise DesktopError("Recupere o histórico antes de trocar a conta.")
     old = row["saved"]

@@ -85,6 +85,7 @@ class ConversationRPC(UsageRPC):
     """Sem método genérico de escrita. Uma retomada e um turno por processo."""
 
     isolated = False
+    integrated = False
     native_tid = None
     bound = None
     started = False
@@ -111,10 +112,10 @@ class ConversationRPC(UsageRPC):
         if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list", "thread/goal/get"):
             if self.bound and params.get("threadId") != self.bound:
                 raise DesktopError("Conversa diferente da retomada.")
-            if self.isolated and method == "thread/turns/list":
+            if (self.isolated or self.integrated) and method == "thread/turns/list":
                 self.prepare_sources(params["threadId"])
             result = await self._request(method, params)
-            if self.isolated and method == "thread/read":
+            if (self.isolated or self.integrated) and method == "thread/read":
                 self.source_thread = result["thread"]
             return result
         return await super().call(method, params)
@@ -129,7 +130,8 @@ class ConversationRPC(UsageRPC):
                 raise DesktopError("Projeto divergente.")
             root = Path.home() / ".codex"
             target = original_file(thread, root, reading=True)
-            self.sources = expose(self.handles, self.home, root, target, tid, self.project)
+            self.sources = expose(self.handles, None if self.integrated else self.home,
+                                  root, target, tid, self.project)
         verify(self.sources)
 
     async def models(self, cursor=None):
@@ -151,7 +153,7 @@ class ConversationRPC(UsageRPC):
             with target.open("rb") as stream:
                 self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
             self.empty_project = project
-        if self.isolated:
+        if self.isolated or self.integrated:
             self.prepare_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, prepare=True, native=True)
@@ -212,7 +214,7 @@ class ConversationRPC(UsageRPC):
     def verify_writer(self, tid):
         if self.bound != tid or self.process.returncode is not None:
             raise DesktopError("O executor da conversa não está disponível.")
-        if self.isolated:
+        if self.isolated or self.integrated:
             self.prepare_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, native=True)
@@ -259,12 +261,18 @@ class ConversationRPC(UsageRPC):
 
 
 @asynccontextmanager
-async def native_connection(tid, project_channel=None):
+async def native_connection(tid, project_channel=None, *, project=None):
+    from contextlib import ExitStack
     if not canonical_id(tid):
         raise DesktopError("Tópico inválido.")
-    async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True, project_channel=project_channel) as client:
-        client.native_tid = tid
-        yield client
+    with ExitStack() as handles:
+        async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True,
+                               project_channel=project_channel) as client:
+            client.native_tid = tid
+            if project is not None:
+                client.integrated, client.project = True, project
+                client.handles, client.sources = handles, None
+            yield client
 
 
 @asynccontextmanager
