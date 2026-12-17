@@ -174,6 +174,8 @@ def overview(service, owner, rows, selected):
                     detail = LABEL[last[0]]
                     if last[1] > now:
                         detail += datetime.fromtimestamp(last[1]).strftime("\nPróxima verificação a partir de %d/%m %H:%M")
+                if service.outbox.busy_for(row.tag):
+                    detail = "⏳ Recibo pendente nesta conta · consulte /status na conversa."
                 lines.append(f"👤 {row.title}\n{detail}")
     return lines, sorted(events, key=lambda e: e["at"], reverse=True)
 
@@ -249,10 +251,10 @@ async def execute(service, owner, row, rev, closing):
         security.policy.require()
         enabled, hours, _, selected, _, version = settings(service, owner)
         if (closing() or not service.allow_input or not enabled or version != rev or row not in selected
-                or not period(hours, time.time()) or service.running or service.outbox.busy()):
+                or not period(hours, time.time()) or service.running or service.outbox.busy_for(row.tag)):
             raise Deferred("Ciclo adiado.")
 
-    if service._lock.locked() or service.running or service.outbox.busy():
+    if service._lock.locked() or service.running or service.outbox.busy_for(row.tag):
         return
     guard()
     now = time.time()

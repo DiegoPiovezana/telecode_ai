@@ -74,8 +74,6 @@ async def show(update, context, panel, action="main", value=None, rev=None):
                     buttons.append((label, ("cycles", "history", i)))
         else:
             state = "⏸ Pausada" if not enabled else ("🟢 Ativa" if cycles.period(hours, time.time()) else "🌙 Fora do horário")
-            if enabled and service.outbox.busy():
-                state = f"⏳ Aguardando recibo · confira {command_ref('status')}"
             text = (f"⏱️ Ciclos automáticos de 5h\n\n{state} · {len(selected)} de {len(rows)} contas\n"
                     f"{cycles.describe(hours)}\n\n{mode}\n\n")
             text += "\n\n".join(lines[:12]) or "Nenhuma conta incluída. Confira as permissões e as exclusões."
@@ -162,7 +160,7 @@ async def poll(app):
     except Exception as exc:
         logger.warning("Resumo de ciclos indisponível (%s)", type(exc).__name__)
     for row in selected:
-        if closing() or service.running or service._lock.locked() or service.outbox.busy():
+        if closing() or service.running or service._lock.locked():
             return
         try:
             await notify(await cycles.execute(service, owner, row, rev, closing))

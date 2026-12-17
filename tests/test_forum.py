@@ -749,6 +749,26 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
                     return mid, key.callback_data
         self.fail("Botão ausente " + action)
 
+    async def test_locked_interruption_closes_only_local_receipt(self):
+        session = await self.interrupted_topic()
+        with patch("core.account_desktop.writer_in_use", return_value=True), \
+                patch("core.conversation_release.check_idle_receipt") as idle:
+            await self.group("/status")
+            await self.callback(*self.receipt_key("review"))
+            self.assertIsNotNone(self.sent[max(self.sent)]["reply_markup"], self.sent[max(self.sent)]["text"])
+            idle.side_effect = DesktopError("Fila ocupada")
+            await self.callback(*self.receipt_key("close"))
+            self.assertTrue(session.service.outbox.busy())
+            idle.side_effect = None
+            await self.group("/status")
+            await self.callback(*self.receipt_key("review"))
+            await self.callback(*self.receipt_key("close"))
+            self.assertFalse(session.service.outbox.busy())
+            self.assertTrue(session.view.writer_locked)
+            self.assertIsNone(session.view.method)
+            self.b.start_turn.assert_not_called()
+            self.b.resume.assert_not_called()
+
     async def test_interruption_receipt(self):
         from bot.topic_receipt import CONTINUE
         session = await self.interrupted_topic()

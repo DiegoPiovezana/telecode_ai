@@ -242,6 +242,25 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.now += 91 * 86400
         self.assertFalse(cycles.overview(self.service, 42, [self.row], [])[1])
 
+    async def test_other_account_receipt_does_not_block_cycle(self):
+        self.change("start")
+        receipt = self.service.outbox.reserve("original", "other")
+        await self.tick()
+        self.b.once.assert_awaited_once()
+        self.assertEqual(self.service.outbox.pending("original"), receipt)
+        self.assertTrue(self.service.outbox.busy())
+        self.assertFalse(self.service.outbox.busy_for(self.row.tag))
+        self.assertTrue(self.service.outbox.busy_for("other"))
+
+    async def test_receipt_arriving_during_probe_blocks_attempt(self):
+        self.change("start")
+        self.b.prepare.side_effect = lambda *_: self.service.outbox.reserve("original", self.row.tag)
+        await self.tick()
+        self.b.once.assert_not_awaited()
+        lines, log = cycles.overview(self.service, 42, [self.row], [self.row])
+        self.assertIn("Recibo pendente", lines[0])
+        self.assertFalse(log)
+
     async def test_natural_start_and_pending_receipt(self):
         self.change("start")
         receipt = self.service.outbox.reserve("original", self.row.tag)

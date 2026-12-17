@@ -85,6 +85,21 @@ def _check_pending(tid):
         raise DesktopError(instructions(ACTIVE))
 
 
+def check_idle_receipt(tid, path):
+    """Só para baixa local de interrupção. Não concede escrita nem altera vínculos."""
+    from core.lock_diagnostics import holder
+    home = Path.home() / ".codex"
+    try:
+        row = _query(home, "state_5.sqlite", """
+            SELECT rollout_path FROM threads WHERE id=:tid AND archived=0 AND daybreak_enabled=0
+        """, tid)
+        if not row or not Path(row[0]).samefile(path) or holder(home, tid) != "Codex Desktop":
+            raise DesktopError("Não foi possível confirmar a sessão ociosa no Desktop. Confira /status.")
+        _check_pending(tid)
+    except (OSError, sqlite3.Error, TypeError, ValueError, AttributeError) as exc:
+        raise DesktopError("Não foi possível verificar a atividade local. Confira /status.") from exc
+
+
 def _fingerprint(thread, archived_from=None, *, native=False):
     home = Path.home() / ".codex"
     if archived_from is None:

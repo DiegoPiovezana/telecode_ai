@@ -43,6 +43,19 @@ class Outbox:
         with closing(self._db()) as db:
             return bool(db.execute("SELECT 1 FROM pending LIMIT 1").fetchone())
 
+    def busy_for(self, account_tag):
+        with closing(self._db()) as db:
+            return bool(db.execute("SELECT 1 FROM pending WHERE account_tag IN (?, '') LIMIT 1",
+                                   (account_tag,)).fetchone())
+
+    def finish_review(self, receipt):
+        with closing(self._db()) as db:
+            deleted = db.execute("""DELETE FROM pending WHERE thread_tag=? AND client_id=?
+                                    AND account_tag=? AND state=?""",
+                                 (self._key(receipt.thread_id), receipt.client_id, receipt.owner, receipt.state))
+            if deleted.rowcount != 1:
+                raise DesktopError("Recibo alterado. Confira /status.")
+
     def owned_by(self, account_tag):
         with closing(self._db()) as db:
             return db.execute("SELECT 1 FROM pending WHERE account_tag<>? LIMIT 1",

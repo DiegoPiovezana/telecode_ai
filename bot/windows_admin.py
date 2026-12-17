@@ -130,8 +130,6 @@ async def manage(req):
                 pass
         job = (group or {}).get("job")
         lines, events = cycles.overview(service, owner, eligible, chosen)
-        if cycle_on and service.outbox.busy():
-            lines.insert(0, "Aguardando recibo de envio. Consulte /status na conversa.")
         return dict(cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
                     cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
                     cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),

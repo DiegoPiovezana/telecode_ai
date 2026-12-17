@@ -84,8 +84,8 @@ async def click(topic, context, query, mid):
                                {"close": "Conferi no PC · encerrar recibo", "cancel": "Cancelar"}, receipt, stamp)
         if key == "review":
             return await panel(topic, f"⏸ Interrupção confirmada\n{label}\n\n"
-                               "Fila vazia e conversa livre. Pode haver trabalho parcial. "
-                               "Encerrar remove apenas o recibo local e mantém o histórico.",
+                               "Fila vazia. Pode haver trabalho parcial. "
+                               "Encerrar remove apenas o recibo local. A trava do PC continua valendo para envios.",
                                {"close": "✅ Encerrar recibo", "cancel": "Cancelar"}, receipt, stamp)
         await topic.post("✅ Recibo encerrado\n\nHistórico preservado. Nada reenviado.")
         await topic.read()

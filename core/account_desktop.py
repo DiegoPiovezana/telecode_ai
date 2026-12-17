@@ -688,15 +688,21 @@ class AccountDesktop(Desktop):
                 await self.before_turn()
             policy.require()
             self._check(owner, route)
+            locked = writer_in_use(tid)
+            if locked:
+                if missing:
+                    raise ConversationBusy()
+                from core.conversation_release import check_idle_receipt
+                await asyncio.to_thread(check_idle_receipt, tid, proof[0])
+                policy.require()
+                self._check(owner, route)
             if (self.running or view.stamp != (route.tag, self.session) or self.outbox.pending(tid) != receipt
-                    or stamp(thread) != proof):
+                    or writer_in_use(tid) != locked or stamp(thread) != proof):
                 raise DesktopError(error)
-            if writer_in_use(tid):
-                raise ConversationBusy()
             if confirm is not None:
                 if confirm != proof:
                     raise DesktopError(error)
-                self.outbox.finish(receipt)
+                self.outbox.finish_review(receipt)
             return proof
 
     async def acknowledge(self, user_id, tid, client_id):

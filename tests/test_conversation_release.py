@@ -347,6 +347,30 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.assertIn("vínculo", await self.press("Já arquivei · confirmar restauração"))
         self.restore.assert_not_awaited()
 
+    async def test_locked_receipt_checks_holder_origin_and_persistent_activity(self):
+        from core.conversation_release import check_idle_receipt
+        with closing(sqlite3.connect(self.index.parent / "queue_1.sqlite")) as db:
+            db.execute("CREATE TABLE queued_items (thread_id)")
+        with closing(sqlite3.connect(self.index.parent / "goals_1.sqlite")) as db:
+            db.execute("CREATE TABLE thread_goals (thread_id)")
+            db.execute("CREATE TABLE thread_goal_continuation_deferrals (thread_id)")
+        with patch("core.lock_diagnostics.holder", return_value=None) as holder:
+            with self.assertRaises(DesktopError):
+                check_idle_receipt(self.tid, self.path)
+            holder.return_value = "Codex Desktop"
+            check_idle_receipt(self.tid, self.path)
+            with self.assertRaises(DesktopError):
+                check_idle_receipt(self.tid, self.index)
+            for filename, table in (("queue_1.sqlite", "queued_items"),
+                                    ("goals_1.sqlite", "thread_goals"),
+                                    ("goals_1.sqlite", "thread_goal_continuation_deferrals")):
+                with closing(sqlite3.connect(self.index.parent / filename, isolation_level=None)) as db:
+                    db.execute(f"INSERT INTO {table} VALUES (?)", (self.tid,))
+                    with self.assertRaises(DesktopError):
+                        check_idle_receipt(self.tid, self.path)
+                    db.execute(f"DELETE FROM {table}")
+        self.assertEqual(self.path.read_bytes(), b"historico original")
+
     async def test_restore_stops_for_new_queue_record(self):
         await self.assist()
         with closing(sqlite3.connect(self.index.parent / "queue_1.sqlite", isolation_level=None)) as db:
