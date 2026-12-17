@@ -23,10 +23,21 @@ STATES = {"free": "🟢 Sem trava no PC", "busy": "🔒 Em uso", "unknown": "⚪
           "revoked": "🚫 Conta revogada"}
 
 
-def seal(name):
+def original_name(name):
+    # Nunca reenviar textos com controles ou sequências que exigiriam saneamento.
+    try:
+        if " ".join(name.split()) != title_forum(name) or any(
+                unicodedata.category(c) in ("Cc", "Cf") and c != "\u200d" for c in name):
+            return None
+    except DesktopError:
+        return None
+    return name
+
+
+def seal(name, *, exact=False):
     if os.name == "nt":
         try:
-            return base64.b64encode(_protect(title_forum(name).encode())).decode("ascii")
+            return base64.b64encode(_protect((name if exact else title_forum(name)).encode())).decode("ascii")
         except Exception:
             logger.warning("Nome de tópico mantido apenas em memória.")
     return None
@@ -38,7 +49,10 @@ def restore_names(forum, group):
             try:
                 value = _protect(base64.b64decode(row["name_box"], validate=True), decrypt=True)
                 target = forum.linked_titles if row.get("from_codex") else forum.topic_names
-                target[int(number)] = title_forum(value.decode())
+                name = value.decode()
+                name = original_name(name) if row.get("custom_name") else title_forum(name)
+                if name:
+                    target[int(number)] = name
             except Exception:
                 logger.warning("Nome local indisponível.")
 

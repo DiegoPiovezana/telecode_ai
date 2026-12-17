@@ -82,6 +82,10 @@ Ao terminar, o bot retira o resumo e as etapas da confirmação. Os detalhes da 
 
 Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
+## Status dos tópicos
+
+Em **/topicos → Administrar grupo**, use **🏷 Desativar status no nome** ou **🏷 Ativar status no nome**. A preferência começa ativada por grupo. Veja a [legenda dos indicadores](TOPICOS.md#status-no-nome-do-tópico).
+
 ## Tópicos com envio bloqueado
 
 Em **/topicos → Administrar grupo → Gerenciar importação**, use **Criar tópicos das pendentes** para gerar os vínculos bloqueados. Use **🔄 Recuperar** no fixado para validar cada conversa. O painel mostra a leitura automática, com pausa por grupo e atualização do progresso. Depois da conferência, use `/historico` no tópico para navegar pelos turnos. [Requisitos e limites da recuperação](TOPICOS.md#criar-tópicos-com-histórico-pendente).

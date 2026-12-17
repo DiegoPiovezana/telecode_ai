@@ -112,6 +112,160 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
         return self.forum.sessions[12]
 
+    async def test_status_names_follow_lock_quota_and_finish_without_duplicate_edits(self):
+        topic = await self.create()
+        indicators = self.forum.indicators
+        await topic.pin((90, 60))
+        with patch("bot.topic_status.writer_in_use", return_value=False) as writer:
+            await indicators.step(self.forum, 42)
+            self.bot.edit_forum_topic.assert_awaited_once_with(
+                chat_id=self.info.id, message_thread_id=12, name="🟢 Original")
+            await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 1)
+            writer.return_value = True
+            await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🔒 Original")
+            writer.return_value = False
+            await topic.pin((50, 0))
+            await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🔴 Original")
+            await topic.pin((50, 70))
+            topic.outcome = "✅"
+            await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "✅ Original")
+            await self.group("/status")
+            self.assertIsNone(topic.outcome)
+        self.assertEqual(self.forum.topic_name(12), "Original")
+
+    async def test_status_opt_out_restores_manual_name_and_survives_restart(self):
+        import os
+        if os.name != "nt":
+            self.skipTest("DPAPI do Windows")
+        topic = await self.create()
+        update = self.incoming(None)
+        update.message.forum_topic_edited = NS(name="✅ Minha  equipe")
+        await self.dispatch_group(update)
+        await topic.pin((50, 70))
+        with patch("bot.topic_status.writer_in_use", return_value=False):
+            await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🟢 ✅ Minha  equipe")
+        self.assertNotIn("Minha", str(preferences(self.gate, 42, self.scope)))
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        page = await self.admin()
+        page = await self.click(self.keys(page)["🏷 Desativar status no nome"])
+        self.assertIn("🏷 Ativar status no nome", self.keys(page))
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "✅ Minha  equipe")
+        self.assertNotIn("indicator", self.forum.group["topics"]["12"])
+        self.forum = self.data["forum"] = Forum(self.bot, self.service)
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
+        self.assertFalse(self.forum.group["indicators"])
+        page = await self.admin()
+        await self.click(self.keys(page)["🏷 Ativar status no nome"])
+        self.assertTrue(self.forum.group["indicators"])
+
+    async def test_status_does_not_edit_unknown_long_migrating_or_insecure_topics(self):
+        await self.create()
+        indicators = self.forum.indicators
+        self.forum.topic_names.clear()
+        await indicators.step(self.forum, 42)
+        self.forum.remember_name(42, 12, "A" * 128, edited=True)
+        await indicators.step(self.forum, 42)
+        self.forum.remember_name(42, 12, "B", edited=True)
+        saved = self.forum.group
+        self.forum.save(42, dict(saved, migration={"chat": self.info.id}))
+        await indicators.step(self.forum, 42)
+        self.forum.save(42, saved)
+        with patch("bot.topic_status.security.policy.require", side_effect=DesktopError("locked")):
+            with self.assertRaises(DesktopError):
+                await indicators.step(self.forum, 42)
+        self.bot.get_chat_member_count.return_value = 3
+        with self.assertRaises(DesktopError):
+            await indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_not_called()
+        self.assertIsNone(self.forum.group)
+
+    async def test_status_rechecks_binding_and_honours_rate_limit(self):
+        from telegram.error import RetryAfter
+        await self.create()
+        indicators = self.forum.indicators
+        self.bot.edit_forum_topic.side_effect = RetryAfter(30)
+        with patch("bot.topic_status.writer_in_use", return_value=True):
+            await indicators.step(self.forum, 42)
+            await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 1)
+            self.assertNotIn("indicator", self.forum.group["topics"]["12"])
+            indicators.pause = 0
+            previous = self.forum.check
+
+            async def change(owner, key):
+                group = await previous(owner, key)
+                self.forum.save(owner, dict(group, topics={}))
+                return self.forum.group
+
+            with patch.object(self.forum, "check", change):
+                await indicators.step(self.forum, 42)
+            self.assertEqual(self.bot.edit_forum_topic.await_count, 1)
+
+    async def test_status_execution_and_desktop_events_are_scoped(self):
+        from bot.topic_status import desktop_event, execution
+        topic = await self.create()
+        tid, tag = topic.tid, topic.service.route.tag
+        receipt = NS(thread_id=tid, owner=tag, client_id="a", state="running")
+        executor = NS(meter=NS(tid=tid, client="a", progress=NS(waiting="")))
+        service = NS(_executor=executor, running=(receipt, NS(done=lambda: False)))
+        self.assertIsNone(execution(service, "other", tag, receipt))
+        self.assertIsNone(execution(service, tid, "other", receipt))
+        self.assertEqual(execution(service, tid, tag, receipt), "⚙️")
+        executor.meter.progress.waiting = "Aguardando aprovação"
+        self.assertEqual(execution(service, tid, tag, receipt), "🟠")
+        now = time.monotonic()
+        monitor = NS(observed=now, turns={tid: ("t", "inProgress", tag)},
+                     waiting={tid: (tag, "t", "question")}, recent={})
+        self.assertEqual(desktop_event(monitor, tid, tag, 0), "🟡")
+        self.assertIsNone(desktop_event(monitor, tid, "other", 0))
+        monitor.waiting.clear()
+        monitor.turns[tid] = ("t", "completed", tag)
+        monitor.recent[tid, "t", "completed"] = now
+        self.assertEqual(desktop_event(monitor, tid, tag, 0), "✅")
+        self.assertIsNone(desktop_event(monitor, tid, tag, now + 1))
+
+    async def test_status_tick_is_serialized_and_disabled_per_group(self):
+        from bot.topic_status import schedule_indicators
+        from core.telegram_settings import save_forum
+        await self.create()
+        other = dict(self.forum.group, chat=-100999, key="another", indicators=False)
+        save_forum(self.gate, 42, self.scope, other)
+        handlers = []
+        app = NS(running=False, update_queue=asyncio.Queue(), bot_data={},
+                 add_handler=lambda handler, group: handlers.append(handler))
+        schedule_indicators(app, self.forum)
+        tick = await app.update_queue.get()
+        with patch("bot.topic_status.writer_in_use", return_value=True):
+            for _ in range(2):
+                with self.assertRaises(ApplicationHandlerStop):
+                    await handlers[0].callback(tick, self.ctx)
+        self.bot.edit_forum_topic.assert_awaited_once_with(
+            chat_id=self.info.id, message_thread_id=12, name="🔒 Original")
+        self.assertFalse(self.forum.children[-100999].group["indicators"])
+
+    async def test_status_does_not_cancel_release_or_replace_original_user_emoji(self):
+        await self.create()
+        self.forum.remember_name(42, 12, "🟢 Projeto", edited=True)
+        self.forum.release_requests[12] = NS(request=NS(expires=time.monotonic()+90))
+        await self.forum.indicators.step(self.forum, 42)
+        self.bot.edit_forum_topic.assert_not_called()
+        self.forum.release_requests.clear()
+        with patch("bot.topic_status.writer_in_use", return_value=True):
+            await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🔒 🟢 Projeto")
+        self.forum.remember_name(42, 12, "🔒 🟢 Meu projeto", edited=True)
+        page = await self.admin()
+        await self.click(self.keys(page)["🏷 Desativar status no nome"])
+        await self.forum.indicators.step(self.forum, 42)
+        self.assertEqual(self.bot.edit_forum_topic.await_args.kwargs["name"], "🟢 Meu projeto")
+
     async def desktop_button(self):
         await self.group("/modo")
         mid = max(self.sent)
@@ -2094,6 +2248,21 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bot.edit_forum_topic.await_count, 2)
         self.a.start_turn.assert_not_called()
         self.b.start_turn.assert_not_called()
+
+    async def test_status_exclusive_manual_name_wins_over_alias(self):
+        from bot.exclusive import bind, sync_names
+        from core.telegram_settings import rename
+        await self.exclusive_fixture()
+        route = self.service.routes(42)[0]
+        await bind(self.forum, 42, self.forum.group["key"], route, route.title)
+        self.forum.remember_name(42, 12, "Meu título", edited=True)
+        rename(self.gate, 42, self.scope, self.accounts[0], "Outro")
+        self.native.rename_exclusive = AsyncMock(side_effect=lambda project, tid, name, guard:
+                                                 self.a.thread.update(name=name))
+        self.assertFalse(await sync_names(self.forum, 42))
+        self.assertEqual(self.a.thread["name"], "Outro")
+        self.assertEqual(self.forum.topic_name(12), "Meu título")
+        self.bot.edit_forum_topic.assert_not_called()
 
     async def test_exclusive_rename_waits_until_idle_and_uses_latest_alias(self):
         from bot.exclusive import prepare, sync_names

@@ -72,9 +72,14 @@ async def manage(req):
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
+    # Uma troca de emoji não invalida o painel. Conta, sessão, versão e permissões continuam na prova.
+    revision_group = group
+    if group and any("indicator" in row for row in topics.values()):
+        revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k != "indicator"}
+                                             for num, row in topics.items()})
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
+         [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}

@@ -31,6 +31,29 @@ Durante a revisão, o bot mantém o cadastro anterior suspenso, descarta confirm
 
 Se a migração ficar pausada por falta de permissões, confira o aviso no privado. No grupo, toque no nome → Editar → Administradores → bot. Habilite as permissões indicadas, salve e toque em **Verificar permissões** no privado. A verificação periódica avisa quando o grupo estiver pronto. A migração continua exigindo confirmação.
 
+## Status no nome do tópico
+
+No privado, abra **/topicos**, escolha o grupo e toque em **Administrar grupo → 🏷 Desativar status no nome**. Os indicadores começam ativos em cada grupo com tópicos. O mesmo botão permite reativá-los. A mudança é gradual e vale só para os vínculos desse grupo.
+
+| Exemplo na lista do Telegram | O que significa |
+| --- | --- |
+| 🟢 Ações simples | Última leitura disponível, saldo nas duas janelas e sem trava detectada. |
+| ⚙️ Ações simples | Execução identificada nessa conversa e conta. |
+| 🟡 Ações simples | Pergunta ou pedido de atenção detectado pelo monitor do Desktop. |
+| 🟠 Ações simples | Aprovação pendente. Confira a solicitação no PC ou no privado do bot. |
+| 🔒 Ações simples | Conversa em uso no PC. Consulte **/status** no tópico. |
+| 🔴 Ações simples | Limite esgotado ou falha identificada. |
+| ✅ Ações simples | Execução concluída. A próxima interação no tópico reavalia o estado. |
+| ⚪ Ações simples | Faltam dados recentes, há recibo a verificar ou o histórico ainda precisa de recuperação. |
+
+O bot usa o último saldo conhecido por até dez minutos e verifica a trava local sem abrir a conversa. A cobertura dos eventos do PC depende dos alertas do Desktop. O indicador é informativo. A confirmação e as verificações de conta, projeto, sessão, permissões e participantes continuam obrigatórias antes de enviar.
+
+O bot alterna entre os grupos, prioriza execuções e aplica no máximo uma mudança de status por ciclo de cinco segundos. Eventos curtos podem passar entre ciclos. O Telegram pode exibir um aviso de alteração do nome e pedir mais tempo entre edições.
+
+O [bot edita apenas o nome](https://core.telegram.org/bots/api#editforumtopic). Ele mantém o ícone nativo e guarda o título base protegido no Windows. Ao desativar, remove o prefixo que ele aplicou. Se você renomear um tópico, o novo título prevalece sobre o nome do Codex e o apelido da conta. Se ainda faltar o nome confirmado do Telegram ou o prefixo não couber, o bot deixa o título intacto. Para confirmar um título, edite o nome no Telegram com o bot ligado.
+
+Para deixar o grupo sem indicadores antes de desvinculá-lo, desative a opção e aguarde a remoção dos prefixos. Depois de perder o acesso, o bot interrompe as edições.
+
 ## Encontrar um tópico vinculado
 
 No privado, abra **/topicos** e confira o grupo e o projeto. Toque em **🔎 Pesquisar** e envie parte do título. A busca percorre todas as páginas do grupo, exige todas as palavras e ignora acentos e maiúsculas. **🎛 Filtros** combina a pesquisa com uma conta e uma situação. Use **Limpar filtros** para voltar à lista completa. A pesquisa não envia o texto ao Codex.

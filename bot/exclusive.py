@@ -125,7 +125,8 @@ async def sync_names(root, owner, *, tag=None, state=None, pin=None):
                         topic.clear()
                         topic.use(route, service.session, view, route.name)
                         await topic.pin()
-                        if topic.destination and topic.validate().get("title_hash") != title_hash(route.name):
+                        linked = topic.validate()
+                        if topic.follows_title(linked) and linked.get("title_hash") != title_hash(route.name):
                             complete = False
                     except Exception as exc:
                         logger.warning("Título de tópico pendente (%s)", type(exc).__name__)

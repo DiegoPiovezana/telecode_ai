@@ -997,6 +997,8 @@ def build_desktop_application(token, desktop):
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
         from bot.topic_sync import schedule
         schedule(app, forum)
+        from bot.topic_status import schedule_indicators
+        schedule_indicators(app, forum)
         from bot.history_audit import schedule as schedule_history
         schedule_history(app, forum)
         from bot.release_watch import schedule as schedule_watches

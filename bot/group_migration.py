@@ -243,6 +243,8 @@ async def apply(forum, owner, context, number, expected, saved, title):
         topics[str(num)] = row
     new = dict(chat=dest, project=group["project"], path=str(service.project), plain=plain,
                key=secrets.token_hex(12), topics=topics, since=int(time.time()), sync="assist")
+    if "indicators" in group:
+        new["indicators"] = group["indicators"]
     if not plain and saved:
         new["sync_account"] = dict(saved, thread_id=None, tree=None)
     if forum.load(owner) != group or project_key(service.project) != group["project"]:
@@ -259,6 +261,7 @@ async def apply(forum, owner, context, number, expected, saved, title):
     root.focus = dest
     forum.sessions.clear()
     forum.topic_names.clear()
+    forum.indicators.clear()
     forum.linked_titles.clear()
     if not plain and saved:
         forum.topic_names[num] = title

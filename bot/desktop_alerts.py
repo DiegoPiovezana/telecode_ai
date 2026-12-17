@@ -151,6 +151,8 @@ class Alerts:
         self.goals = {}
         self.blocked = set()
         self.balances = {}
+        self.measured = {}
+        self.observed = 0
         self.recent = {}
         self.next_quota = 300
         self.due = {}
@@ -269,6 +271,7 @@ class Alerts:
             if waiting[tid] != self.waiting.get(tid) or tid in requests:
                 self.enqueue(tag, event, item)
         self.waiting = waiting
+        self.observed = time.monotonic()
         self.seen_signals = {key: value for key, value in self.seen_signals.items() if key in signals}
 
     async def quotas(self, owner, scope, *, scheduled=False):
@@ -325,6 +328,7 @@ class Alerts:
             old = self.balances.get(tag)
             if None not in (short, week):
                 self.balances[tag] = (short, week)
+                self.measured[tag] = time.monotonic()
             value = ("weekly" if week == 0 else "short" if short == 0 else
                      "error" if None in (short, week) else "ok")
             self.errors[tag] = self.errors.get(tag, 0) + 1 if value == "error" else 0

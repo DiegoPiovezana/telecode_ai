@@ -43,6 +43,8 @@ class Topic:
         self.stop_short_watch = False
         self.interaction = 0
         self.automatic_from = None
+        self.outcome = None
+        self.acknowledged = 0
 
     def use(self, route, session, view, name):
         self.service.route, self.service.session = route, session
@@ -94,14 +96,16 @@ class Topic:
             raise DesktopError("Destino do Telegram não confirmado.")
         return msg.message_id
 
-    def _remember_title(self, digest):
-        row = self.validate()
-        self.forum.topic_names[self.topic] = self.name
-        group = self.forum.group
-        from bot.topic_directory import seal
-        updated = dict(row, title_hash=digest, name_box=seal(self.name), from_codex=False)
-        topics = {**group["topics"], str(self.topic): updated}
-        self.forum.save(self.owner, dict(group, topics=topics))
+    def follows_title(self, row):
+        from bot.forum import title_hash
+        if not self.destination or row.get("custom_name"):
+            return False
+        # Antes da opção de status, renomear no Telegram preservava o hash do Codex.
+        original = self.forum.topic_names.get(self.topic)
+        previous = row.get("title_hash")
+        if previous:
+            return not original or title_hash(original) == previous
+        return not original and self.service.exclusive(self.owner, self.tid, enforce=True)
 
     async def pin(self, balances=None, *, force=False, started=None, automatic=False):
         now = time.monotonic()
@@ -120,22 +124,17 @@ class Topic:
             if balances is None:
                 limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
                 balances = limits.remaining if limits else (None, None)
-            # Os tópicos criados pelo bot e os exclusivos acompanham o título da sessão.
             from bot.forum import title_forum, title_hash
-            previous = self.validate().get("title_hash")
-            if (self.destination and previous != title_hash(self.name)
-                    and (previous or self.service.exclusive(self.owner, self.tid, enforce=True))):
-                await self.guard()
-                try:
-                    await self.bot.edit_forum_topic(chat_id=self.chat, message_thread_id=self.destination,
-                                                    name=title_forum(self.name))
-                except BadRequest as exc:
-                    if "not modified" not in str(exc).lower():
-                        logger.warning("Renomeação de tópico pendente.")
-                    else:
-                        self._remember_title(title_hash(self.name))
-                else:
-                    self._remember_title(title_hash(self.name))
+            row = self.validate()
+            indicators = self.forum.indicators
+            if self.destination:
+                indicators.touch(self.topic)
+                indicators.limits({self.service.route.tag: balances}, started)
+            if row.get("title_hash") != title_hash(self.name) and self.follows_title(row):
+                group = self.forum.group
+                icon = row.get("indicator", "") if group.get("indicators", True) else ""
+                await indicators.edit(self.forum, self.owner, group, self.topic, row,
+                                      title_forum(self.name), icon, session=self)
             locked, action = pin_state(self.service, self.view, self.service.route, balances, topic=True)
             body = pin_card(self.service, self.owner, self.scope, self.view, self.service.route,
                             self.name, balances, locked=locked, running=action == RUNNING_ACTION)
@@ -273,6 +272,8 @@ class Topic:
         updated.use(route, probe.session, view, name)
         if after_reply:
             updated.automatic_from = self.service.route.title
+            updated.outcome = self.outcome
+            updated.acknowledged = self.acknowledged
         updated.next_auto, updated.pinned = self.next_auto, self.pinned
         try:
             await updated.pin(balances, automatic=after_reply)
@@ -383,6 +384,8 @@ class Topic:
             meter = meter_for(self.service, client)
             if meter and meter.tid != self.tid:
                 meter = None
+            self.outcome = {"completed": "✅", "failed": "🔴"}.get(state)
+            self.forum.indicators.touch(self.topic)
             heading = result_heading(state, answer)
             note = delivery.report(route.title)
             if state != "completed" or not answer:
@@ -549,6 +552,9 @@ class Topic:
     async def handle(self, context, message, query, command):
         started = time.monotonic()
         self.interaction += 1
+        self.acknowledged = time.monotonic()
+        self.outcome = None
+        self.forum.indicators.touch(self.topic)
         if query and (query.data or "").startswith("topic:receipt:"):
             from bot.topic_receipt import click
             await self.restore()

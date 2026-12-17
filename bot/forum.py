@@ -114,6 +114,8 @@ class Forum:
         self.scope = self.group = self.request = None
         self.sessions = {}
         self.mode_menus = {}
+        from bot.topic_status import TopicStatus
+        self.indicators = TopicStatus()
         self.topic_names = {}
         self.linked_titles = {}
         self.recovery_due = {}
@@ -130,6 +132,7 @@ class Forum:
         for child in self.children.values():
             child.reset()
         self.children.clear()
+        self.indicators.clear()
         self.mode_menus.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
@@ -191,19 +194,31 @@ class Forum:
         self.offers.clear()
         self.topic_names.clear()
         self.linked_titles.clear()
+        self.indicators.clear()
         self.save(owner, None)
 
-    def remember_name(self, owner, topic, name):
-        from bot.topic_directory import seal
-        name = title_forum(name)
-        if self.topic_names.get(topic) == name:
-            return
+    def remember_name(self, owner, topic, name, *, edited=False):
+        from bot.topic_directory import original_name, seal
         group = self.load(owner)
         row = group["topics"].get(str(topic))
+        name = original_name(name)
+        prefix = (row or {}).get("indicator")
+        if edited and prefix and name and name.startswith(prefix + " ") and name[len(prefix) + 1:].strip():
+            name = name[len(prefix) + 1:]
+        else:
+            prefix = None
+        if not edited and self.topic_names.get(topic) == name:
+            return
         if row:
-            updated = dict(row, name_box=seal(name), from_codex=False)
+            updated = dict(row, name_box=seal(name, exact=True) if name else None, from_codex=False, custom_name=True)
+            if not prefix:
+                updated.pop("indicator", None)
+            self.indicators.touch(topic)
             self.save(owner, dict(group, topics={**group["topics"], str(topic): updated}))
-        self.topic_names[topic] = name
+        if name:
+            self.topic_names[topic] = name
+        else:
+            self.topic_names.pop(topic, None)
 
     def topic_name(self, topic, fallback=None):
         session = self.sessions.get(topic)
@@ -422,7 +437,12 @@ class Forum:
         if not group.get("plain"):
             from bot.topic_directory import seal
             actual = title if created_here else self.topic_names.get(topic)
-            row.update(name_box=seal(actual or title), from_codex=not actual)
+            row.update(name_box=seal(actual, exact=True) if actual else seal(title), from_codex=not actual)
+            for field in ("indicator", "custom_name"):
+                if old and field in old:
+                    row[field] = old[field]
+            if not created_here and actual and not (old or {}).get("title_hash"):
+                row["custom_name"] = True
         if not group.get("plain") and (created_here or (old or {}).get("title_hash")):
             row["title_hash"] = (old or {}).get("title_hash") or title_hash(title)
         if (old or {}).get("origin") or getattr(service, "topic_origin", None) == view.thread_id:
@@ -551,6 +571,17 @@ class Forum:
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
+        if action == "topics_indicators":
+            expected, revision, enable = args
+            group = await self.check(owner, expected)
+            if (group.get("plain") or revision != group.get("indicator_revision")
+                    or enable == group.get("indicators", True)):
+                raise DesktopError(instructions(STALE))
+            group = dict(group, indicators=enable, indicator_revision=secrets.token_hex(12))
+            self.save(owner, group)
+            notice = ("🟢 Atualizando os nomes aos poucos." if enable else
+                      "🏷 Removendo os indicadores aos poucos. Os títulos serão mantidos.")
+            action, args = "topics_admin", (expected,)
         if action in ("topics_copy", "topics_copy_apply"):
             if security.policy.level:
                 raise DesktopError("Cópia protegida pela Central de Segurança no Windows.")
@@ -684,10 +715,17 @@ class Forum:
                     if job.get("reason"):
                         lines.append(job["reason"])
         if admin and not plain:
+            indicators = group.get("indicators", True)
+            lines += ["", "🏷 Status no nome · " + ("Ativado" if indicators else "Desativado")]
+            if indicators:
+                lines += ["🟢 Disponível  ·  ⚙️ Executando", "🟡 Pergunta  ·  🟠 Aprovação",
+                          "🔒 Em uso no PC  ·  ✅ Concluída", "🔴 Limite ou falha  ·  ⚪ A verificar"]
             buttons.extend([("👤 Conta padrão do grupo", ("topics_setup_account", key, 0)),
                             ("⚙️ Sincronização · " + MODES[mode], ("topics_pick_mode", key)),
                             ("📥 Gerenciar importação" if group.get("job") else "📥 Importar conversas existentes",
                              ("topics_import", key)),
+                            ("🏷 Desativar status no nome" if indicators else "🏷 Ativar status no nome",
+                             ("topics_indicators", key, group.get("indicator_revision"), not indicators)),
                             ("📚 Históricos e nomes", ("topics_history", key)),
                             ("🔒 Tópicos exclusivos por conta", ("exclusive", (group["chat"], key))),
                             ("🛡 Segurança do grupo", ("topics_safety", key))])
@@ -802,6 +840,7 @@ class Forum:
     async def refresh_usage(self, owner, scope, balances, started):
         if self.scope != scope:
             return
+        self.indicators.limits(balances, started)
         for child in list(self.children.values()):
             await child.refresh_usage(owner, scope, balances, started)
         for session in list(self.sessions.values()):
@@ -847,10 +886,11 @@ class Forum:
             reply = getattr(message, "reply_to_message", None)
             origin = getattr(reply, "forum_topic_created", None)
             if (topic and origin and reply.message_id == topic and reply.chat_id == chat
-                    and topic not in self.topic_names):
+                    and topic not in self.topic_names
+                    and not group["topics"].get(str(topic), {}).get("custom_name")):
                 self.remember_name(owner, topic, origin.name)
             if edited and topic and getattr(edited, "name", None):
-                self.remember_name(owner, topic, edited.name)
+                self.remember_name(owner, topic, edited.name, edited=True)
             if created and message.from_user and message.from_user.id == owner:
                 self.remember_name(owner, topic or message.message_id, created.name)
                 from bot.topic_origin import incoming
