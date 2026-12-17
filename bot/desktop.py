@@ -416,8 +416,8 @@ async def show_status(update, context, tid):
         header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(STATUS[state])}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
-            from core.prompt_usage import pin_detail
-            header += "\n\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
+            from bot.limit_cards import status_metrics
+            header += "\n\n" + status_metrics(service, owner, scope, view, route.tag)
             buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:

@@ -240,7 +240,7 @@ def _limit_section(rest):
     lines = rest.splitlines()
     start = next((i for i, line in enumerate(lines)
                   if line in ("🎯 Meta de consumo semanal", "🎯 Sem tempo útil até o prazo")), None)
-    spaced = any(line.startswith(("█", "░", "📊 Capacidade geral")) for line in lines)
+    spaced = any(line.startswith(("█", "░", "📊 Capacidade geral", "📨 ")) for line in lines)
     if start is None:
         return _limit_fields(rest, spaced=spaced)
     end = next((i for i in range(start+1, len(lines))

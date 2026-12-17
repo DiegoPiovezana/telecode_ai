@@ -49,6 +49,14 @@ def _meter(value, width):
     return "█" * filled + "░" * (width-filled)
 
 
+def status_metrics(service, owner, scope, view, tag):
+    """Resumo do /status, separado do formato compacto do fixado."""
+    from core.prompt_usage import pin_metrics
+    model, count, percent = pin_metrics(service, owner, scope, view, tag)
+    return (f"{model}\n\n📊 Consumo · últimas 24h\n"
+            f"Tokens · {count}\nCota semanal usada · {percent}")
+
+
 def limit_card(status, now=None, *, dates=True, compact=False):
     if not isinstance(status, Availability):
         return status.text if dates else status.relative

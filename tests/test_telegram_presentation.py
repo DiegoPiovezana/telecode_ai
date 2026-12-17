@@ -82,6 +82,21 @@ class Limits(unittest.TestCase):
         self.assertNotRegex(limit_card(self.status(), self.now, dates=False), r"\d\d/\d\d \d\d:")
         self.assertNotIn("Estimativa · ", limit_card(self.status(), self.now, dates=False))
 
+    def test_status_spaces_notice_limits_model_and_usage(self):
+        from unittest.mock import patch
+        from bot.limit_cards import status_metrics
+        from bot.telegram_rich import content
+        with patch("core.prompt_usage.pin_metrics", return_value=("🛠 Modelo <A> · Médio", "119.738.944", "—")):
+            metrics = status_metrics(None, 42, "scope", None, "tag")
+        text = ("💬 Título\n👤 Conta · Business\n\n📨 Confira o PC.\n\n📊 Limites da conta\n"
+                + limit_card(self.status(), self.now, dates=False, compact=True) + "\n\n" + metrics)
+        self.assertIn("Médio\n\n📊 Consumo · últimas 24h\nTokens · 119.738.944\nCota semanal usada · —", text)
+        html = content(text, limits=True)
+        self.assertGreaterEqual(html.count("</p><br><p>"), 4)
+        self.assertIn("Modelo &lt;A&gt;", html)
+        self.assertIn("119.738.944", html)
+        self.assertIn("<code>", html)
+
     def test_compact_header_compares_identical_windows_without_duplicate_balance(self):
         from bot.desktop_usage import _overview
         from bot.telegram_rich import limits_html, EXPAND

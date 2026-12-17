@@ -219,14 +219,14 @@ class Topic:
         state, answer = await self.service.status(self.owner, self.tid)
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
+        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n📊 Limites da conta\n{details}"
         if self.service.desktop_mode:
             text = f"🖥 Integrado ao Desktop · {command_ref('mode')}\n" + text
         if self.view.availability == "busy":
             from core.lock_diagnostics import diagnosis
             text += "\n\n" + await diagnosis(self.tid, self.view.status)
-        from core.prompt_usage import pin_detail
-        await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
+        from bot.limit_cards import status_metrics
+        await self.post(text + "\n\n" + status_metrics(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
         if not self.pending and state in ("completed", "failed", "interrupted") and self.validate().get("priority"):
