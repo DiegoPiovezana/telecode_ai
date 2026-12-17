@@ -11,7 +11,7 @@ _NAMES = {
     "start": "iniciar", "menu": "menu", "id": "id", "lock": "desparear", "unlock": "desbloquear",
     "language": "idioma", "help": "ajuda", "chats": "conversas", "model": "modelo",
     "account": "conta", "accounts": "contas", "usage": "limites", "consumption": "consumo",
-    "security": "seguranca", "resets": "renovacoes", "topics": "topicos", "link": "vincular",
+    "security": "seguranca", "resets": "renovacoes", "cycles": "ciclos", "topics": "topicos", "link": "vincular",
     "refresh": "atualizar", "status": "status", "history": "historico", "mode": "modo",
     "watch": "acompanhar", "unwatch": "cancelar_aviso", "release": "liberar",
     "login": "entrar", "cancel_login": "cancelar_login", "projects": "projetos", "cd": "pasta",

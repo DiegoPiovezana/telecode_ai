@@ -43,10 +43,10 @@ class Catalog(unittest.TestCase):
         self.assertFalse(set(GROUP_COMMANDS) & {"lock", "accounts", "language", "topics", "security"})
 
     def test_read_only_help_has_no_sending_instructions(self):
-        keys = tuple(k for k in DESKTOP_COMMANDS if k not in ("release", "watch", "unwatch", "model", "topics"))
+        keys = tuple(k for k in DESKTOP_COMMANDS if k not in ("release", "watch", "unwatch", "model", "topics", "cycles"))
         for lang in LANGUAGES:
             text = help_text(keys, lang)
-            self.assertNotRegex(text, r"/(release|liberar|topicos|topics)|confirme|confirm")
+            self.assertNotRegex(text, r"/(release|liberar|topicos|topics|cycles|ciclos)|confirme|confirm")
 
     def test_isolated_handlers_keep_original_commands_and_arguments(self):
         with patch("bot.tg_bot.register_stream_callbacks"):

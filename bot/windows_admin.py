@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from telegram import Bot
+from core import cycles
 from core.command_names import command_ref
 from bot.account_lifecycle import archived_routes, change
 from bot.forum import Forum, inspect_group, title_forum, group_names
@@ -77,8 +78,9 @@ async def manage(req):
     if group and any("indicator" in row for row in topics.values()):
         revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k != "indicator"}
                                              for num, row in topics.items()})
+    cycle_on, hours, eligible, chosen, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
-        [key, enabled, auto, restoring, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
+        [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
          [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
@@ -110,7 +112,7 @@ async def manage(req):
             deadline = (str(plan[1]) if mode == "lead" else describe(plan)) if plan else ""
             route = next((r for r in routes if r.tag == a.tag), None)
             rows.append(dict(id=account_proof(service, owner, scope, route) if route else "",
-                             refId=ref, mode=mode, deadline=deadline,
+                             refId=ref, mode=mode, deadline=deadline, cycle=route in chosen,
                              name=prefs["names"].get(a.tag, f"Conta {i}"),
                              kind=workspace_label(a.kind), label=a.label or "E-mail indisponível",
                              active=bool(route and route.granted and selected.get("account") ==
@@ -126,7 +128,12 @@ async def manage(req):
             except Exception:
                 pass
         job = (group or {}).get("job")
-        return dict(revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
+        lines, events = cycles.overview(service, owner, eligible, chosen)
+        if cycle_on and service.outbox.busy():
+            lines.insert(0, "Aguardando recibo de envio. Consulte /status na conversa.")
+        return dict(cycleEnabled=cycle_on, cycleHours=hours,
+                    cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
+                    cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
@@ -150,6 +157,15 @@ async def manage(req):
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
+    if action in ("cycle_start", "cycle_pause", "cycle_hours", "cycle_add", "cycle_remove"):
+        require(enabled)
+        op = action.removeprefix("cycle_")
+        value = ids.get(data.get("account")) if op in ("add", "remove") else data.get("value")
+        try:
+            cycles.change(service, owner, cycle_rev, op, value)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
+        return dict(message="Alteração salva.")
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])

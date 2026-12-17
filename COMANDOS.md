@@ -22,6 +22,7 @@ Nos grupos use `/conta` para a conversa vinculada. A administração de todas as
 | --- | --- | --- |
 | `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
 | `/modelo` | `/model` | Configura o modelo e o esforço da conversa. |
+| `/ciclos` | `/cycles` | Configura os [ciclos automáticos de 5h](LIMITES.md#ciclos-automáticos-de-5h) por conta, somente no privado com envio habilitado. |
 | `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
 | `/id` | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
 | `/iniciar` · `/menu` | `/start` · `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |

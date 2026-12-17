@@ -2,6 +2,23 @@
 
 > Para conectar contas e usar o painel, siga o [guia de comandos](COMANDOS.md). Este documento descreve a origem dos dados, os limites de segurança e o diagnóstico no PC.
 
+## Ciclos automáticos de 5h
+
+A primeira solicitação que usa a franquia de 5h após o vencimento inicia a próxima janela nos [planos com esse limite](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). Iniciar antes pode adiantar a próxima renovação e consome parte do saldo semanal. A franquia semanal permanece a mesma.
+
+1. No privado, abra **/ciclos → Gerenciar contas**. Inclua cada conta desejada e confirme. O perfil precisa ter autorização de envio para o projeto. Uma conta só pode participar de uma agenda por vez.
+2. O padrão é das 07h às 03h do dia seguinte, todos os dias, no horário do PC. Use `/ciclos 07:30 22:00 23456` para segunda a sexta ou `/ciclos 07:30 22:00 17` para o fim de semana. Use 1 para domingo, 2 para segunda, 3 para terça, 4 para quarta, 5 para quinta, 6 para sexta e 7 para sábado. Omitir os dias seleciona todos. Confirme a alteração. Na agenda noturna, a madrugada pertence ao dia de início.
+3. Escolha **Ativar ciclos** e confirme. O bot verifica a elegibilidade periodicamente enquanto estiver ligado. O Windows pode estar bloqueado. Durante suspensão, desligamento ou bloqueio do Telecode AI, os ciclos ficam parados. Ao voltar, o bot verifica a janela atual e descarta os horários perdidos.
+4. Confira **Histórico e consumo** ou **Contas e tópicos → Ciclos de 5h** no Windows. Para interromper os próximos pedidos, use **Pausar** ou retire a conta. Revogar o envio ou arquivar o perfil remove a autorização individual. Ao reconectar, autorize novamente.
+
+### Diagnóstico dos ciclos
+
+- O bot usa a conta autorizada no cofre, uma pasta vazia e um turno temporário com o texto fixo `OK`, GPT-6 Luna e esforço baixo. Não abre o projeto, não usa /compact, não troca o perfil ativo do Desktop e não cria tópico. O modelo precisa estar disponível na conta. Os ciclos não resgatam resets.
+- Um saldo de 100% também pode indicar uma janela em uso. Duas leituras espaçadas devem indicar vencimento móvel, próximo a cinco horas de cada consulta. O bot só confirma o início se o vencimento se estabilizar depois do turno. Esse sinal é empírico e pode mudar. Uso simultâneo em outro cliente pode iniciar a janela no intervalo entre a consulta e o envio.
+- Uma janela ativa aguarda a renovação. Uso comum indisponível, modelo ausente, planos sem as duas janelas, créditos extras disponíveis ou desconhecidos, semanal com 1% ou menos e dados inconclusivos impedem o envio. A proteção se baseia no estado informado pelo servidor. Não existe reserva atômica de cota com outros clientes.
+- Uma tarefa manual ou recibo pendente adia os ciclos. Confira /status na conversa do envio original. A tentativa é registrada antes do turno e impede outra solicitação por pelo menos 5h e 10 segundos, inclusive após falha ou reinício. **Sem confirmação** indica que o resultado não foi comprovado.
+- As tentativas e medições disponíveis ficam separadas por 90 dias no registro local assinado de consumo. As estatísticas de tokens das conversas não incluem sessões efêmeras. O saldo oficial já reflete o uso da automação. Com alertas do Desktop ligados, o privado recebe falhas, com repetição limitada, e um resumo do dia anterior quando houver tentativas nas contas selecionadas.
+
 ## Capacidade geral
 
 Abra **/limites** no privado ou **Contas e tópicos → Limites** no Windows. O painel usa a mesma consulta dos cartões individuais. A fração de leituras mostra quantas contas têm os dois saldos conhecidos entre as cadastradas e não arquivadas. Falhas e janelas vencidas sem atualização ficam fora da média. Cada perfil tem o mesmo peso, inclusive quando um endereço tem espaços Pessoal e Business. A equivalência em contas é uma soma de percentuais dividida por 100. Planos diferentes podem oferecer quantidades distintas de tokens.

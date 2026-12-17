@@ -251,11 +251,34 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         restored = await self.click(self.keys(off)["▶️ Ativar acompanhamento"])
         self.assertIn("💭 Mostrar resumos", self.keys(restored))
 
+    async def test_cycles_confirmation_and_hours(self):
+        from core.cycles import settings
+        page = await self.command("/ciclos")
+        self.assertIn("Pausada", page.args[0])
+        accounts = await self.click(self.keys(page)["👤 Gerenciar contas"])
+        confirm = await self.click(next(v for k,v in self.keys(accounts).items() if k.startswith("➕")))
+        self.assertFalse(settings(self.service,42)[3])
+        page = await self.click(self.keys(confirm)["✅ Autorizar conta"])
+        start = await self.click(self.keys(page)["▶️ Ativar ciclos"])
+        self.assertFalse(settings(self.service,42)[0])
+        await self.click(self.keys(start)["✅ Ativar ciclos"])
+        self.assertTrue(settings(self.service,42)[0])
+        hours = await self.command("/cycles 08:45 22:10 135")
+        self.assertIn("dom · ter · qui", hours.args[0])
+        saved = await self.click(self.keys(hours)["✅ Alterar agenda"])
+        self.assertEqual(settings(self.service,42)[1], "08:45 22:10 135")
+        agenda = await self.click(self.keys(saved)["🕖 Configurar horários"])
+        weekend = await self.click(self.keys(agenda)["Fim de semana"])
+        self.assertIn("dom · sáb", weekend.args[0])
+        await self.click(self.keys(weekend)["✅ Alterar agenda"])
+        self.assertEqual(settings(self.service,42)[1], "08:45 22:10 17")
+        self.b.start_turn.assert_not_called()
+
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.24.1", page.args[0])
-        self.assertIn("1.24.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.25.0", page.args[0])
+        self.assertIn("1.24.1", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)

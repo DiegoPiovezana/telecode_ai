@@ -643,6 +643,9 @@ async def dispatch(update, context):
             from core.project_access import indicator
             return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
                                indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+        if action == "cycles":
+            from bot.cycle_panel import show
+            return await show(update, context, panel, *args)
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
@@ -899,6 +902,9 @@ async def dispatch(update, context):
         from core.project_access import indicator
         return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
                            indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+    if cmd == "/cycles":
+        from bot.cycle_panel import command
+        return await command(update, context, panel, parts[1] if len(parts) > 1 else "")
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
@@ -991,7 +997,7 @@ def build_desktop_application(token, desktop):
     app.bot_data["desktop"] = desktop
     sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
     app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
-                                              if sending or key not in ("topics", "model", "watch", "unwatch", "release"))
+                                              if sending or key not in ("cycles", "topics", "model", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
@@ -1003,6 +1009,8 @@ def build_desktop_application(token, desktop):
         schedule_history(app, forum)
         from bot.release_watch import schedule as schedule_watches
         schedule_watches(app, forum)
+        from bot.cycle_panel import schedule as schedule_cycles
+        schedule_cycles(app)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)

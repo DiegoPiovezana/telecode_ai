@@ -237,8 +237,15 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False):
+async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False, cycle=False):
     command, env = process_options(home, native=True) if native else process_options(home)
+    if cycle:
+        from core.conversation_lock import _validated_build
+        from core.cycle_rpc import CycleRPC, restrict
+        if (client_type is not CycleRPC or native or conversation or project_channel
+                or home != profile_path(home.name) or not _validated_build(command[0])):
+            raise DesktopError("Executor de ciclos incompatível.")
+        restrict(command)
     if protected_sources:
         from core.conversation_lock import _validated_build
         if native or not conversation or not _validated_build(command[0]):

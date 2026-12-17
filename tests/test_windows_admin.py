@@ -32,6 +32,22 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             data.update(revision=panel["revision"], account=panel["rows"][0]["id"])
         return await admin.manage(dict(project=str(self.project), token="123456:TEST", input=True, options=data))
 
+    async def test_cycle_settings_and_stale_panel(self):
+        self.records["c"*64]["projects"] = [admin.project_key(self.project)]
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        self.assertFalse(panel["cycleEnabled"])
+        await self.call("cycle_add", panel)
+        with self.assertRaises(admin.PanelError):
+            await self.call("cycle_start", panel)
+        await self.call("cycle_hours", await self.call("panel"), "07:30 23:00 23456")
+        await self.call("cycle_start", await self.call("panel"))
+        updated = await self.call("panel")
+        self.assertTrue(updated["cycleEnabled"] and updated["rows"][0]["cycle"])
+        self.assertEqual(updated["cycleHours"], "07:30 23:00 23456")
+        await self.call("cycle_remove", updated)
+        self.assertFalse((await self.call("panel"))["rows"][0]["cycle"])
+
     async def test_deadline_revision_and_remove(self):
         panel = await self.call("panel")
         ref = panel["rows"][0]["refId"]

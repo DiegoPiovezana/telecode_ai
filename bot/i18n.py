@@ -51,6 +51,7 @@ _COMMON = {
     "menu": ("🏠 Menu principal", "🏠 Main menu"),
     "topics": ("🗂 Grupos privados e tópicos", "🗂 Private groups and topics"),
     "consumption": ("📈 Histórico de tokens e gráficos", "📈 Token history and charts"),
+    "cycles": ("⏱️ Ciclos automáticos de 5h", "⏱️ Automatic 5-hour cycles"),
     "resets": ("🔄 Histórico e avisos de resets", "🔄 Reset history and alerts"),
     "security": ("🛡 Nível de proteção e bloqueio", "🛡 Protection level and lock status"),
     "mode": ("🖥 Escolher executor isolado ou Desktop", "🖥 Choose isolated or Desktop execution"),
@@ -72,7 +73,7 @@ _COMMON = {
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
 DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "status", "refresh", "history",
-                    "usage", "consumption", "resets", "watch", "unwatch", "release", "security",
+                    "usage", "consumption", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
                   "model", "usage", "account", "link", "help")

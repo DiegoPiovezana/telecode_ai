@@ -172,6 +172,7 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         toggle = ("📋 Compacto", "usage_compact") if detailed else ("📊 Detalhado", "usage_detail")
         keyboard = quick_keys([[toggle, ("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("📈 Gráficos de consumo", "charts"), ("🔔 Alerta geral", "capacity")],
+                               *([[("⏱️ Ciclos de 5h", "cycles")]] if getattr(service, "allow_input", False) else []),
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, gate, owner, parts[-1], keyboard, limits=True)
         if target and target[2] in balances:

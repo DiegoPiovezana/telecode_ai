@@ -21,6 +21,7 @@ PRIVACY = ("🔐 Permissões", ("privacy",))
 # Navegação e preferências visuais, sem ações de conta ou envio. O bot consulta os
 # dados atuais ao abrir a tela, inclusive depois de um reinício.
 NAV = {
+    "cycles": ("cycles",),
     "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
     "usage_compact": ("usage", False), "usage_detail": ("usage", True),
     "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),

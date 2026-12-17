@@ -193,6 +193,7 @@ async def account_options(update, context, panel, page):
     archived = archived_routes(service, owner)
     buttons = [button for button in account_tools(service, owner) if button[1][0] != "login_options"]
     if rows:
+        buttons.append(("⏱️ Ciclos de 5h", ("cycles",)))
         buttons.extend([PRIVATE, ("🔐 Permissões do projeto", ("permissions", 0))])
     if rows or archived:
         buttons.append(("🗃 Gerenciar contas", ("lifecycle",)))

@@ -9,6 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace Telecode {
     public sealed class Choice {
+        public bool cycle { get; set; }
         public bool exclusive { get; set; }
         public bool priority { get; set; }
         public bool canPrioritize { get; set; }
@@ -27,6 +28,10 @@ namespace Telecode {
         public string Title { get { return name + " · " + kind + (archived ? " · Arquivada" : ""); } }
     }
     public sealed class PanelData {
+        public string cycleHours { get; set; }
+        public bool cycleEnabled { get; set; }
+        public string cycleLog { get; set; }
+        public string cycleDetails { get; set; }
         public int threshold { get; set; }
         public string summary { get; set; }
         public double[][] bars { get; set; }
@@ -101,6 +106,7 @@ namespace Telecode {
             return new PanelData { rows=new []{demo,new Choice {name="Casa",kind="Pessoal",id="b"}},
                 archived=new []{new Choice{name="Estudos",kind="Pessoal",id="c",archived=true}},
                 topics=new []{new Choice{name="Tópico 7 · Trabalho",canPrioritize=true}}, privateReady=true, browsers=new []{new Choice{name="Edge"}},
+                cycleHours="07:00 03:00 1234567", cycleDetails="Nenhuma conta autorizada para ciclos.",
                 linked=true, restoring=true, group="-1001234567890", project="Exemplo",
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado\n\n🎯 Metas de consumo semanal\npp = pontos percentuais · soma das cotas\nTodas · 2/2 com tempo útil\n3 pp/h · 72 pp/dia equivalentes\nPróximas 24h · 72 pp\nReal · 2 de 3 pp/h · 2/2 medidas\nSobra prevista nos prazos · 14 pp",
@@ -137,6 +143,20 @@ namespace Telecode {
                 Label("Counts").Text = "Ativas · " + panel.rows.Length + "      Com envio · " +
                     panel.rows.Count(x=>x.granted) + "      Arquivadas · " + (all.Length-panel.rows.Length);
                 Fill("AccountList",all);
+                var hours = panel.cycleHours.Split(' ');
+                Find<TextBox>("CycleStart").Text = hours[0];
+                Find<TextBox>("CycleEnd").Text = hours[1];
+                Find<TextBox>("CycleDays").Text = hours[2];
+                int totalCycles = panel.rows.Count(x=>x.cycle);
+                Label("CycleState").Text = (panel.cycleEnabled ? "Ativados" : "Pausados") + "   ·   " +
+                    (totalCycles == 0 ? "Selecione uma conta abaixo" : totalCycles == 1 ? "1 conta" : totalCycles + " contas");
+                Label("CycleDetails").Text = panel.cycleDetails;
+                Label("CycleLog").Text = panel.cycleLog;
+                Btn("CyclePower").Content = panel.cycleEnabled ? "Pausar ciclos" : "Ativar ciclos";
+                Btn("CyclePower").IsEnabled = profile.Input && (panel.cycleEnabled || panel.rows.Any(x=>x.cycle));
+                Btn("CycleSave").IsEnabled = profile.Input;
+                Fill("CycleAccount",panel.rows.Where(x=>x.granted).ToArray());
+                CycleSelection();
                 if (previous != null && all.Any(x=>x.id==previous.id))
                     ListBoxFor("AccountList").SelectedItem = all.First(x=>x.id==previous.id);
                 Details();
@@ -374,6 +394,12 @@ namespace Telecode {
             UpdatePicked();
             if (ChatBox.Items.Count == 0) Label("Picked").Text = "Nenhuma conversa encontrada neste projeto.";
         }
+        void CycleSelection() {
+            var row = Selected("CycleAccount");
+            Btn("CycleToggle").IsEnabled = profile.Input && row != null;
+            Btn("CycleToggle").Content = row != null && row.cycle ? "Retirar da agenda" : "Autorizar ciclos nesta conta";
+        }
+        const string CycleConsent = "\n\nEnvia OK automaticamente com GPT-6 Luna em esforço baixo, mesmo com o Windows bloqueado. Consome cota de 5h e semanal em sessão temporária.";
         async Task Change(string op, string value="", Choice account=null, Choice chat=null, string question=null) {
             if (question != null && !Confirm(question)) return;
             bool resume = worker != null;
@@ -495,6 +521,16 @@ namespace Telecode {
                     await Run(Limits);
             };
             Bind("Reload",LoadAccounts);
+            ListBoxFor("CycleAccount").SelectionChanged += (s,e)=>CycleSelection();
+            Bind("CycleToggle",async ()=>{
+                var row = Selected("CycleAccount");
+                if (row != null) await Change(row.cycle ? "cycle_remove" : "cycle_add",account:row,
+                    question:row.cycle ? "Retirar " + row.Title + " da agenda?" : "Autorizar " + row.Title + "?" + CycleConsent);
+            });
+            Bind("CyclePower",()=>Change(panel.cycleEnabled ? "cycle_pause" : "cycle_start",
+                question:panel.cycleEnabled ? "Pausar ciclos?" : "Ativar ciclos na agenda " + panel.cycleHours + "?" + CycleConsent));
+            Bind("CycleSave",()=>Change("cycle_hours",Input("CycleStart")+" "+Input("CycleEnd")+" "+Input("CycleDays"),
+                question:"Aplicar os novos horários às contas autorizadas?" + CycleConsent));
             ListBoxFor("ModelAccount").SelectionChanged += (s,e)=>ResetModels(true);
             Find<TextBox>("ModelQuery").TextChanged += (s,e)=>ResetModels(true);
             ModelChats.SelectionChanged += (s,e)=>ResetModels(false);

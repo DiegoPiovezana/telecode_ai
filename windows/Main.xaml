@@ -278,6 +278,37 @@
                   </StackPanel></Border>
                 </StackPanel>
               </TabItem>
+              <TabItem Header="Ciclos de 5h" Padding="12,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
+                    <TextBlock Name="CycleState" FontSize="17" FontWeight="SemiBold" Foreground="#00695F"/>
+                    <TextBlock Style="{StaticResource Note}" Text="O Telecode AI envia OK com GPT-6 Luna em esforço baixo quando a janela está inativa. Consome cota, sem usar conversas do projeto."/>
+                    <WrapPanel Margin="0,10,0,0">
+                      <Button Name="CyclePower" Style="{StaticResource Primary}" Content="Ativar ciclos"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Text="Agenda semanal" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Horário do PC. Use 23456 para segunda a sexta ou 17 para o fim de semana. O fim pode cair na madrugada seguinte."/>
+                    <WrapPanel Margin="0,8">
+                      <StackPanel Width="88"><TextBlock Text="Início"/><TextBox Name="CycleStart" Padding="6" MaxLength="5"/></StackPanel>
+                      <StackPanel Width="88" Margin="8,0"><TextBlock Text="Fim"/><TextBox Name="CycleEnd" Padding="6" MaxLength="5"/></StackPanel>
+                      <StackPanel Width="112"><TextBlock Text="Dias"/><TextBox Name="CycleDays" Padding="6" MaxLength="7"/></StackPanel>
+                      <Button Name="CycleSave" Content="Salvar agenda" Margin="10,14,0,0"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Note}" Text="1 Dom  ·  2 Seg  ·  3 Ter  ·  4 Qua  ·  5 Qui  ·  6 Sex  ·  7 Sáb"/>
+                    <TextBlock Text="Contas com permissão de envio" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                    <ComboBox Name="CycleAccount" DisplayMemberPath="Title" Padding="6" Margin="0,6"/>
+                    <Button Name="CycleToggle" Content="Autorizar conta"/>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Name="CycleDetails" TextWrapping="Wrap"/>
+                    <Expander Header="Histórico e consumo · 90 dias" Margin="0,12,0,0">
+                      <TextBlock Name="CycleLog" TextWrapping="Wrap" Margin="0,8"/>
+                    </Expander>
+                  </StackPanel></Border>
+                </StackPanel>
+              </TabItem>
             </TabControl>
           </StackPanel>
           <StackPanel Name="Versions">

@@ -427,9 +427,9 @@ namespace Telecode {
             }
         }
         internal FrameworkElement Preview(string target) {
-            if (target == "Limits" || target == "Topics" || target == "Models") {
+            if (target == "Cycles" || target == "Limits" || target == "Topics" || target == "Models") {
                 Show("Accounts");
-                Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : target == "Models" ? 3 : 2;
+                Find<TabControl>("ManageTabs").SelectedIndex = target == "Limits" ? 1 : target == "Models" ? 3 : target == "Cycles" ? 4 : 2;
             } else Show(target);
             if (target == "Security") ReadHistory().GetAwaiter().GetResult();
             if (target == "Topics") {

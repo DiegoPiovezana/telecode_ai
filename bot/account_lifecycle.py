@@ -66,6 +66,7 @@ async def change(service, owner, route, archived, op, *, retire=retire_profile, 
             if op == "remove":
                 del records[route.tag]
             else:
+                item.pop("cycle_project", None)
                 item["projects"] = []
                 item["archived"] = op == "archive"
             write_catalog(gate, owner, scope, records)

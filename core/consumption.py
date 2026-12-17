@@ -75,6 +75,8 @@ def record(gate, owner, scope, tag, now, root=None):
             state["turns"] = {k: v for k, v in state["turns"].items() if v >= cutoff}
         from core.reset_history import prune
         prune(state, now)
+        if "cycle_log" in state:
+            state["cycle_log"] = [e for e in state["cycle_log"] if e["at"] >= now - 90 * 86400]
         yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)

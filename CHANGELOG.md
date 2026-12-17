@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.25.0 · Ciclos automáticos de 5h
+
+- Configure os ciclos em /ciclos no privado ou em Contas e tópicos → Ciclos de 5h no Windows. A automação começa desativada.
+- Autorize cada conta e escolha os dias e horários. O bot verifica a janela antes de enviar OK em uma sessão temporária com GPT-6 Luna em esforço baixo. A solicitação consome cota.
+- Consulte as tentativas e os tokens medidos por 90 dias. Falhas e resumos diários usam os alertas privados.
+
 ## 1.24.1 · Retomada de tarefas interrompidas
 
 - Use /status no tópico para verificar um recibo pendente e encerrar apenas o registro local após confirmar a interrupção.

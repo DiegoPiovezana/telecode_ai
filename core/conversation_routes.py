@@ -117,6 +117,8 @@ async def authorize_project(gate, owner, project, route, *, grant):
             projects.add(route.project_key)
         else:
             projects.discard(route.project_key)
+            if record.get("cycle_project") == route.project_key:
+                record.pop("cycle_project")
         record["projects"] = sorted(projects)
         write_catalog(gate, owner, route.scope, records)
         verify_scope(gate, owner, route.scope)
