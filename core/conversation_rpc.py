@@ -7,6 +7,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from core.command_names import command_ref
 from core.conversation_lock import ConversationBusy, check_clients, check_writer
 from core.desktop_rpc import DesktopError, canonical_id, connect
 from core.usage_rpc import UsageRPC, profile_path, run_profile
@@ -232,7 +233,7 @@ class ConversationRPC(UsageRPC):
         if (self.bound != thread["id"] or
                 ((abs(thread["updatedAt"] - self.original_updated) > 1 or current != self.snapshot)
                  and not self._initial_settings(current))):
-            raise DesktopError("O histórico mudou durante a retomada. Use /refresh.")
+            raise DesktopError(f"O histórico mudou durante a retomada. Use {command_ref('refresh')}.")
         return self.original_updated
 
     def verify_writer(self, tid):

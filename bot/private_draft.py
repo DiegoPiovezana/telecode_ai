@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import time
 
+from core.command_names import command_ref
 from bot.desktop_panels import PAGE_TTL, _binding, panel
 from bot.turn_report import Delivery
 from core.desktop_rpc import DesktopError
@@ -18,7 +19,7 @@ class Draft:
 def destination(service, owner, view):
     scope = _binding(service, owner)
     if not scope or not view or not service.route or view.stamp != (service.route.tag, service.session):
-        raise DesktopError("Seleção alterada. Confira /accounts.")
+        raise DesktopError(f"Seleção alterada. Confira {command_ref('accounts')}.")
     return scope, view.thread_id, view.session, view.provider
 
 

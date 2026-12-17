@@ -44,5 +44,6 @@ class Reply(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Espera total", receipt_text)
         self.assertNotIn("Outra", receipt_text)
         self.assertNotIn("/refresh", receipt_text)
+        self.assertNotIn("/atualizar", receipt_text)
         message.reply_text.assert_awaited_once()
         self.assertTrue(message.reply_text.await_args.kwargs["protect_content"])

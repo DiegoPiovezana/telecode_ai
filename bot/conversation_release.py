@@ -3,6 +3,7 @@
 import asyncio
 import time
 
+from core.command_names import command_ref, instructions
 from bot.conversation_accounts import track
 from core.account_desktop import AccountDesktop
 from core.conversation_release import (
@@ -49,7 +50,7 @@ async def _result(update, context, panel, check, notice=""):
             try:
                 current, name, _, _ = await service.history(owner, check.view.thread_id, previous=check.view)
             except DesktopError:
-                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
+                return await panel(update, context, instructions(CHANGED), [("Atualizar conversa", back)])
             if context.user_data.get("link") is not check.view or pin_target(context, owner) != target:
                 return
             context.user_data.update(link=current, active_name=name)
@@ -57,7 +58,7 @@ async def _result(update, context, panel, check, notice=""):
             if context.user_data.get("link") is not current:
                 return
             if current.availability != "available" or current.turn_id != check.view.turn_id:
-                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
+                return await panel(update, context, instructions(CHANGED), [("Atualizar conversa", back)])
         return await panel(update, context,
                            f"🟢 Disponível\n{_label(service, check, owner)}\n\n"
                            "O ID, o último turno e o arquivo da conversa continuam iguais. "
@@ -123,7 +124,7 @@ async def handle_release(update, context, action, args, panel):
     view = previous.view if previous else args[0]
     if (not isinstance(service, AccountDesktop) or context.user_data.get("link") is not view
             or context.user_data.get("selected") != view.thread_id):
-        raise DesktopError(CHANGED)
+        raise DesktopError(instructions(CHANGED))
 
     def validate_timeout():
         if action == "confirm_pc" and time.monotonic() > args[1]:
@@ -151,10 +152,10 @@ async def handle_release(update, context, action, args, panel):
         validate_timeout()
     except DesktopError as exc:
         if action == "restore_pc":
-            return await panel(update, context, str(exc) + "\nSe continuar arquivada, restaure pelo PC antes de usar /chats.",
+            return await panel(update, context, str(exc) + f"\nSe continuar arquivada, restaure pelo PC antes de usar {command_ref('chats')}.",
                                [("Conversas", ("list", None))])
         from core.conversation_release import ACTIVE, LINKED
-        if service.route and str(exc) in (ACTIVE, LINKED):
+        if service.route and str(exc) in (instructions(ACTIVE), LINKED):
             from bot.release_watch import automatic
             from bot.selection import snapshot
             from core.lock_diagnostics import diagnosis

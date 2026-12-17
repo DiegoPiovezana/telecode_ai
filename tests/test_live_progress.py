@@ -123,6 +123,12 @@ class Live(unittest.IsolatedAsyncioTestCase):
             text, body = started("Oficina & Cia", topic=topic)
             self.assertIn(">⚙️</tg-emoji>", body.html)
             self.assertIn("Oficina &amp; Cia", body.html)
+            from bot.telegram_rich import content, payload
+            from bot.desktop_ui import styled
+            self.assertFalse(payload(content(text, body))["skip_entity_detection"])
+            command, = (e for e in styled(text, body=body)["entities"] if e.type == "bot_command")
+            self.assertEqual(text.encode("utf-16-le")[2*command.offset:2*(command.offset+command.length)]
+                             .decode("utf-16-le"), "/status")
             self.assertNotIn("tg-emoji", text)
 
     async def test_custom_emoji_rejection_falls_back_once_but_timeout_does_not(self):

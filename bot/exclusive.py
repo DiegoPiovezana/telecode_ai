@@ -3,6 +3,7 @@ import asyncio
 import logging
 from types import SimpleNamespace
 
+from core.command_names import command_ref
 from bot.desktop_panels import panel
 from bot.desktop_ui import ACCOUNTS, CHATS, HOME
 from bot.selection import snapshot
@@ -180,7 +181,7 @@ async def menu(update, context, target, page=0, choices=None, confirmed=False):
         info = ("Uma conversa por conta neste projeto. O título inicial é o apelido. "
                 "A conta é fixa, mesmo quando o saldo acaba.")
         if not options:
-            info += "\n\nNenhuma conta autorizada pendente. Confira /accounts."
+            info += f"\n\nNenhuma conta autorizada pendente. Confira {command_ref('accounts')}."
         return await panel(update, context, heading + "\n\n" + info, buttons + [back, ACCOUNTS, HOME])
     if not choices or (not forum and len(choices) != 1):
         raise DesktopError(STALE)

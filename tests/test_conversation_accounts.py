@@ -279,7 +279,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
     async def test_stale_confirmation_is_rejected_before_normalizing_a_resumed_clock(self):
         view = await self.prepare()
         self.b.thread["updatedAt"] += 1
-        with self.assertRaisesRegex(DesktopError, "refresh"):
+        with self.assertRaisesRegex(DesktopError, "/atualizar"):
             await self.service.send(42, view, "recusar")
         self.b.resume.assert_not_called()
         self.b.verified_update.assert_not_called()

@@ -4,21 +4,21 @@
 
 ## Capacidade geral
 
-Abra **/usage** no privado ou **Contas e tópicos → Limites** no Windows. O painel usa a mesma consulta dos cartões individuais. A fração de leituras mostra quantas contas têm os dois saldos conhecidos entre as cadastradas e não arquivadas. Falhas e janelas vencidas sem atualização ficam fora da média. Cada perfil tem o mesmo peso, inclusive quando um endereço tem espaços Pessoal e Business. A equivalência em contas é uma soma de percentuais dividida por 100. Planos diferentes podem oferecer quantidades distintas de tokens.
+Abra **/limites** no privado ou **Contas e tópicos → Limites** no Windows. O painel usa a mesma consulta dos cartões individuais. A fração de leituras mostra quantas contas têm os dois saldos conhecidos entre as cadastradas e não arquivadas. Falhas e janelas vencidas sem atualização ficam fora da média. Cada perfil tem o mesmo peso, inclusive quando um endereço tem espaços Pessoal e Business. A equivalência em contas é uma soma de percentuais dividida por 100. Planos diferentes podem oferecer quantidades distintas de tokens.
 
 - Verde indica a parcela usável agora. A conta precisa ter uma sessão de envio autorizada para o projeto, uso ordinário liberado e saldo positivo nas duas janelas. A trava de uma conversa específica ainda pode impedir o envio.
 - Amarelo representa o saldo restante que não atende a esses critérios. Cinza ou branco representa o percentual consumido. No Telegram, cada segmento vale aproximadamente dez pontos. Confira os valores numéricos para saldos pequenos.
 - Um semanal zerado tem precedência na contagem de esgotadas. Os resets bancados aparecem separados do saldo e nunca são consumidos pela consulta.
 - A autonomia soma as horas de uso semanal restante das contas usáveis, uma após a outra. Usa o ritmo estimado de cada perfil, com referência inicial de 48 horas e histórico de até 14 dias. Não prevê pausas por limite de 5h, novos gastos fora do projeto ou recargas. A projeção de 5, 24 e 48 horas simula outra situação, com consumo zero e reposição integral nas renovações conhecidas.
-- **/accounts** resume as médias. No privado, **/status** reaproveita por até cinco minutos o resumo da última consulta de limites no mesmo projeto e pareamento. O fixado e os tópicos continuam restritos à conta vinculada.
+- **/contas** resume as médias. No privado, **/status** reaproveita por até cinco minutos o resumo da última consulta de limites no mesmo projeto e pareamento. O fixado e os tópicos continuam restritos à conta vinculada.
 
 ### Alerta geral
 
-Em **/usage → Alerta geral** ou **Limites → Alerta de capacidade → Salvar**, escolha de 10% a 50% em passos de dez ou desative. A preferência é compartilhada e começa desativada. Mantenha os alertas do Desktop ligados. O monitor usa leituras recentes de todas as contas e exige ao menos um perfil autorizado. Se qualquer janela usável chegar ao patamar, o bot avisa no privado e o aplicativo solicita uma notificação na bandeja. A exibição depende das configurações do Windows. O aviso pode voltar quando ambas ultrapassarem o patamar em mais de cinco pontos e uma delas cair novamente. A tentativa fica registrada mesmo se o Telegram não confirmar a entrega. Os avisos individuais de risco de sobra continuam independentes.
+Em **/limites → Alerta geral** ou **Limites → Alerta de capacidade → Salvar**, escolha de 10% a 50% em passos de dez ou desative. A preferência é compartilhada e começa desativada. Mantenha os alertas do Desktop ligados. O monitor usa leituras recentes de todas as contas e exige ao menos um perfil autorizado. Se qualquer janela usável chegar ao patamar, o bot avisa no privado e o aplicativo solicita uma notificação na bandeja. A exibição depende das configurações do Windows. O aviso pode voltar quando ambas ultrapassarem o patamar em mais de cinco pontos e uma delas cair novamente. A tentativa fica registrada mesmo se o Telegram não confirmar a entrega. Os avisos individuais de risco de sobra continuam independentes.
 
 ## O que aparece
 
-Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo confirmado pelo Codex. Consulte o endereço completo em `/accounts`. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.
+Cada espaço mostra o [apelido](COMANDOS.md#apelidos) ou **Conta N** e o tipo confirmado pelo Codex. Consulte o endereço completo em `/contas`. O painel diferencia espaços Pessoal e Business mesmo quando os endereços coincidem. Exemplo fictício em horário local do PC.
 
 ```text
 🟢 Casa · Pessoal
@@ -45,9 +45,9 @@ Abra **Detalhes e metas** em uma conta ou use **Detalhado** para ver todas as da
 
 No Telegram, cada conta tem um bloco com o saldo disponível, a renovação de cada janela e os resets bancados. Se um limite zerar, a renovação que libera esse limite aparece primeiro. As metas de 1h, 5h, 24h e 48h indicam o consumo acumulado desejado desde a consulta, em pontos percentuais da cota semanal. Compare cada prazo separadamente, sem somar os valores.
 
-Nos detalhes de `/usage` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
+Nos detalhes de `/limites` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
 
-O painel resumido de `/accounts` segue estas regras.
+O painel resumido de `/contas` segue estas regras.
 
 - 🔴 Semanal esgotado tem precedência, mesmo se as duas janelas esgotarem. Só aparece a renovação semanal.
 - 🟠 Com saldo semanal e 5h esgotado, aparecem os prazos de renovação de 5h e semanal.
@@ -55,13 +55,13 @@ O painel resumido de `/accounts` segue estas regras.
 - 🎟️ Se houver resets bancados disponíveis, aparece o tempo até o primeiro vencimento ou um aviso de validade indisponível.
 - ⚪ Uma sessão inválida ou dados incompletos impedem confirmar a disponibilidade. A autorização de envio por projeto permanece separada do saldo.
 
-Em `/accounts` e `/usage`, a ordem inicial prioriza as contas disponíveis. A margem é o tempo até a meta da conta menos o tempo estimado para consumir o saldo semanal. A previsão começa em 48 horas para 100%. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
+Em `/contas` e `/limites`, a ordem inicial prioriza as contas disponíveis. A margem é o tempo até a meta da conta menos o tempo estimado para consumir o saldo semanal. A previsão começa em 48 horas para 100%. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
 
 Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. A [troca automática](COMANDOS.md#troca-automática-por-limite) usa essa prioridade entre contas elegíveis. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
 
 ### Metas de consumo
 
-Abra **/usage** no privado ou **Limites** no Windows. A meta usa o saldo semanal em pontos percentuais (pp) dividido pelas horas disponíveis até o prazo da conta ou a renovação, o que vier primeiro. Se as 5h acabaram, desconta a espera conhecida. Sem tempo útil, o saldo restante aparece como sobra. Uma sobra no prazo antecipado ainda pode ser aproveitada antes da renovação real.
+Abra **/limites** no privado ou **Limites** no Windows. A meta usa o saldo semanal em pontos percentuais (pp) dividido pelas horas disponíveis até o prazo da conta ou a renovação, o que vier primeiro. Se as 5h acabaram, desconta a espera conhecida. Sem tempo útil, o saldo restante aparece como sobra. Uma sobra no prazo antecipado ainda pode ser aproveitada antes da renovação real.
 
 Com 60% restantes e 12 horas úteis, a meta é de 5 pp/h. A taxa diária equivalente é de 120 pp/dia, mas a meta para as próximas 24h é de apenas 60 pp. As metas de 1, 5, 24 e 48 horas respeitam a espera e o saldo atual. O cálculo pressupõe consumo uniforme, sem novas pausas, novas recargas ou aplicação de resets bancados.
 
@@ -101,23 +101,23 @@ A autorização de leitura é aplicada pelo código do bot. O login do Codex é 
 
 O índice de limites contém identificadores opacos, e-mails mascarados e tipos. Uma assinatura HMAC liga o índice ao pareamento. A atualização usa um arquivo temporário e substituição atômica. O bot revalida o usuário, o espaço, a sessão e a conta dos limites antes de publicar. O cadastro não chama a seleção de conta do Desktop e não altera a fila das conversas. A autorização adicional em [Contas para conversas](CONVERSAS.md) inclui no índice assinado um identificador da pasta permitida. Reconectar o perfil exige autorizá-lo novamente.
 
-`/lock` e `--unpair` retiram o acesso do bot. Um novo pareamento exige cadastrar os espaços de novo. A revogação do pareamento não encerra as sessões locais nem apaga mensagens já recebidas. Em cancelamento após iniciar o login ou ao substituir um vínculo, o bot tenta desconectar somente o perfil de limites descartado. Uma falha de limpeza gera aviso local. Não execute logout no perfil principal para corrigir um problema do bot.
+`/desparear` e `--unpair` retiram o acesso do bot. Um novo pareamento exige cadastrar os espaços de novo. A revogação do pareamento não encerra as sessões locais nem apaga mensagens já recebidas. Em cancelamento após iniciar o login ou ao substituir um vínculo, o bot tenta desconectar somente o perfil de limites descartado. Uma falha de limpeza gera aviso local. Não execute logout no perfil principal para corrigir um problema do bot.
 
 ## Diagnóstico
 
 | Sintoma | Verificação |
 | --- | --- |
-| O espaço não aparece | Abra `/accounts` e adicione o espaço pretendido. Confira a máscara e o tipo no PC. |
-| O bot mostra uma conta diferente da janela do Codex | Com entrada habilitada, `/accounts` marca o perfil escolhido no Telegram. Em leitura indica o servidor local. Confira o espaço antes de confirmar qualquer envio. `/usage` funciona independentemente da seleção da janela. |
+| O espaço não aparece | Abra `/contas` e adicione o espaço pretendido. Confira a máscara e o tipo no PC. |
+| O bot mostra uma conta diferente da janela do Codex | Com entrada habilitada, `/contas` marca o perfil escolhido no Telegram. Em leitura indica o servidor local. Confira o espaço antes de confirmar qualquer envio. `/limites` funciona independentemente da seleção da janela. |
 | O navegador não abre | Confira o Windows desbloqueado, o diálogo local, Edge ou Chrome e o App Server instalado pelo Codex. Use [configurar_uso.cmd](configurar_uso.cmd) para iniciar diretamente no PC. |
-| O cadastro expirou ou há outro em andamento | Volte a `/accounts`. Aguarde o término do cadastro em curso. Existe um intervalo mínimo de 30 segundos entre pedidos de abertura pelo Telegram. |
+| O cadastro expirou ou há outro em andamento | Volte a `/contas`. Aguarde o término do cadastro em curso. Existe um intervalo mínimo de 30 segundos entre pedidos de abertura pelo Telegram. |
 | Ocorreu falha de login, troca de perfil ou sessão expirada | Use `--usage-check` no PC. Se necessário, reconecte o espaço afetado. Não copie credenciais entre perfis. |
 | O índice não passa na validação | Preserve os arquivos e confira o pareamento e as permissões no PC. Não desative a validação nem edite a assinatura. |
 | Só uma janela ou a contagem está indisponível | O Codex pode omitir esse campo. Atualize posteriormente. Não trate a ausência como saldo zero. |
 
 ## Histórico de resets
 
-No privado, abra **/resets** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Alertas do Desktop → Avisos de resets**. Os alertas gerais precisam estar ativos. Os avisos de 5h e semanal começam ativos, respeitando escolhas já salvas. Cada renovação informa os dois saldos e a disponibilidade, mesmo com o outro limite esgotado. Renovações simultâneas geram duas mensagens. Se nenhum aviso específico for enviado, a recuperação da conta ainda pode gerar o aviso geral.
+No privado, abra **/renovacoes** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Alertas do Desktop → Avisos de resets**. Os alertas gerais precisam estar ativos. Os avisos de 5h e semanal começam ativos, respeitando escolhas já salvas. Cada renovação informa os dois saldos e a disponibilidade, mesmo com o outro limite esgotado. Renovações simultâneas geram duas mensagens. Se nenhum aviso específico for enviado, a recuperação da conta ainda pode gerar o aviso geral.
 
 No Telegram em **/consumo** e no Windows em **Consumo**, escolha **Resets · 90 dias** ou **Evolução do saldo** e filtre pela conta. Os gráficos diários de tokens por modelo e esforço marcam em laranja os dias com recarga. As cotas podem incluir outros projetos. O PNG pode ser exportado.
 

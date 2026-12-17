@@ -3,6 +3,7 @@ import secrets
 import time
 from dataclasses import dataclass
 
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import quick_keys, styled
 from bot.forum import STALE
 from bot.private_menu import can_release
@@ -42,7 +43,7 @@ async def handle_release(forum, owner, group, topic, query, message):
         else:
             if (not pending or pending.row != row or pending.key != key or pending.message != message.message_id
                     or query.data not in ("topic:release:ok:" + pending.nonce, "topic:release:cancel:" + pending.nonce)):
-                return await query.answer("Pedido inválido. Se já arquivou, restaure pelo PC. Caso contrário, use /liberar.")
+                return await query.answer(f"Pedido inválido. Se já arquivou, restaure pelo PC. Caso contrário, use {command_ref('release')}.")
             forum.release_requests.pop(topic)
             if query.data.startswith("topic:release:cancel:"):
                 return await query.answer("Cancelado. Se já arquivou, restaure pelo PC.", show_alert=True)
@@ -54,7 +55,7 @@ async def handle_release(forum, owner, group, topic, query, message):
         actual = forums(preferences(forum.gate, owner, forum.scope)).get(forum.chat)
         if (current != actual or current["topics"].get(str(topic)) != row
                 or current.get("plain", False) != group.get("plain", False)):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
 
     async def post(text, keyboard=None):
         check_visible(text)
@@ -65,7 +66,7 @@ async def handle_release(forum, owner, group, topic, query, message):
             await guard()
             msg = await forum.bot.send_message(text=text, protect_content=forum.protect(owner), **styled(text), **options)
         if msg.chat_id != forum.chat or (destination is not None and msg.message_thread_id != destination):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         return msg.message_id
 
     if not confirming and pending:
@@ -96,7 +97,7 @@ async def handle_release(forum, owner, group, topic, query, message):
                 raise DesktopError("Confirmação expirada.")
             await restore_snapshot(service, owner, forum.scope, dict(saved, thread_id=None, tree=None), private=False)
             if snapshot(service, owner, forum.scope, request.check.view) != saved:
-                raise DesktopError(STALE)
+                raise DesktopError(instructions(STALE))
             restored = await restore_confirmed(service, owner, request, guard=guard)
             if restored.locked:
                 return await post("🔒 Conversa restaurada, mas ocupada novamente. Confira /status.")
@@ -137,18 +138,18 @@ async def handle_release(forum, owner, group, topic, query, message):
         view, title = await restore_snapshot(service, owner, forum.scope, saved, private=False)
         await guard()
         if restored and view.turn_id != restored.view.turn_id:
-            return await post("🔒 O último turno mudou. Confira /refresh antes de enviar.")
+            return await post(f"🔒 O último turno mudou. Confira {command_ref('refresh')} antes de enviar.")
         session.use(service.route, service.session, view, title)
         await session.pin(force=True)
         if view.method == "turn/start" and view.availability == "available" and not service.outbox.busy():
             return await session.post("🟢 Conversa disponível\n\nConfira a conta e o saldo no fixado. "
                                       "Digite sua mensagem para iniciar um novo envio.")
-        return await session.post("🔒 A conversa mudou ou continua ocupada. Confira /refresh antes de enviar.")
+        return await session.post(f"🔒 A conversa mudou ou continua ocupada. Confira {command_ref('refresh')} antes de enviar.")
     except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
         reason = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a sessão."
         from core.conversation_release import LINKED, ACTIVE
-        if not confirming and view and reason in (LINKED, ACTIVE):
+        if not confirming and view and reason in (LINKED, instructions(ACTIVE)):
             return await monitor(view, reason + "\n\n")
-        tip = ("Se continuar arquivada, restaure pelo PC e use /refresh." if confirming
+        tip = (f"Se continuar arquivada, restaure pelo PC e use {command_ref('refresh')}." if confirming
                else "Não arquive agora. Confira /status.")
         await post(f"🔒 Liberação sem confirmação\n\n{reason}\n\n{tip}")

@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from telegram import Bot
+from core.command_names import command_ref
 from bot.account_lifecycle import archived_routes, change
 from bot.forum import Forum, inspect_group, title_forum, group_names
 from bot.topic_import import control, enqueue, plan as import_plan, progress
@@ -158,7 +159,7 @@ async def manage(req):
     route = ids.get(data.get("account"))
     value = data.get("value", "")
     if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach", "topic_priority", "exclusive_topic"):
-        raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
+        raise PanelError(f"Migração pendente. Abra {command_ref('topics')} no privado para continuar.")
     if action in ("models", "model_save"):
         from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
         tid = data.get("thread")
@@ -177,7 +178,7 @@ async def manage(req):
         index, mode = int(parts[1]), parts[2]
         require(mode == "auto" or (mode in ("once", "fixed") and index < len(pairs)))
         save_model(service, owner, view, scope, None if mode == "auto" else pairs[index], mode, view.preference)
-        return dict(message="Preferência salva. Use /refresh para atualizar o fixado no Telegram.")
+        return dict(message=f"Preferência salva. Use {command_ref('refresh')} para atualizar o fixado no Telegram.")
     if action == "threshold":
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))
@@ -199,7 +200,7 @@ async def manage(req):
         active, view, _ = await prepare(service, owner, route, route.title)
         require((preferences(gate, owner, scope).get("selection") or {}) == selected)
         save_selection(gate, owner, scope, snapshot(active, owner, scope, view))
-        return dict(message="Conversa exclusiva selecionada. Abra /refresh no privado.")
+        return dict(message=f"Conversa exclusiva selecionada. Abra {command_ref('refresh')} no privado.")
     elif action == "select":
         require(selected.get("thread_id") not in exclusive, "A conta desta conversa é fixa.")
         require(enabled and restoring and route and route.granted,
@@ -324,7 +325,7 @@ async def manage(req):
                 require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Importar"), "Cancelado.")
                 await forum.check(owner, current["key"])
                 enqueue(forum, owner, current["key"], current["sync_account"], rows)
-                return dict(message="Importação agendada. Acompanhe em /topicos ou atualize este painel.")
+                return dict(message=f"Importação agendada. Acompanhe em {command_ref('topics')} ou atualize este painel.")
         elif action in ("sync", "batch"):
             require(enabled and current and not current.get("plain") and restoring)
             if action == "sync" and value == "manual" and not data.get("reverse"):
@@ -361,7 +362,7 @@ async def manage(req):
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
             if action == "change":
-                require(not topics[value].get("desktop_mode"), "Volte ao modo isolado no tópico com /modo.")
+                require(not topics[value].get("desktop_mode"), f"Volte ao modo isolado no tópico com {command_ref('mode')}.")
                 require(topics[value]["saved"]["thread_id"] not in exclusive, "A conta deste tópico é fixa.")
             old = topics.get(value) if action == "change" else None
             require(not (old or {}).get("recovery"), "Recupere o histórico antes de trocar a conta.")

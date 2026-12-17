@@ -3,6 +3,7 @@ import hashlib
 import re
 import time
 
+from core.command_names import command_ref
 from core.consumption import record
 from core.conversation_routes import project_key
 from core.desktop_rpc import DesktopError
@@ -77,7 +78,7 @@ async def options(service, owner, view):
         thread = (await rpc.call("thread/read", {"threadId": view.thread_id, "includeTurns": False}))["thread"]
         if (account.stamp != view.stamp or thread.get("id") != view.thread_id
                 or thread.get("sessionId") != view.session or not service._in_scope(thread)):
-            raise DesktopError("Vínculo alterado. Use /refresh.")
+            raise DesktopError(f"Vínculo alterado. Use {command_ref('refresh')}.")
         pairs = await catalog(rpc)
     service._check(owner, route)
     return pairs

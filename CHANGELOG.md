@@ -14,7 +14,7 @@
 
 ## 1.23.0 · Conversa contínua no Telegram
 
-- Digite a próxima mensagem no privado sem precisar de /refresh, inclusive após uma troca automática de conta.
+- Digite a próxima mensagem no privado sem precisar de /atualizar, inclusive após uma troca automática de conta.
 - Revise o rascunho se a conversa ficar ocupada ou mudar antes da confirmação. Cada envio continua exigindo sua autorização.
 - Confira a conta usada, a troca automática, a espera total, a entrada sem cache e o percentual em cache no recibo do pedido.
 
@@ -37,7 +37,7 @@
 
 ## 1.21.0 · Conta por tópico
 
-- Use /account no tópico para fixar uma conta, trocar ao esgotar ou priorizar a cada pedido.
+- Use /conta no tópico para fixar uma conta, trocar ao esgotar ou priorizar a cada pedido.
 - Conversas recuperadas usam o perfil autorizado do tópico. O Desktop mantém a conta ativa.
 - O histórico pode passar por nova verificação antes da primeira liberação.
 
@@ -68,7 +68,7 @@
 
 ## 1.17.0 · Conversas exclusivas por conta
 
-- Em /chats ou /accounts, crie ou abra uma conversa exclusiva por conta e projeto.
+- Em /conversas ou /contas, crie ou abra uma conversa exclusiva por conta e projeto.
 - Em /topicos, escolha uma conta ou todas as restantes. O bot reutiliza a conversa original e evita tópicos duplicados.
 - No Windows, use Conversa exclusiva em Contas ou Criar ou vincular tópico exclusivo na guia Tópicos.
 - Alterar o apelido renomeia a conversa e seus tópicos. A conta permanece fixa mesmo quando o saldo acaba.
@@ -76,7 +76,7 @@
 ## 1.16.0 · Prioridade por conversa
 
 - Escolha as contas por ordem de prioridade no Telegram e no Windows.
-- Ative ⚡ Sempre usar a mais prioritária na conversa privada ou pelo /account de um tópico.
+- Ative ⚡ Sempre usar a mais prioritária na conversa privada ou pelo /conta de um tópico.
 - A conta pode mudar após uma resposta, mesmo com saldo restante. Se o destino mudar durante a revisão, confirme de novo antes do envio.
 - Consultas de prioridade feitas no mesmo segundo preservam a ordem das leituras para evitar avisos repetidos de renovação.
 - Mantenha a conta fixa nos outros tópicos e preserve a regra de troca por esgotamento do projeto no privado.
@@ -96,7 +96,7 @@
 
 ## 1.13.0 · Resets e evolução do saldo
 
-- Abra /resets no privado para consultar até 90 dias de eventos por conta e ajustar os avisos por tipo.
+- Abra /renovacoes no privado para consultar até 90 dias de eventos por conta e ajustar os avisos por tipo.
 - Veja as recargas nos gráficos de tokens e compare os saldos de 5h e semanal no Windows e no Telegram.
 - Metas, previsões e prioridade usam o novo saldo. O uso de créditos é uma estimativa e o bot não resgata créditos.
 
@@ -107,25 +107,25 @@
 
 ## 1.12.3 · Contas e painéis mais fáceis de ler
 
-- Veja a conta de envio, o resumo dos saldos e a próxima conta da troca automática no topo de /accounts.
+- Veja a conta de envio, o resumo dos saldos e a próxima conta da troca automática no topo de /contas.
 - Confira cada conta em um bloco separado. A renovação aparece abaixo do saldo de cada limite.
 - Os painéis, alertas e históricos ganharam mais espaço entre seções. As tabelas usam linhas mais altas e o fixado mantém um único botão.
 
 ## 1.12.2 · Limites e respostas com Rich Text
 
-- Consulte /usage para ver os limites e expandir as metas e a previsão de consumo.
+- Consulte /limites para ver os limites e expandir as metas e a previsão de consumo.
 - Leia tabelas, títulos, citações e listas nas respostas do Codex.
 
 ## 1.12.1 · Continuar conversas recuperadas
 
-- Use /refresh e toque em Liberar envio no tópico verificado. O bot confere o perfil do Desktop e a sessão autorizada, preserva o ID original e pede confirmação para cada envio.
+- Use /atualizar e toque em Liberar envio no tópico verificado. O bot confere o perfil do Desktop e a sessão autorizada, preserva o ID original e pede confirmação para cada envio.
 - Em /topicos no privado, escolha se deseja permitir cópia e encaminhamento das novas mensagens de cada grupo. A proteção vem ativada.
 - Os avisos diferenciam conversa em uso, conta divergente e histórico alterado.
 
 ## 1.12.0 · Recuperação automática de históricos
 
 - Acompanhe os turnos conferidos em /topicos. Pause ou retome a leitura em segundo plano por grupo.
-- Abra /history no tópico para consultar o histórico verificado pelo Desktop, sem criar outra conversa ou gerar resumos.
+- Abra /historico no tópico para consultar o histórico verificado pelo Desktop, sem criar outra conversa ou gerar resumos.
 - O envio continua protegido até a conta do tópico confirmar a retomada da sessão original.
 
 ## 1.11.1 · Tópicos com histórico pendente
@@ -136,7 +136,7 @@
 
 ## 1.11.0 · Modelo e consumo por prompt
 
-- Escolha modelo e esforço em /model ou na guia Modelo do Windows. Fixe na conversa ou use uma vez.
+- Escolha modelo e esforço em /modelo ou na guia Modelo do Windows. Fixe na conversa ou use uma vez.
 - Acompanhe tokens no Telegram e em Consumo no Windows. Veja entrada, cache, saída e raciocínio.
 - O fixado mostra a seleção, os tokens observados em 24h e a variação semanal estimada da conta durante os envios.
 - Veja o cadeado ao lado do saldo no fixado. O botão oferece liberação no privado ou acompanhamento no tópico quando o turno terminou.

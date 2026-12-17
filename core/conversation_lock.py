@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
+from core.command_names import command_ref
 from core.desktop_rpc import DesktopError, canonical_id
 from core.usage_rpc import clean_environment
 
@@ -41,7 +42,7 @@ _UNVERIFIED = "Não foi possível confirmar a trava da conversa. Envio bloqueado
 class ConversationBusy(DesktopError):
     def __init__(self):
         super().__init__("🔒 Conversa em uso no PC. Nada enviado.\n"
-                         "Libere só esta conversa e aguarde o Codex. Use /refresh antes de confirmar de novo.")
+                         f"Libere só esta conversa e aguarde o Codex. Use {command_ref('refresh')} antes de confirmar de novo.")
 
 
 @lru_cache(maxsize=64)

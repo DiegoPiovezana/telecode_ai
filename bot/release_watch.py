@@ -7,6 +7,8 @@ import time
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.i18n import background_language
+from core.command_names import command_ref, instructions
 from bot.conversation_accounts import track
 from bot.desktop_ui import quick_keys
 from bot.selection import restore_snapshot, snapshot
@@ -20,9 +22,9 @@ from core.usage_profiles import scope_for
 logger = logging.getLogger(__name__)
 ACTIVE = ("🔔 Acompanhamento ativo\n\nVou avisar quando a conversa original estiver livre e verificada, "
           "mesmo após reiniciar o bot.\n\nAguarde a liberação pelo PC sem arquivar. "
-          "Nenhuma mensagem será reenviada.\n\nUse /refresh para conferir ou /cancelar_aviso para parar.")
+          "Nenhuma mensagem será reenviada.\n\nUse /atualizar para conferir ou /cancelar_aviso para parar.")
 STOPPED = "🔕 Acompanhamento encerrado. Nenhuma mensagem foi enviada ao Codex."
-STALE = "O vínculo ou o pedido mudou. Use /refresh."
+STALE = "O vínculo ou o pedido mudou. Use /atualizar."
 
 
 def change(service, owner, saved, *, group=None, topic=None, cancel=False, nonce=None):
@@ -35,11 +37,11 @@ def change(service, owner, saved, *, group=None, topic=None, cancel=False, nonce
     if group:
         row = group["topics"][str(topic)]
         if forums(values).get(group["chat"]) != group:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         item.update(chat=group["chat"], group=group["key"], topic=topic, version=row["version"])
     if cancel:
         if nonce and (not old or old["nonce"] != nonce):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         if old:
             save_watch(service.gate, owner, scope, key, old, None)
         return None
@@ -81,11 +83,11 @@ def hold_for_recovery(forum, owner, topic, row, message, started):
 def automatic(service, owner, saved, *, group=None, topic=None):
     """Somente após ação do usuário. Uma consulta de status nunca reativa um aviso cancelado."""
     if not saved or not saved.get("thread_id"):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if not preferences(service.gate, owner, scope_for(service.gate, owner)).get("auto_restore", True):
         return "🔕 Aviso desativado · ative a retomada em Permissões no privado."
     change(service, owner, saved, group=group, topic=topic)
-    return "🔔 Vou avisar quando estiver livre e verificada. Para parar, use /cancelar_aviso."
+    return f"🔔 Vou avisar quando estiver livre e verificada. Para parar, use {command_ref('unwatch')}."
 
 
 async def blocked(forum, owner, group, topic, row, status=None, *, cancelled=None):
@@ -93,7 +95,7 @@ async def blocked(forum, owner, group, topic, row, status=None, *, cancelled=Non
     detail = await diagnosis(row["saved"]["thread_id"], status)
     current = await forum.check(owner, group["key"])
     if current != group or forum.binding(owner, group["key"], topic, row["version"]) != row:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if cancelled and cancelled():
         return STOPPED
     notice = automatic(forum.desktop, owner, row["saved"], group=current, topic=topic)
@@ -104,18 +106,18 @@ async def private(update, context, panel, view, nonce=None, *, cancel=False):
     owner = update.effective_user.id
     service = context.bot_data["desktop"]
     if not service.route:
-        raise DesktopError("Selecione uma conta autorizada em /accounts e abra a conversa em /chats.")
+        raise DesktopError(f"Selecione uma conta autorizada em {command_ref('accounts')} e abra a conversa em {command_ref('chats')}.")
     if (not view or context.user_data.get("link") is not view
             or context.user_data.get("selected") != view.thread_id
             or view.stamp != (service.route.tag, service.session)):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     context.user_data.pop("target", None)
     saved = snapshot(service, owner, scope_for(service.gate, owner), view)
     token = change(service, owner, saved, cancel=cancel or bool(nonce), nonce=nonce)
     buttons = [("🔄 Verificar agora", ("read", view.thread_id, None, 0, view))]
     if token:
         buttons.append(("🔕 Cancelar acompanhamento", ("cancel_notify", view, token)))
-    await panel(update, context, ACTIVE if token else STOPPED, buttons)
+    await panel(update, context, instructions(ACTIVE) if token else STOPPED, buttons)
 
 
 async def group_request(forum, owner, group, topic, query, command):
@@ -127,9 +129,9 @@ async def group_request(forum, owner, group, topic, query, command):
         if cancel:
             nonce = query.data.split(":")[-1]
             if len(nonce) != 24:
-                return await query.answer(STALE)
+                return await query.answer(instructions(STALE))
         elif query.data != "topic:notify:" + row["version"]:
-            return await query.answer(STALE)
+            return await query.answer(instructions(STALE))
         await query.answer()
     previous = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
     token = change(forum.desktop, owner, row["saved"], group=group, topic=topic, cancel=cancel, nonce=nonce)
@@ -144,15 +146,15 @@ async def group_request(forum, owner, group, topic, query, command):
     keyboard = quick_keys([[("🔕 Cancelar acompanhamento", "unwatch:" + token)]], "topic") if token else None
     await forum.check(owner, group["key"])
     if forum.binding(owner, group["key"], topic, row["version"]) != row:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     from bot.desktop_ui import styled
     from bot.telegram_rich import content, send_rich
-    text = ACTIVE if token else STOPPED
+    text = instructions(ACTIVE) if token else STOPPED
     options = dict(chat_id=forum.chat, message_thread_id=None if group.get("plain") else topic, reply_markup=keyboard)
     if not await send_rich(forum.bot, content(text), protect_content=forum.protect(owner), **options):
         await forum.check(owner, group["key"])
         if forum.binding(owner, group["key"], topic, row["version"]) != row:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         await forum.bot.send_message(text=text, protect_content=forum.protect(owner), **options, **styled(text))
 
 
@@ -169,11 +171,11 @@ def require_current(forum, owner, item):
             or values.get("release_watches", {}).get(item["key"]) != item
             or project_key(forum.desktop.project) != item["project"]
             or forum.desktop.running or forum.desktop.outbox.busy()):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if "chat" in item:
         current = forums(values).get(item["chat"])
         if not matches(current, item) or current.get("migration") or current != forum.group:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
 
 
 async def inspect(app, root, owner, item):
@@ -233,7 +235,7 @@ async def inspect(app, root, owner, item):
         held = previous and previous.thread_id == tid and actions and actions[0][0] == "review_draft"
     tip = ("📝 Toque em Revisar rascunho no painel anterior se ainda estiver válido. Nada foi enviado."
            if held else "Confira o último turno e o saldo antes de enviar. " +
-           ("Use /refresh neste tópico." if topic else "Abra a conversa em /chats."))
+           (f"Use {command_ref('refresh')} neste tópico." if topic else f"Abra a conversa em {command_ref('chats')}."))
     text = f"🟢 Conversa disponível\n\n💬 {title[:90]}\n👤 {service.route.title}\n\n{tip}"
     if topic:
         from bot.desktop_panels import PAGE_TTL
@@ -291,6 +293,7 @@ async def poll(app, root, due):
         return
     root.load(owner)
     values = preferences(root.gate, owner, root.scope)
+    background_language(root.gate, root.scope, values)
     watches = values.get("release_watches", {})
     if not values.get("auto_restore", True) or not watches:
         due.clear()

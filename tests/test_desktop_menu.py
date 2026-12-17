@@ -1169,6 +1169,7 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.route.number, 1)
         self.assertIn("Prioridade de uso", self.bot.send_message.await_args.kwargs["text"])
         self.assertNotIn("/refresh", self.bot.send_message.await_args.kwargs["text"])
+        self.assertNotIn("/atualizar", self.bot.send_message.await_args.kwargs["text"])
         next_page = await self.command("Boa noite")
         self.assertIn("Enviar e receber esta resposta", self.keys(next_page))
         self.assertIn(self.service.route.title, next_page.args[0])

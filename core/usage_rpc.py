@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.command_names import command_ref
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS, clear_login, copy_login
 
@@ -124,7 +125,7 @@ def open_login(url, destination="edge"):
     if destination.startswith("private_"):
         destination = destination.removeprefix("private_")
         if default_browser() != destination:
-            raise DesktopError("O navegador padrão mudou. Abra /accounts novamente.")
+            raise DesktopError(f"O navegador padrão mudou. Abra {command_ref('accounts')} novamente.")
     normal = destination.startswith("normal_")
     destination = destination.removeprefix("normal_")
     if destination not in _BROWSERS:
@@ -134,7 +135,7 @@ def open_login(url, destination="edge"):
         flags = ("-new-window" if destination == "firefox" else "--new-window",)
     browser = _browser(relative)
     if not browser:
-        raise DesktopError("Navegador indisponível. Escolha outro em /accounts.")
+        raise DesktopError(f"Navegador indisponível. Escolha outro em {command_ref('accounts')}.")
     subprocess.Popen([str(browser), *flags, url], env=clean_environment(),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True)

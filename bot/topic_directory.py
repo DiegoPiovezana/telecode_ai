@@ -7,6 +7,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, replace
 
+from core.command_names import command_ref, instructions
 from bot.desktop_panels import PAGE_TTL, panel
 from bot.forum import STALE, TOPICS, title_forum
 from bot.topic_sync import isolated
@@ -68,7 +69,7 @@ async def recover_names(forum, owner, key):
                     if not cursor or len(pending) == len(entries):
                         break
                     if cursor in seen:
-                        raise DesktopError(STALE)
+                        raise DesktopError(instructions(STALE))
                     seen.add(cursor)
             found.update(pending)
         except (DesktopError, TimeoutError, OSError):
@@ -157,7 +158,7 @@ async def manage_link(forum, update, context, key, selection, topic, version, la
         lines.append("Para mudar a conta, confira o destino na próxima tela.")
         buttons.append(("👤 Atualizar conta", ("topics_preview", key, topic, version)))
     else:
-        lines.append("Para atualizar a conta, escolha o perfil em /accounts e abra esta conversa em /chats.")
+        lines.append(f"Para atualizar a conta, escolha o perfil em {command_ref('accounts')} e abra esta conversa em {command_ref('chats')}.")
     buttons += [("🔓 Desvincular tópico", ("topics_remove", key, topic, version)),
                 ("↩️ Voltar aos vínculos", ("topics_dir_manage", key, selection)),
                 ("↩️ Voltar à lista", ("topics_dir_list", key, selection))]

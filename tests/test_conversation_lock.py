@@ -161,7 +161,7 @@ class Handoff(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConversationBusy) as error:
             await client._request("thread/resume", {})
         self.assertNotIn("private", str(error.exception))
-        self.assertIn("/refresh", str(error.exception))
+        self.assertIn("/atualizar", str(error.exception))
 
     async def test_proxy_rejects_only_same_id_across_pages(self):
         proxy, rpc = MagicMock(), MagicMock(bound=None)

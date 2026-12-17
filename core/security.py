@@ -5,6 +5,7 @@ import time
 from contextlib import closing
 from datetime import datetime
 
+from core.command_names import command_ref
 from config import DATA_DIR
 from core.desktop_rpc import DesktopError
 
@@ -88,7 +89,7 @@ class Policy:
                  "\nCópia e prévias seguem suas permissões.")
         if self.audit:
             text += "\n\n🖥 No Windows, abra Segurança para consultar acessos, bloquear ou alterar o nível."
-        text += "\n\n⚠️ /lock revoga o pareamento. Para voltar, será preciso parear no PC."
+        text += f"\n\n⚠️ {command_ref('lock')} revoga o pareamento. Para voltar, será preciso parear no PC."
         return text
 
 

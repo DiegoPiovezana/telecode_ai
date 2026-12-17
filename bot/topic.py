@@ -8,6 +8,7 @@ import time
 from telegram import ReplyParameters
 from telegram.error import BadRequest
 
+from core.command_names import command_ref, instructions
 from bot.conversation_accounts import track
 from bot.desktop_panels import PAGE_TTL
 from bot.limit_cards import limit_card
@@ -55,7 +56,7 @@ class Topic:
                 or not self.service.desktop_mode and row.get("native_topic") != self.service.native_topic
                 or row["saved"] != self.saved
                 or snapshot(self.service, self.owner, self.scope, self.view) != self.saved):
-            raise DesktopError("Vínculo alterado. Confira /topicos.")
+            raise DesktopError(f"Vínculo alterado. Confira {command_ref('topics')}.")
         return row
 
     async def guard(self):
@@ -220,7 +221,7 @@ class Topic:
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
         if self.service.desktop_mode:
-            text = "🖥 Integrado ao Desktop · /modo\n" + text
+            text = f"🖥 Integrado ao Desktop · {command_ref('mode')}\n" + text
         if self.view.availability == "busy":
             from core.lock_diagnostics import diagnosis
             text += "\n\n" + await diagnosis(self.tid, self.view.status)
@@ -240,7 +241,7 @@ class Topic:
     async def answer(self, answer):
         pages = iter(body_pages([("Codex", answer)], 3200))
         body = next(pages)
-        suffix = "\n\nUse /refresh para ler as demais partes." if next(pages, None) else ""
+        suffix = f"\n\nUse {command_ref('refresh')} para ler as demais partes." if next(pages, None) else ""
         await self.post(body.text + suffix, body=body)
 
     def clear(self):
@@ -258,13 +259,13 @@ class Topic:
                 result = await self.service.replacement(self.owner, expected, priority=not exhausted,
                                                         exhausted=exhausted, after_reply=after_reply)
         except TimeoutError:
-            raise DesktopError("Tempo esgotado ao verificar a prioridade. Confira /usage e /refresh.") from None
+            raise DesktopError(f"Tempo esgotado ao verificar a prioridade. Confira {command_ref('usage')} e {command_ref('refresh')}.") from None
         if not result:
             return self
         route, view, name, balances, _ = result
         await self.guard()
         if self.pending or self.view != expected or self.watching or self.interaction != interaction:
-            raise DesktopError("Conversa alterada. Use /refresh.")
+            raise DesktopError(f"Conversa alterada. Use {command_ref('refresh')}.")
         probe = self.service.topic_session(None)
         probe.route, probe.session = route, view.stamp[1]
         saved = snapshot(probe, self.owner, self.scope, view)
@@ -385,7 +386,7 @@ class Topic:
             heading = result_heading(state, answer)
             note = delivery.report(route.title)
             if state != "completed" or not answer:
-                note += "\n" + STATUS[state]
+                note += "\n" + instructions(STATUS[state])
             else:
                 note += "\n🟢 Digite a próxima mensagem para revisar."
             try:
@@ -420,7 +421,7 @@ class Topic:
                     logger.warning("Não foi possível encerrar o indicador de execução do tópico.")
             if self.scope == self.forum.scope:
                 await self.forum.private(self.owner,
-                    f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e /refresh antes de repetir o pedido.")
+                    f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e {command_ref('refresh')} antes de repetir o pedido.")
 
     async def watch_release(self):
         from bot.topic_release import assist_keys
@@ -455,10 +456,10 @@ class Topic:
             elif self.view.availability == "busy":
                 await self.post(await self.blocked(watching=True))
             else:
-                await self.post("⚪ Envio indisponível. Confira /status e tente /refresh após a conclusão da tarefa.")
+                await self.post(f"⚪ Envio indisponível. Confira /status e tente {command_ref('refresh')} após a conclusão da tarefa.")
         except DesktopError as exc:
             from core.conversation_release import LINKED, ACTIVE
-            if str(exc) in (LINKED, ACTIVE) and not self.stop_short_watch:
+            if str(exc) in (LINKED, instructions(ACTIVE)) and not self.stop_short_watch:
                 return await self.post(str(exc) + "\n\n" + await self.blocked(watching=True))
             await self.post(f"🔒 Liberação interrompida\n\n{exc}\n\nNão arquive agora. Confira /status.")
         finally:
@@ -476,7 +477,7 @@ class Topic:
                 await query.answer()
                 from bot.prompt_panel import selector
                 return await selector(context, self.owner, self, menu[3][int(index)][1])
-            return await query.answer("Use /model novamente.")
+            return await query.answer(f"Use {command_ref('model')} novamente.")
         pinned = mid == self.validate()["pin"]
         if pinned and data == "topic:watch":
             if self.watching:
@@ -543,7 +544,7 @@ class Topic:
                 if key in ("status", "latest"):
                     return await (self.status() if key == "status" else self.show())
                 return
-        await query.answer("Botão expirado ou mensagem alterada. Use /refresh.", show_alert=True)
+        await query.answer(f"Botão expirado ou mensagem alterada. Use {command_ref('refresh')}.", show_alert=True)
 
     async def handle(self, context, message, query, command):
         started = time.monotonic()

@@ -9,6 +9,7 @@ from collections import deque
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel
 from core import security
 from core.consumption import risk_notice
@@ -45,7 +46,7 @@ NEXT_STEP = {
     "interrupted": "Confira até onde o Codex avançou antes de continuar.",
     "blocked": "Revise no PC o que impede a conclusão do objetivo.",
     "budget": "Confira o orçamento de tokens do objetivo no PC.",
-    "usage": "Consulte os saldos e as renovações em /usage.",
+    "usage": "Consulte os saldos e as renovações em /limites.",
     "context": "Confira o histórico no PC antes de continuar.",
     "approval": "Revise a ação no Codex Desktop antes de aprovar.",
     "question": "Abra o Codex Desktop para responder à pergunta.",
@@ -55,7 +56,7 @@ BALANCE = {
     "recovered": "🟢 Cota disponível novamente",
     "weekly": "🔴 Limite semanal esgotado",
     "short": "🟠 Limite de 5h esgotado",
-    "error": "⚠️ Falha ao consultar limites. Confira a sessão em /accounts.",
+    "error": "⚠️ Falha ao consultar limites. Confira a sessão em /contas.",
 }
 
 
@@ -78,7 +79,7 @@ def conversation_alert(item, event, project, preview=""):
     if preview and event in ("completed", "goal_done"):
         blocks.append("📝 Prévia da resposta\n" + preview)
     elif event in NEXT_STEP:
-        blocks.append(NEXT_STEP[event])
+        blocks.append(instructions(NEXT_STEP[event]))
     blocks.append("📁 " + project.name[:60])
     return "\n\n".join(blocks)
 
@@ -93,7 +94,7 @@ async def _reader(service, owner, tag, routes):
         probe = Desktop(service.project, gate=service.gate, connector=service.connector, outbox=service.outbox)
         current = await probe.accounts(owner)
         if current.active != tag:
-            raise DesktopError("A sessão original não está acessível. Confira /accounts.")
+            raise DesktopError(f"A sessão original não está acessível. Confira {command_ref('accounts')}.")
         await probe.select(owner, current)
     return probe
 
@@ -112,7 +113,7 @@ async def open_alert(update, context, panel, token, cursor=None, index=0):
     allowed = set(tags) | {row.tag for row in routes if row.granted}
     tag = next((t for t in allowed if hmac.compare_digest(token, link(service, owner, scope, tid, t))), None)
     if not tag or not permitted(service, owner, scope, tag):
-        raise DesktopError("Alerta desativado ou acesso alterado. Confira /accounts.")
+        raise DesktopError(f"Alerta desativado ou acesso alterado. Confira {command_ref('accounts')}.")
     probe = await _reader(service, owner, tag, routes)
     view, title, content, older = await probe.history(owner, tid, cursor, structured=True)
     if view.thread_id != tid or view.stamp[0] != tag or not permitted(service, owner, scope, tag):
@@ -170,6 +171,8 @@ class Alerts:
         if owner:
             scope = scope_for(gate, owner)
             if alerts_enabled(gate, owner, scope):
+                from bot.i18n import select_language
+                select_language(gate, owner, scope=scope)
                 return owner, scope
 
     def enqueue(self, tag, event, item):
@@ -375,7 +378,7 @@ class Alerts:
             notify("CAPACITY")
         five, week = (pct(row[0]) for row in result["bars"])
         text = (f"🔋 Capacidade baixa · alerta de {threshold}%\n\nUsável no projeto\n"
-                f"⏳ 5h · {five}\n📆 Semanal · {week}\n\nConfira /usage.")
+                f"⏳ 5h · {five}\n📆 Semanal · {week}\n\nConfira {command_ref('usage')}.")
         try:
             await send_panel(self.app.bot, text, chat_id=owner,
                              protect_content=not copy_allowed(service.gate, owner))
@@ -452,7 +455,7 @@ class Alerts:
                 notify = event in ("risk", "recovered") and risk_notice(service.gate, owner, scope, tag, status)
                 if event == "risk" and not notify:
                     continue
-                heading = "🎯 Risco de sobrar saldo semanal" if event == "risk" else BALANCE[event]
+                heading = "🎯 Risco de sobrar saldo semanal" if event == "risk" else instructions(BALANCE[event])
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
                 if notify:
                     due = renewal(status.target, time.time()) if status.target > time.time() else "já vencido"

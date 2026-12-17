@@ -106,7 +106,7 @@
           </StackPanel>
           <StackPanel Name="Project">
             <TextBlock Style="{StaticResource Heading}" Text="Defina o acesso ao Codex"/>
-            <TextBlock Style="{StaticResource Note}" Text="O bot ficará restrito à pasta escolhida. Autorize cada conta de envio em /accounts, com confirmação no computador."/>
+            <TextBlock Style="{StaticResource Note}" Text="O bot ficará restrito à pasta escolhida. Autorize cada conta de envio em /contas, com confirmação no computador."/>
             <Border Style="{StaticResource Card}">
               <StackPanel>
                 <TextBlock Text="Pasta do projeto" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -402,7 +402,7 @@
             <Border Style="{StaticResource Card}">
               <StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="Próximos passos no chat privado"/>
-                <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,6,0,0" Text="/accounts   Conecte suas contas e autorize o projeto.&#10;/chats          Escolha uma conversa original do PC.&#10;/topicos      Vincule o grupo privado e crie tópicos."/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,6,0,0" Text="/contas · Conecte suas contas e autorize o projeto.&#10;/conversas · Escolha uma conversa original do PC.&#10;/topicos · Vincule o grupo privado e crie tópicos."/>
               </StackPanel>
             </Border>
             <WrapPanel>

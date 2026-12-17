@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from core.command_names import command_ref
 from config import Config
 from core.access_key import AccessGate
 from core.desktop_outbox import Outbox
@@ -119,7 +120,7 @@ class Desktop:
         async with self._lock:
             current = await self.accounts(user_id)
             if current != expected or not current.number:
-                raise DesktopError("Login ou workspace alterado. Verifique /accounts novamente.")
+                raise DesktopError(f"Login ou workspace alterado. Verifique {command_ref('accounts')} novamente.")
             if self.outbox.busy() and not self.outbox.owned_by(current.active):
                 raise DesktopError("Há um envio pendente. Volte à conta anterior e consulte /status primeiro.")
             self.selected = current.stamp
@@ -132,7 +133,7 @@ class Desktop:
         if self.selected is None and current.number == 1:
             self.selected = current.stamp
         if not current.number or current.stamp != self.selected:
-            raise DesktopError("Conta diferente. Confirme a seleção em /accounts antes de abrir a conversa.")
+            raise DesktopError(f"Conta diferente. Confirme a seleção em {command_ref('accounts')} antes de abrir a conversa.")
         return current
 
     @asynccontextmanager
@@ -230,7 +231,7 @@ class Desktop:
                 return thread, EmptyTopic(status="completed", itemsView="full", items=[]), None
             raise DesktopError("Não há turnos disponíveis nesta página.")
         if getattr(rpc, "empty_origin", None) == thread_id:
-            raise DesktopError("A conversa recebeu uma mensagem. Use /refresh.")
+            raise DesktopError(f"A conversa recebeu uma mensagem. Use {command_ref('refresh')}.")
         return thread, page["data"][0], page.get("nextCursor")
 
     async def _latest_view(self, rpc, thread, view):

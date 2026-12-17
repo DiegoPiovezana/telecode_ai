@@ -8,7 +8,8 @@ from dataclasses import replace
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
-from bot.i18n import aliases, canonical, locale, preference, help_text
+from core.command_names import command_ref, instructions
+from bot.i18n import select_language, aliases, canonical, locale, preference, help_text
 from bot.language import language_panel
 from bot.activity_icons import result_heading
 from bot.access import authorize
@@ -135,9 +136,9 @@ async def show_privacy(update, context, section=None):
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
                 "A cópia libera também o encaminhamento de todos os painéis privados, inclusive e-mails "
-                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado."
-                "\n\nCada grupo tem sua própria permissão de cópia em /topicos.\n\n"
-                "Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
+                f"em {command_ref('accounts')} e na edição de apelidos, alertas, confirmações e o fixado."
+                f"\n\nCada grupo tem sua própria permissão de cópia em {command_ref('topics')}.\n\n"
+                f"Mensagens antigas não mudam. Reabra o painel ou use {command_ref('refresh')}.",
                 buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
 
 
@@ -239,7 +240,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
             if service.route:
                 buttons.append(("🔔 Avisar quando livre", ("notify_pc", revision)))
         elif revision.availability != "available":
-            mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
+            mode = f"⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use {command_ref('refresh')}."
         elif choose_account:
             mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
         elif revision.method == "turn/start":
@@ -373,7 +374,7 @@ STATUS = {
     "running": "O Codex está respondendo.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
     "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
-    "completed": "Resposta recebida. Use /refresh para abrir o turno completo.",
+    "completed": "Resposta recebida. Use /atualizar para abrir o turno completo.",
     "interrupted": "Turno interrompido. Confira o PC.",
     "failed": "O turno falhou. Confira o PC antes de tentar de novo.",
 }
@@ -412,7 +413,7 @@ async def show_status(update, context, tid):
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(STATUS[state])}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
             from core.prompt_usage import pin_detail
@@ -422,7 +423,7 @@ async def show_status(update, context, tid):
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
             header += "\n\n" + cached[3] + " · última consulta"
         else:
-            header += "\n\n📊 Saldo geral · consulte /usage"
+            header += f"\n\n📊 Saldo geral · consulte {command_ref('usage')}"
         balances = limits.remaining if limits else (None, None)
         if target:
             await recheck_pin(context, owner, target)
@@ -465,10 +466,10 @@ async def show_status(update, context, tid):
 
 def result_text(state, answer, *, limit=3300):
     if not answer:
-        return result_heading(state, answer) + "\n\n" + STATUS[state], None
+        return result_heading(state, answer) + "\n\n" + instructions(STATUS[state]), None
     parts = body_pages([("Codex", answer)], limit)
     first = next(parts)
-    suffix = "\n\nUse /refresh para ler as demais partes." if next(parts, None) else ""
+    suffix = f"\n\nUse {command_ref('refresh')} para ler as demais partes." if next(parts, None) else ""
     return first.text + suffix, first
 
 
@@ -496,7 +497,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                         report = delivery.report(used) if delivery else ""
                         if (delivery or meter) and body is None:
                             text, body = receipt(meter, result_heading(state, answer),
-                                                 "\n".join(filter(None, (report, STATUS[state]))))
+                                                 "\n".join(filter(None, (report, instructions(STATUS[state])))))
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
                             return
                         if (delivery or (meter and (meter.live or meter.previous))) and body is not None:
@@ -506,7 +507,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             try:
                                 if protect == bool(getattr(message, "has_protected_content", None)):
                                     heading = result_heading(state, answer)
-                                    note = STATUS[state] if state != "completed" else ""
+                                    note = instructions(STATUS[state]) if state != "completed" else ""
                                     if delivery and state == "completed":
                                         note = "🟢 Digite a próxima mensagem para revisar."
                                     end_text, end_body = receipt(meter, heading, "\n".join(filter(None, (report, note))))
@@ -527,7 +528,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             if not await reply_rich(message, rich_content(text, body), False):
                                 await message.reply_text(text, protect_content=False, **styled(text, body=body))
                             if not getattr(message, "has_protected_content", None):
-                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.",
+                                await edit(message, f"✅ Resposta recebida\n\nUse {command_ref('refresh')} para rever o turno completo.",
                                            gate=service.gate, owner=user_id)
                         else:
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
@@ -588,6 +589,7 @@ async def dispatch(update, context):
     context.bot_data["interaction"] = object()
     query = update.callback_query
     user_id = update.effective_user.id
+    select_language(context.bot_data["desktop"].gate, user_id, update.effective_user)
     if query:
         context.user_data.pop("topic_search", None)
     if query and query.data == "nav:capacity":
@@ -677,7 +679,7 @@ async def dispatch(update, context):
             index = args[0] if args else 0
             title, body = releases[index].strip().split("\n", 1)
             badge = "✨ Última versão" if not index else "📖 Histórico"
-            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + body.strip().replace("- ", "• ").replace("\n", "\n\n")
+            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + instructions(body.strip()).replace("- ", "• ").replace("\n", "\n\n")
             buttons = [(label, ("changes", i)) for label, i in
                        (("⬅️ Mais recente", index-1), ("Anterior ➡️", index+1)) if 0 <= i < len(releases)]
             return await panel(update, context, text, buttons + [HOME])
@@ -841,7 +843,7 @@ async def dispatch(update, context):
             context.user_data.clear()
             context.user_data.update(active_name=name, selected=revision.thread_id, link=revision)
             client_id = await service.send(user_id, revision, text)
-            notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
+            notice = f"Mensagem aceita na fila da conversa original. Use /status ou {command_ref('refresh')} para consultar."
             if action == "send_reply":
                 notice += "\nAguardando esta resposta por até 2 min 30 s."
             message = await panel(update, context, notice, [("Consultar envio", ("status", revision.thread_id))])

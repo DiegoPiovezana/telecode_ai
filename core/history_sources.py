@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from core.command_names import command_ref
 from core.desktop_rpc import DesktopError, canonical_id
 
 ERROR = "Não foi possível confirmar a integridade dos arquivos de origem. Envio bloqueado."
@@ -41,7 +42,7 @@ def find(root, uid):
                   for p in (root / folder).glob(prefix + "rollout-*" + uid + ".jsonl*")
                   if p.name.endswith((uid + ".jsonl", uid + ".jsonl.zst"))]
     if not candidates:
-        raise SourceError("Falta um arquivo de origem. Aguarde a sincronização e use /refresh.")
+        raise SourceError(f"Falta um arquivo de origem. Aguarde a sincronização e use {command_ref('refresh')}.")
     if len(candidates) != 1:
         raise SourceError("Há mais de um arquivo para a mesma origem. Envio bloqueado.")
     path = candidates[0]
@@ -126,7 +127,7 @@ def expose(stack, home, root, target, tid, project):
         if not own_segment and writer_in_use(data["id"]):
             proof = (root, project, path, uid, data["id"], data.get("session_id"))
             if data["id"] == tid or not predecessor(*proof):
-                raise SourceError("O PC está usando uma origem do histórico. Aguarde a liberação ou use /acompanhar.")
+                raise SourceError(f"O PC está usando uma origem do histórico. Aguarde a liberação ou use {command_ref('watch')}.")
             links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
         if home is None:

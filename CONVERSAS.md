@@ -4,31 +4,31 @@
 
 ## Primeiro acesso
 
-1. No chat privado do bot, abra `/accounts`. Se a conta não estiver listada, toque em **➕ Adicionar conta** e conclua o [login local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Em [Apelidos](COMANDOS.md#apelidos), escolha o nome que substituirá **Conta N** nas telas do Telegram.
+1. No chat privado do bot, abra `/contas`. Se a conta não estiver listada, toque em **➕ Adicionar conta** e conclua o [login local](COMANDOS.md#adicionar-uma-conta-a-partir-do-telegram). Em [Apelidos](COMANDOS.md#apelidos), escolha o nome que substituirá **Conta N** nas telas do Telegram.
 2. Toque em **Autorizar Conta N no PC**. No computador, confira a máscara, o tipo de espaço e o caminho do projeto. Só aceite se puder compartilhar o conteúdo das conversas desse projeto com o espaço escolhido. A pergunta do Windows expira em 90 segundos.
-3. Volte a `/accounts` e toque em **Usar Conta N**. O ✅ passa a indicar a conta de execução do Telegram. O nome da conta do servidor local de leitura e a conta da janela do Desktop podem ser diferentes.
-4. Abra `/chats` e escolha a conversa pelo título. Se você já a tinha selecionado, **Verificar conversa original** confere o ID, a árvore da sessão e o provedor. Se a conversa não aparecer, confira o projeto e a conta original.
+3. Volte a `/contas` e toque em **Usar Conta N**. O ✅ passa a indicar a conta de execução do Telegram. O nome da conta do servidor local de leitura e a conta da janela do Desktop podem ser diferentes.
+4. Abra `/conversas` e escolha a conversa pelo título. Se você já a tinha selecionado, **Verificar conversa original** confere o ID, a árvore da sessão e o provedor. Se a conversa não aparecer, confira o projeto e a conta original.
 
 ## Como continuar a conversa aberta
 
-Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que abriu o histórico. Para enviar, toque em **Escolher conta de envio**. Se aparecer **Autorizar Conta N no PC**, conclua a autorização e abra `/accounts` novamente. Toque em **Usar Conta N** e depois em **Verificar conversa original**. Confira o título da conversa e a linha **Envio** com a conta e o tipo de espaço escolhidos.
+Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que abriu o histórico. Para enviar, toque em **Escolher conta de envio**. Se aparecer **Autorizar Conta N no PC**, conclua a autorização e abra `/contas` novamente. Toque em **Usar Conta N** e depois em **Verificar conversa original**. Confira o título da conversa e a linha **Envio** com a conta e o tipo de espaço escolhidos.
 
 | Indicador no último turno | Próximo passo |
 | --- | --- |
 | 🟢 Disponível | A conversa estava livre na consulta. Com **Envio** e a conta correta, digite a mensagem no chat privado do bot e confirme o destino. |
 | 🔒 Em uso no PC | Termine o turno e saia dessa conversa no cliente que a mantém aberta. Toque em **Atualizar disponibilidade**. Se a trava continuar, use [🔓 Liberar conversa do PC](#liberar-conversa-do-pc). |
-| ⚪ Disponibilidade não confirmada | A leitura continua disponível. Confira o estado e o histórico original no PC e use `/refresh` antes de digitar. |
+| ⚪ Disponibilidade não confirmada | A leitura continua disponível. Confira o estado e o histórico original no PC e use `/atualizar` antes de digitar. |
 
 O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
 
 ## Modo integrado ao Desktop
 
-O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, escolha a conta fixa do tópico em **/account**, abra **/modo** no mesmo tópico e toque em **Confirmar integração** em até dois minutos. Em um grupo sem tópicos, use os comandos no grupo vinculado. Para sair, use **/modo → Voltar ao isolado**. A mudança vale só para esse vínculo e invalida confirmações anteriores. Os avisos persistentes permanecem ativos.
+O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, escolha a conta fixa do tópico em **/conta**, abra **/modo** no mesmo tópico e toque em **Confirmar integração** em até dois minutos. Em um grupo sem tópicos, use os comandos no grupo vinculado. Para sair, use **/modo → Voltar ao isolado**. A mudança vale só para esse vínculo e invalida confirmações anteriores. Os avisos persistentes permanecem ativos.
 
 - O perfil local é o que o servidor do Codex no Windows consegue confirmar. Pode divergir da seleção visível na janela. O login local e o login separado autorizado devem identificar o mesmo usuário e espaço. O bot não troca a conta no PC. Se o login local mudar, volte ao isolado e faça uma nova confirmação.
 - A integração usa um processo do Codex iniciado em segundo plano no perfil local para retomar o ID original. Cada envio exige confirmação no Telegram. O Telecode confere conta, projeto, permissões, último turno, arquivos de origem, fila e exclusividade da escrita. O terminal continua desativado. Use o modo isolado para voltar à troca automática de contas.
-- **A trava continua valendo.** A janela pode manter uma conversa ociosa carregada. A fila compartilhada não permite exigir que a conta e o último turno continuem os mesmos ao executar. Por isso o Telecode não deposita pedidos nessa fila. Use **/acompanhar**, aguarde o aviso, confira **/refresh** e só então envie o pedido. A validação de históricos recuperados continua obrigatória.
-- O fluxo não depende de cliques ou de uma janela desbloqueada. Com o Windows bloqueado, mantenha a sessão iniciada, o PC acordado e conectado, o bot ativo e os logins válidos. O bloqueio do Telecode em **/lock** continua valendo. Se uma etapa exigir confirmação local ou novo login, aguarde o acesso ao computador.
+- **A trava continua valendo.** A janela pode manter uma conversa ociosa carregada. A fila compartilhada não permite exigir que a conta e o último turno continuem os mesmos ao executar. Por isso o Telecode não deposita pedidos nessa fila. Use **/acompanhar**, aguarde o aviso, confira **/atualizar** e só então envie o pedido. A validação de históricos recuperados continua obrigatória.
+- O fluxo não depende de cliques ou de uma janela desbloqueada. Com o Windows bloqueado, mantenha a sessão iniciada, o PC acordado e conectado, o bot ativo e os logins válidos. O bloqueio do Telecode em **/desparear** continua valendo. Se uma etapa exigir confirmação local ou novo login, aguarde o acesso ao computador.
 
 ## Liberar conversa do PC
 
@@ -58,8 +58,8 @@ No privado, selecione a conta autorizada e abra a conversa. No grupo, entre no t
 - Pode mudar de conversa no Telegram e reiniciar o Telecode AI. O pedido fica nas preferências assinadas do pareamento, sem textos, rascunhos, títulos ou autorização de envio. Cada tópico é independente do privado.
 - Com o bot em execução, o Windows é consultado periodicamente. Com a trava ativa, a nova consulta ocorre em cerca de 12 segundos, sem abrir uma sessão do Codex por tentativa. Com mais conversas, envios ou indisponibilidade do servidor, a espera pode ser maior.
 - Quando a trava desaparece, o bot confere a conta, a sessão, o projeto, a árvore original, o turno mais recente e a fila. Em tópicos recuperados, também exige a verificação do histórico pelo conector nativo. Mantenha o espaço correto selecionado no Desktop. Uma mudança no histórico pode exigir nova auditoria.
-- A confirmação de disponibilidade atualiza o fixado da conversa ativa e envia o aviso no destino que pediu o acompanhamento. Se estiver em outra conversa no privado, abra a original em **/chats**. Revise o saldo e o último turno. O bot nunca envia o texto anterior automaticamente. A disponibilidade é momentânea e o envio continua exigindo confirmação.
-- Use **/refresh** para consultar, **/cancelar_aviso** na mesma conversa para parar ou desative a retomada para remover todos os pedidos. Se trocar o vínculo ou a conta no tópico, peça o acompanhamento novamente.
+- A confirmação de disponibilidade atualiza o fixado da conversa ativa e envia o aviso no destino que pediu o acompanhamento. Se estiver em outra conversa no privado, abra a original em **/conversas**. Revise o saldo e o último turno. O bot nunca envia o texto anterior automaticamente. A disponibilidade é momentânea e o envio continua exigindo confirmação.
+- Use **/atualizar** para consultar, **/cancelar_aviso** na mesma conversa para parar ou desative a retomada para remover todos os pedidos. Se trocar o vínculo ou a conta no tópico, peça o acompanhamento novamente.
 
 O acompanhamento continua enquanto o Desktop mantém a trava. Não há prazo para o PC liberar a sessão. O bot não interrompe tarefas nem arquiva, desarquiva ou remove travas nesse modo. Para a alternativa com intervenção no PC, siga as instruções abaixo.
 
@@ -76,23 +76,23 @@ A confirmação vale uma vez e só no grupo, tópico, mensagem e vínculo de ori
 
 ### No privado
 
-Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/accounts` e abra a conversa desejada em `/chats`. Se o último turno estiver concluído e o Windows confirmar a trava, envie `/liberar` ou toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
+Deixe o Desktop e o VS Code abertos nas outras conversas. Escolha a conta de envio em `/contas` e abra a conversa desejada em `/conversas`. Se o último turno estiver concluído e o Windows confirmar a trava, envie `/liberar` ou toque em **🔓 Liberar conversa do PC**. Se houver um envio em acompanhamento, consulte `/status` antes.
 
 1. Confira o projeto, a conversa e a conta. Toque em **Confirmar e acompanhar** em até 60 segundos. **Cancelar** volta ao histórico.
 2. Aguarde até 2 minutos no mesmo painel ou toque em **Verificar agora**. Se o PC soltar a trava, o bot confere o histórico e mostra **🟢 Disponível**. Toque em **Continuar conversa original** e confira a linha **Envio** antes de escrever. Nada é enviado automaticamente.
 3. Se a trava persistir, toque em **Trava persistente · liberar no PC**. Você pode escolher essa opção já na primeira confirmação. Essa opção exige uma conta autorizada para o projeto. Aguarde a tela **Liberação assistida** antes de arquivar, pois o bot precisa registrar a identidade do arquivo original enquanto a conversa ainda está visível.
 4. No Desktop, confira novamente se é a conversa certa e se está ociosa. Se houver título ambíguo, tarefa, terminal ativo, mensagem na fila, automação ou conversa vinculada, cancele. O [Codex pode arquivar conversas filhas junto com a principal](https://learn.chatgpt.com/docs/app-server#archive-a-thread). Se estiver tudo livre, abra o menu da conversa e escolha **Arquivar**. A posição na barra lateral pode mudar.
-5. No mesmo painel do Telegram, toque em **Já arquivei · confirmar restauração** em até 3 minutos. O bot confere a conversa arquivada, solicita ao servidor local a restauração daquele ID e verifica a integridade de novo. Só prossiga com **🟢 Disponível**. Se aparecer outra trava, aguarde e use `/refresh`.
+5. No mesmo painel do Telegram, toque em **Já arquivei · confirmar restauração** em até 3 minutos. O bot confere a conversa arquivada, solicita ao servidor local a restauração daquele ID e verifica a integridade de novo. Só prossiga com **🟢 Disponível**. Se aparecer outra trava, aguarde e use `/atualizar`.
 
 ### Segurança e confirmação
 
-**Se o painel expirar, o bot reiniciar ou a confirmação falhar**, confira a lista de conversas e as arquivadas no PC. Se a original continuar arquivada, desarquive-a pelo Desktop. Volte por `/chats` e confira o último turno. Não repita o arquivamento para recuperar uma confirmação perdida.
+**Se o painel expirar, o bot reiniciar ou a confirmação falhar**, confira a lista de conversas e as arquivadas no PC. Se a original continuar arquivada, desarquive-a pelo Desktop. Volte por `/conversas` e confira o último turno. Não repita o arquivamento para recuperar uma confirmação perdida.
 
 O [cancelamento de inscrição do App Server](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread) vale para a conexão que fez o pedido. Os 60 segundos de inatividade padrão contam depois que a última conexão sai da conversa. Trocar de aba pode deixar o Desktop inscrito. Outro processo não consegue retirar essa inscrição com segurança. O bot nunca arquiva por conta própria, encerra aplicativos ou remove arquivos de trava. O PC é necessário quando o cliente mantém a conversa carregada.
 
 ### O que o bot confere
 
-O pedido existe em memória e vale para o proprietário pareado, o painel, o projeto, a conta, a sessão e o último turno selecionado. A confirmação é de uso único. Abrir outra conversa ou usar `/lock` invalida o pedido. O bot verifica a fila, o objetivo, os vínculos de criação e anexos registrados no índice nativo, os recibos de envio e a trava do Windows. O estado de terminais e tarefas em outro cliente exige conferência no PC.
+O pedido existe em memória e vale para o proprietário pareado, o painel, o projeto, a conta, a sessão e o último turno selecionado. A confirmação é de uso único. Abrir outra conversa ou usar `/desparear` invalida o pedido. O bot verifica a fila, o objetivo, os vínculos de criação e anexos registrados no índice nativo, os recibos de envio e a trava do Windows. O estado de terminais e tarefas em outro cliente exige conferência no PC.
 
 A verificação compara o ID da conversa, a sessão, o provedor, o último turno, o caminho, a identidade do arquivo, o tamanho e o SHA-256 do conteúdo. A restauração pode atualizar os horários do arquivo e da conversa. O bot preserva as demais verificações e recusa dados ausentes ou incompatíveis. Os índices do Codex são consultados em modo de leitura. Somente o servidor local original pode receber `thread/unarchive`. O bot não copia, reescreve nem resume o histórico.
 
@@ -102,7 +102,7 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 2. Abra o último turno da conversa. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
 3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
 4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
-5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/refresh** se quiser reler o último turno.
+5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/atualizar** se quiser reler o último turno.
 
 ### Rascunho e troca automática
 
@@ -111,28 +111,28 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 - O bot mantém só o rascunho atual em memória por até dez minutos desde a digitação. Revisões não renovam o prazo. Cancelar, abrir outro painel, escrever outro pedido, trocar de vínculo ou reiniciar pode descartar o texto. No grupo, a mensagem de origem deve continuar íntegra no mesmo tópico.
 - Se a entrega ficou incerta, consulte **/status** antes de repetir. O bot não reenvia sozinho. A conversa original permanece no Codex com as mesmas verificações de acesso e de bloqueio.
 
-Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. A troca por limite ou prioridade depende do modo escolhido e de uma conta autorizada para o projeto. Uma recusa do Codex ou uma sessão expirada não autoriza repetir o envio.
+Para alternar, termine o envio anterior, escolha outra conta autorizada em `/contas` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. A troca por limite ou prioridade depende do modo escolhido e de uma conta autorizada para o projeto. Uma recusa do Codex ou uma sessão expirada não autoriza repetir o envio.
 
 ## Permissões
 
 | Ação | Efeito |
 | --- | --- |
-| Cadastrar pelo `/accounts` | Cria um perfil para cotas. Não habilita envios. |
-| Autorizar no PC pelo `/accounts` | Permite usar o perfil nas conversas da pasta indicada. Outra pasta exige nova confirmação. |
+| Cadastrar pelo `/contas` | Cria um perfil para cotas. Não habilita envios. |
+| Autorizar no PC pelo `/contas` | Permite usar o perfil nas conversas da pasta indicada. Outra pasta exige nova confirmação. |
 | Escolher a conta | Vale até mudar de conta, revogar ou ativar a [prioridade por conversa](COMANDOS.md#prioridade-por-conversa) ou ocorrer uma [troca automática por limite](COMANDOS.md#troca-automática-por-limite) habilitada por você. A [retomada automática](COMANDOS.md#retomada-automática) exige nova verificação a cada reinício. |
 | **Permissões do projeto** → **Revogar** | Retira a autorização do perfil para esse projeto após a confirmação no PC, mantendo a consulta de limites. |
 | Reconectar um perfil | Substitui a sessão de limites daquele usuário e espaço. Autorize conversas de novo. |
-| `/lock` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
+| `/desparear` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
 
 Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chaves, segredos ou material que não possa circular no espaço de destino. O login usa o cofre do Windows. A confirmação local é independente da aprovação de cada mensagem.
 
 ## Recuperação
 
-- **Conversa em uso** — nada foi enviado. Libere a conversa nos clientes que ainda a mantêm carregada e aguarde. Toque em **Atualizar conversa** ou use `/refresh`, confira o último turno e envie o texto de novo. Para continuar em outro assunto, toque em **Escolher outra conversa**. O bot não desconecta outros clientes nem repete a confirmação.
-- **Versão ou trava não confirmada** — os envios ficam bloqueados até a verificação da instalação no PC. A consulta do histórico continua disponível. Não apague arquivos de trava nem crie vínculos manualmente. Se um perfil antigo tiver sua própria pasta de travas, o bot a preserva. Depois de concluir as operações, reconecte o perfil e autorize o novo cadastro em `/accounts`.
+- **Conversa em uso** — nada foi enviado. Libere a conversa nos clientes que ainda a mantêm carregada e aguarde. Toque em **Atualizar conversa** ou use `/atualizar`, confira o último turno e envie o texto de novo. Para continuar em outro assunto, toque em **Escolher outra conversa**. O bot não desconecta outros clientes nem repete a confirmação.
+- **Versão ou trava não confirmada** — os envios ficam bloqueados até a verificação da instalação no PC. A consulta do histórico continua disponível. Não apague arquivos de trava nem crie vínculos manualmente. Se um perfil antigo tiver sua própria pasta de travas, o bot a preserva. Depois de concluir as operações, reconecte o perfil e autorize o novo cadastro em `/contas`.
 - **Outra sessão, projeto, provedor ou histórico incompatível** — o envio é recusado. Confira a pasta autorizada e volte ao perfil original. O bot não cria uma cópia para contornar a recusa.
 - **Sem confirmação do envio** — não repita o texto. Use `/status`. Se a retomada estiver desativada ou falhar, selecione a mesma conta e a mesma conversa para consultar o recibo. Se o resultado continuar incerto, confira o turno original antes de encerrar o recibo no botão de revisão.
-- **Saldo insuficiente ou sessão inválida** — consulte `/usage`. Escolha outra conta autorizada ou reconecte a anterior e autorize as conversas pelo PC.
+- **Saldo insuficiente ou sessão inválida** — consulte `/limites`. Escolha outra conta autorizada ou reconecte a anterior e autorize as conversas pelo PC.
 
 ## Como a sincronização funciona
 

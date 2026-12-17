@@ -7,7 +7,7 @@ from telegram.ext import ApplicationHandlerStop
 
 from core.access_key import AccessGate
 from core.telegram_settings import copy_allowed
-from bot.i18n import canonical
+from bot.i18n import canonical, select_isolated_language
 from bot.private_menu import register_private, remove_private, saved_pin
 
 
@@ -91,4 +91,6 @@ async def authorize(update, context):
         data["menu_scope"] = epoch
     if command in ("/start", "/menu") and "private_commands" in data and data.get("commands_owner") != owner:
         data["commands_owner"] = await register_private(context.bot, gate, data["private_commands"])
+    if service is None:
+        select_isolated_language(gate, owner, user)
     context.application.bot_data["event_loop"] = asyncio.get_running_loop()
