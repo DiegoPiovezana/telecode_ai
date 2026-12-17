@@ -384,7 +384,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("@", text)
         self.b.start_turn.assert_not_called()
 
-    async def test_busy_confirmation_offers_only_read_or_navigation_without_resending(self):
+    async def test_busy_confirmation_preserves_draft_for_review_without_resending(self):
         await self.prepare()
         self.b.resume.side_effect = ConversationBusy()
         ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={"selected": "original"})
@@ -402,7 +402,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*ctx.bot_data["reply_tasks"])
         notice = query.edit_message_text.await_args
         self.assertIn("Nada enviado", notice.args[0])
-        self.assertEqual([item[0] for item in ctx.user_data["panel"][2]], ["read", "list"])
+        self.assertEqual([item[0] for item in ctx.user_data["panel"][2]], ["review_draft", "read", "list"])
         self.assertNotIn("rascunho", str(ctx.user_data))
         await dispatch(update, ctx)  # O botão de envio anterior já expirou.
         self.assertTrue(query.answer.await_args.kwargs["show_alert"])

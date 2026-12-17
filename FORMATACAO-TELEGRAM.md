@@ -2,6 +2,12 @@
 
 > Antes de criar ou alterar mensagens do Telecode AI, use este guia para escolher a estrutura, o espaçamento e o caminho de envio. A referência é a leitura em uma tela estreita, com fonte grande.
 
+## Comandos em dois idiomas
+
+O [catálogo de comandos](bot/i18n.py) centraliza identificadores internos em inglês, nomes, descrições e ajuda por modo. Inclua novos comandos no catálogo e somente nos menus autorizados. Use `aliases` para os handlers e `canonical` para interpretar o comando, preservando argumentos e texto das conversas. Nunca traduza identificadores de callback, IDs, apelidos ou mensagens do usuário.
+
+O [registro por idioma](bot/command_menus.py) usa o chat privado do proprietário ou o membro verificado do grupo. A opção automática envia as listas `pt` e `en` mais a padrão em português. A escolha manual substitui as três listas sem mudar as permissões. Ao adicionar um idioma, cubra o registro e a remoção em [test_i18n.py](tests/test_i18n.py).
+
 ## Comece pela informação que muda a decisão
 
 Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima ação. Deixe cálculos, explicações e diagnósticos depois. Uma confirmação precisa mostrar o destino e o efeito da ação antes dos botões.
@@ -18,6 +24,14 @@ Escreva primeiro o que aconteceu, o que exige atenção e qual é a próxima aç
 | Botões | Nomeie a ação com um verbo. Se houver várias ações, coloque a principal primeiro. Agrupe configurações em submenus e mostre ações destrutivas apenas após a escolha do destino. Ao voltar de uma lista filtrada, preserve a pesquisa e a página. Combine na mesma linha apenas botões curtos e relacionados. |
 
 Use o ponto médio (`·`) para relacionar valores curtos. Se a linha acumular assunto, estado, porcentagem, prazo e horário, divida-a. Evite alinhar colunas com espaços ou tabulações. Confira se nenhuma data, unidade ou porcentagem ficou solta na linha seguinte.
+
+## Acompanhamento de um pedido
+
+No [painel ao vivo](bot/live_progress.py), edite a confirmação original. Mostre a atividade atual e o relógio em negrito ou texto normal. Na linha seguinte, fora dos blocos recolhíveis, use 👤 e o título da conta confirmada para o pedido (`route.title`). A seleção atual pode ter mudado. Em [Rich Messages](https://core.telegram.org/bots/api#rich-message-formatting-options), use dois blocos independentes de detalhes fechados por padrão, com a última seção pública completa do resumo e a decomposição do total. O número e a indicação de medição parcial pertencem ao título do bloco de consumo. Mantenha avisos, erros e instruções de recuperação fora dos blocos.
+
+Para animar a atividade, use somente os identificadores fixos de [activity_icons.py](bot/activity_icons.py) com `<tg-emoji>` e o emoji comum correspondente. O [Telegram](https://core.telegram.org/bots/api#rich-message-formatting-options) renderiza a animação. Não agende edições para simular quadros. O fixado só mostra a engrenagem com recibo em andamento e tarefa ativa da mesma conta, conversa e pedido. No acompanhamento, escolha o ícone pelos eventos públicos e retire a animação do recibo final. A alternativa com entidades mantém o emoji comum. Não repita o envio em caso de timeout.
+
+Use [rodapé](https://core.telegram.org/bots/api#inputrichblockfooter) para modelo, esforço e atividades anteriores. Como alternativa, use itálico e citações expansíveis com offsets UTF-16. Preserve as regras de privacidade, a conferência do destino e o intervalo de edição. Nunca envie fragmentos do resumo em formação. Remova o texto transitório no recibo e não deduza sucesso do encerramento da medição. Confira os dois formatos em [test_live_progress.py](tests/test_live_progress.py).
 
 ## Exemplo de painel com progresso
 
@@ -109,13 +123,14 @@ Exiba a prévia como citação. Use somente a resposta final verificada da mesma
 
 ## Exceção para a mensagem fixada
 
-Mantenha o [fixado de conversa](COMANDOS.md#menu-e-mensagem-fixada) com até duas linhas, sem linhas vazias, tabelas, divisórias ou parágrafos. A primeira linha prioriza estado, limites e título dinâmico. A segunda reserva espaço para modelo, esforço e consumo observado quando disponíveis.
+Mantenha o [fixado de conversa](COMANDOS.md#menu-e-mensagem-fixada) com duas linhas quando recolhido. A primeira prioriza estado, limites e título dinâmico. Na segunda, use o apelido da conta vinculada à conversa, o modo, o modelo e o esforço como título de um único bloco de detalhes. Dentro dele, mostre tokens em 24h e variação semanal em linhas separadas. Se o formato for recusado, use spoiler somente nos valores medidos e preserve o apelido visível.
 
 ```text
 🟢🔒 45% / 25% · Planejamento
+👤 Estúdio · 🛠 Modelo-A · Alto
 ```
 
-O círculo representa o saldo. O cadeado representa ocupação ou envio pendente. Reutilize `pin_text` e `pin_state` de [private_menu.py](bot/private_menu.py) e `pin_detail` de [prompt_usage.py](core/prompt_usage.py). Use um único botão contextual com um emoji e até nove caracteres de texto, como **💬 Abrir**, **🔄 Verificar** ou **🔓 Monitorar**. Evite repetir o estado no botão, pois o cabeçalho do Telegram pode cortar o rótulo. Abra histórico e confirmações em outro painel. Em tópicos, preserve `pin=True` na criação do fixado. Nunca inclua e-mail, trecho da conversa ou botão que execute um envio no fixado.
+O círculo representa o saldo. O cadeado representa ocupação ou envio pendente sem execução confirmada. Durante a execução, substitua o cadeado pela engrenagem. Reutilize `pin_card` e `pin_state` de [private_menu.py](bot/private_menu.py) e `pin_metrics` de [prompt_usage.py](core/prompt_usage.py). Use um único botão contextual com um emoji e até nove caracteres de texto, como **💬 Abrir**, **🔄 Verificar** ou **🔓 Monitorar**. Evite repetir o estado no botão, pois o cabeçalho do Telegram pode cortar o rótulo. Abra histórico e confirmações em outro painel. Em tópicos, preserve `pin=True` na criação do fixado. Nunca inclua e-mail, trecho da conversa ou botão que execute um envio no fixado.
 
 ## Onde implementar
 

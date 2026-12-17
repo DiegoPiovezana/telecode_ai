@@ -135,8 +135,9 @@ async def manage(req):
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, recovery=bool(row.get("recovery")),
                                  priority=bool(row.get("priority")), exclusive=row["saved"]["thread_id"] in exclusive,
-                                 canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery"),
+                                 canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery") and not row.get("desktop_mode"),
                                  name=("🔒 Exclusiva · " if row["saved"]["thread_id"] in exclusive else "") +
+                                 ("🖥 Integrado · " if row.get("desktop_mode") else "") +
                                  ("⚡ " if row.get("priority") else "") +
                                  ("🔒 Histórico pendente · " if row.get("recovery") else "") +
                                  ("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
@@ -360,6 +361,7 @@ async def manage(req):
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
             if action == "change":
+                require(not topics[value].get("desktop_mode"), "Volte ao modo isolado no tópico com /modo.")
                 require(topics[value]["saved"]["thread_id"] not in exclusive, "A conta deste tópico é fixa.")
             old = topics.get(value) if action == "change" else None
             require(not (old or {}).get("recovery"), "Recupere o histórico antes de trocar a conta.")

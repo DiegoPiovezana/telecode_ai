@@ -43,6 +43,8 @@ def preferences(gate, owner, scope):
         values = record["values"]
         if not hmac.compare_digest(record["proof"], _proof(gate, owner, scope, values)):
             raise DesktopError(_INVALID)
+        if values.get("language", "auto") not in ("auto", "pt", "en"):
+            raise DesktopError(_INVALID)
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
@@ -108,6 +110,14 @@ def _save(gate, owner, scope, values):
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def set_language(gate, owner, scope, value):
+    if value not in ("auto", "pt", "en"):
+        raise DesktopError("Idioma inválido.")
+    settings = preferences(gate, owner, scope)
+    settings["language"] = value
+    _save(gate, owner, scope, settings)
 
 
 def names(gate, owner):
@@ -393,6 +403,19 @@ def save_forum(gate, owner, scope, forum, *, chat=None, expected=None, source=No
         if forum["chat"] != chat:
             raise DesktopError(_INVALID)
         stored = dict(forum)
+        # Mudar apenas o executor invalida painéis, mas preserva o aviso
+        # já solicitado para a mesma conversa, sessão, conta e grupo.
+        if old and old["key"] == forum["key"]:
+            for item in values.get("release_watches", {}).values():
+                if item.get("chat") != chat or item.get("group") != forum["key"]:
+                    continue
+                number = str(item["topic"])
+                previous = old["topics"].get(number)
+                new = forum["topics"].get(number)
+                if (previous and new and previous.get("desktop_mode") != new.get("desktop_mode")
+                        and previous["version"] == item["version"]
+                        and item["saved"] == previous["saved"] == new["saved"]):
+                    item["version"] = new["version"]
         if not values.get("auto_restore", True):
             stored["topics"] = {}
             for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):

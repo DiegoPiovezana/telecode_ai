@@ -236,8 +236,12 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None):
+async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False):
     command, env = process_options(home, native=True) if native else process_options(home)
+    if protected_sources:
+        from core.conversation_lock import _validated_build
+        if native or not conversation or not _validated_build(command[0]):
+            raise DesktopError("Executor isolado incompatível.")
     if native:
         from core.conversation_lock import _validated_build
         if (not conversation or home != Path.home() / ".codex" or home.resolve() != home

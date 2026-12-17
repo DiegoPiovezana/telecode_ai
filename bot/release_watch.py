@@ -69,7 +69,7 @@ async def private(update, context, panel, view, nonce=None, *, cancel=False):
 
 async def group_request(forum, owner, group, topic, query, command):
     row = group["topics"][str(topic)]
-    cancel = command == "/cancelar_aviso"
+    cancel = command == "/unwatch"
     nonce = None
     if query:
         cancel = query.data.startswith("topic:unwatch:")
@@ -146,8 +146,7 @@ async def inspect(app, root, owner, item):
                 return
     service = forum.desktop.topic_session(None)
     if topic:
-        service.native_topic = row.get("native_topic")
-        service.topic_origin = row.get("origin")
+        service.configure_topic(row)
     started = time.monotonic()
     view, title = await restore_snapshot(service, owner, forum.scope, saved, private=False)
     if not service.route or view.method != "turn/start" or view.availability != "available":
@@ -183,6 +182,28 @@ async def inspect(app, root, owner, item):
     save_watch(forum.gate, owner, forum.scope, item["key"], item, None)
 
 
+async def check_locked_history(root, owner, item):
+    """Uma trava não autoriza ativação. Revalidar só a prova de leitura."""
+    from bot.history_audit import Changed, inspect_page, restart
+
+    forum = root.target(owner, item["chat"])
+    forum.load(owner)
+    require_current(forum, owner, item)
+    group = await forum.check(owner, item["group"])
+    number = item["topic"]
+    row = group["topics"][str(number)]
+    if (not forum.desktop.isolated_topics or group.get("audit_pause")
+            or not row.get("recovery") or not row.get("audit", {}).get("done")):
+        return
+    try:
+        await inspect_page(forum, owner, row, display=True, activation=True)
+    except Changed:
+        current = await forum.check(owner, item["group"])
+        require_current(forum, owner, item)
+        if not current.get("audit_pause") and current["topics"].get(str(number)) == row:
+            await restart(forum, owner, item["group"], number, row)
+
+
 async def poll(app, root, due):
     security.policy.require()
     owner = root.gate.paired_user_id()
@@ -195,7 +216,7 @@ async def poll(app, root, due):
         due.clear()
         return
     active = {item["nonce"] for item in watches.values()}
-    for key in set(due) - active:
+    for key in set(due) - active - {("audit", nonce) for nonce in active}:
         del due[key]
     groups = forums(values)
     now = time.monotonic()
@@ -213,6 +234,15 @@ async def poll(app, root, due):
                 continue
         if await asyncio.to_thread(writer_in_use, item["saved"]["thread_id"]):
             due[nonce] = now + 12
+            audit = ("audit", nonce)
+            if "chat" in item and due.get(audit, 0) <= now:
+                row = group["topics"][str(item["topic"])]
+                if (row.get("recovery") and row.get("audit", {}).get("done")
+                        and not group.get("audit_pause") and not app.bot_data.get("history_task")):
+                    due[audit] = now + 300
+                    async with asyncio.timeout(100):
+                        await check_locked_history(root, owner, item)
+                    break
             continue
         async with asyncio.timeout(150):
             await inspect(app, root, owner, item)

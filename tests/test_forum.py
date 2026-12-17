@@ -112,6 +112,140 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.create_forum_topic.assert_awaited_once_with(chat_id=-100222, name="Original")
         return self.forum.sessions[12]
 
+    async def desktop_button(self):
+        await self.group("/modo")
+        mid = max(self.sent)
+        return mid, self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data
+
+    async def test_desktop_mode_confirmation_scoped_restart_and_revert(self):
+        from bot.release_watch import matches
+        from bot.topic_recovery import digest
+        topic = await self.create()
+        self.assertIsNone(topic.service.desktop_mode)
+        await self.group("/acompanhar")
+        mode = dict(session="a"*64, fork=digest(""))
+        with (patch("bot.topic_mode.probe", return_value=(mode, "Teste")),
+              patch("bot.topic_mode.writer_in_use", return_value=True)):
+            mid, button = await self.desktop_button()
+            await self.callback(mid, button, uid=123)
+            await self.callback(mid, button, topic=21)
+            self.assertNotIn("desktop_mode", topic.validate())
+            await self.callback(mid, button)
+            group = self.forum.group
+            row = group["topics"]["12"]
+            self.assertEqual(row["desktop_mode"], mode)
+            self.assertNotEqual(topic.version, row["version"])
+            self.assertTrue(matches(group, next(iter(self.watches().values()))))
+            with self.assertRaises(DesktopError):
+                topic.validate()
+            with self.assertRaises(DesktopError):
+                self.forum.set_priority(42, topic.key, 12, row["version"], True)
+            stale = await self.callback(mid, button)
+            self.assertIn("venceu", stale.answer.await_args.args[0])
+            self.forum = Forum(self.bot, self.service)
+            current = self.forum.session(42, self.forum.load(42), 12)
+            self.assertEqual(current.service.desktop_mode, mode)
+            self.assertIsNone(self.service.desktop_mode)
+            await self.group("/account")
+            self.assertIn("Conta fixa", self.sent[max(self.sent)]["text"])
+            await self.callback(*await self.desktop_button())
+            self.assertNotIn("desktop_mode", self.forum.group["topics"]["12"])
+            self.assertTrue(matches(self.forum.group, next(iter(self.watches().values()))))
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_desktop_mode_rejects_changed_login_and_busy_outbox(self):
+        topic = await self.create()
+        first = dict(session="a"*64, fork="b"*64)
+        second = dict(first, session="c"*64)
+        with patch("bot.topic_mode.probe", side_effect=[(first, "A"), (second, "A")]):
+            await self.callback(*await self.desktop_button())
+        self.assertNotIn("desktop_mode", topic.validate())
+        with patch("bot.topic_mode.probe", return_value=(first, "A")):
+            mid, button = await self.desktop_button()
+            with patch.object(self.service.outbox, "busy", return_value=True):
+                await self.callback(mid, button)
+        self.assertNotIn("desktop_mode", topic.validate())
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_rejects_expired_security_session(self):
+        from core import security
+        topic = await self.create()
+        mode = dict(session="a"*64, fork="b"*64)
+        with patch("bot.topic_mode.probe", return_value=(mode, "A")):
+            mid, button = await self.desktop_button()
+            with patch.object(security.policy, "expired", return_value=True):
+                await self.callback(mid, button)
+        self.assertNotIn("desktop_mode", topic.validate())
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_checks_real_binding_against_local_reader(self):
+        from contextlib import asynccontextmanager
+        from bot.topic_mode import probe
+        from bot.topic_recovery import digest
+
+        @asynccontextmanager
+        async def local(*, allow_input):
+            self.assertFalse(allow_input)
+            yield self.b
+
+        topic = await self.create()
+        self.service.connector = local
+        row = topic.validate()
+        mode, name = await probe(self.forum, 42, row)
+        self.assertEqual(mode, dict(session=topic.service.session, fork=digest("")))
+        self.assertEqual(name, topic.service.route.title)
+        with patch.dict(self.b.thread, sessionId="other"), self.assertRaises(DesktopError):
+            await probe(self.forum, 42, row)
+        with patch.object(self.b, "space", "wrong"), self.assertRaises(DesktopError):
+            await probe(self.forum, 42, row)
+        self.b.start_turn.assert_not_called()
+
+    async def test_desktop_mode_headless_draft_confirms_only_on_native_channel(self):
+        from contextlib import asynccontextmanager
+        await self.create()
+
+        @asynccontextmanager
+        async def local(*, allow_input):
+            self.assertFalse(allow_input)
+            yield self.b
+
+        @asynccontextmanager
+        async def native(tid, channel=None, *, project):
+            self.assertEqual((tid, project), ("original", self.service.project))
+            self.b.native_tid = tid
+            self.b.isolated, self.b.integrated = False, True
+            yield self.b
+
+        self.service.connector = local
+        self.b._request = AsyncMock(return_value={"data": [], "nextCursor": None})
+        with (patch("core.account_desktop.native_connection", native),
+              patch("core.account_desktop.history_stamp", return_value=("stable",)),
+              patch("core.conversation_routes.confirm_at_pc", side_effect=AssertionError("GUI")),
+              patch("bot.topic_mode.writer_in_use", return_value=True)):
+            await self.callback(*await self.desktop_button())
+            self.assertIn("desktop_mode", self.forum.group["topics"]["12"])
+            self.writer.return_value = True
+            busy = await self.group("busy")
+            topic = self.forum.sessions[12]
+            nonce, mid, view, *_ = topic.pending
+            self.assertIsNone(view)
+            self.assertNotIn("✅ Enviar",
+                             [b.text for row in self.sent[mid]["reply_markup"].inline_keyboard for b in row])
+            await self.callback(mid, f"topic:{nonce}:send", busy)
+            self.b.start_turn.assert_not_called()
+            self.assertFalse(self.service.outbox.busy())
+            self.writer.return_value = False
+            msg = await self.group("texto original")
+            nonce, mid, *_ = topic.pending
+            self.assertIn("Integrado ao Desktop", self.sent[mid]["text"])
+            self.b.start_turn.assert_not_called()
+            await self.callback(mid, f"topic:{nonce}:send", msg)
+            await self.drain()
+            self.b.start_turn.assert_awaited_once()
+            self.assertEqual(self.b.start_turn.await_args.args[-1], "texto original")
+            self.b._request.assert_awaited_once_with("mcpServerStatus/list", {})
+
     async def test_model_in_topic(self):
         self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
             dict(reasoningEffort="low")])]})
@@ -345,6 +479,25 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.watches())
         self.b.start_turn.assert_not_called()
 
+    async def test_locked_watch_revalidates_stale_history_without_activating(self):
+        from bot.history_audit import update, Changed
+        from unittest.mock import PropertyMock
+        await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=382, count=382))
+        await self.group("/acompanhar")
+        with (patch.object(type(self.service), "isolated_topics", new_callable=PropertyMock, return_value=True),
+              patch("bot.history_audit.inspect_page", side_effect=Changed("mudou")) as inspect,
+              patch("bot.topic_recovery.recover") as activate):
+            await self.poll_watch(locked=True)
+            inspect.assert_awaited_once()
+            activate.assert_not_called()
+        updated = self.forum.group["topics"]["12"]
+        self.assertEqual(updated["audit"], {})
+        self.assertIn("recovery", updated)
+        self.assertTrue(self.watches())
+        self.b.start_turn.assert_not_called()
+
     async def test_watch_unavailable_group_never_receives_notice(self):
         await self.create()
         await self.group("/acompanhar")
@@ -484,7 +637,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🗂 Tópicos", self.keys(await self.command("/menu")))
         with patch("bot.topic.send_rich", return_value=None) as rich:
             session = await self.create()
-        self.assertFalse(any(call.kwargs.get("disable_notification") for call in rich.await_args_list))
+        sent, = [call for call in rich.await_args_list if call.kwargs.get("disable_notification")]
+        self.assertIn("<details><summary>👤 " + session.service.route.name, sent.args[1])
+        self.assertTrue(sent.kwargs["protect_content"])
+        self.assertEqual(sent.kwargs["message_thread_id"], 12)
         mid = self.forum.group["topics"]["12"]["pin"]
         pin = self.sent[mid]
         self.assertTrue(pin["protect_content"])
@@ -581,6 +737,41 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(baseline, len(self.sent))
         self.assertIsNone(self.forum.load(42))
 
+    async def test_topic_pin_edits_own_rich_message_with_updated_nickname(self):
+        from core.telegram_settings import rename
+        from core.usage_profiles import list_accounts
+        session = await self.create()
+        account = next(row for row in list_accounts(self.gate, 42, self.scope)
+                       if row.tag == session.service.route.tag)
+        rename(self.gate, 42, self.scope, account, "Oficina")
+        with patch("bot.topic.edit_rich_at", return_value=True) as edit:
+            await session.pin((73, 80))
+        args = edit.await_args.args
+        self.assertEqual(args[1:3], (session.chat, session.pinned))
+        self.assertIn("<summary>👤 Oficina", args[3])
+        self.assertIn("Tokens em 24h", args[3])
+        self.assertEqual(sum(map(len, args[4].inline_keyboard)), 1)
+
+    async def test_confirmed_topic_only_animates_while_worker_is_live(self):
+        from core.desktop_outbox import Receipt
+        session = await self.create()
+        receipt = Receipt("job", session.service.route.tag, session.tid, "running")
+        worker = asyncio.get_running_loop().create_future()
+        with patch.object(session.service.outbox, "pending", return_value=receipt), \
+                patch.object(session.service._executor, "running", (receipt, worker)), \
+                patch("bot.topic.edit_rich_at", return_value=True) as edit:
+            await session.pin((73, 80))
+            args = edit.await_args.args
+            self.assertIn(">⚙️</tg-emoji>", args[3])
+            self.assertEqual(args[4].inline_keyboard[0][0].callback_data, "topic:status")
+            await session.pin((73, 80))
+            edit.assert_awaited_once()
+            worker.set_result(None)
+            await session.pin((73, 80))
+            self.assertEqual(edit.await_count, 2)
+            self.assertNotIn("tg-emoji", edit.await_args.args[3])
+            self.assertIn("🔒", edit.await_args.args[3])
+
     async def test_two_topics_distinct_accounts_and_pins_and_existing_topic(self):
         first = await self.create()
         self.a.thread.update(id="other", sessionId="separate", name="Outra")
@@ -594,6 +785,8 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIs(first.service._lock, second.service._lock)
         self.assertIs(first.service._executor, second.service._executor)
         self.assertNotEqual(first.pinned, second.pinned)
+        for session in (first, second):
+            self.assertIn("👤 " + session.service.route.name, self.sent[session.pinned]["text"])
         self.assertNotEqual(first.tid, second.tid)
         await self.group("/refresh")
         self.assertIn("Conta 2", list(self.sent.values())[-1]["text"])
@@ -630,9 +823,16 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
     async def test_edited_draft_busy_head_change_and_duplicate_attempt(self):
         session = await self.create()
         self.writer.return_value = True
-        await self.group("aguarde")
-        self.assertIsNone(session.pending)
+        held = await self.group("aguarde")
+        nonce, mid, view, *_ = session.pending
+        self.assertIsNone(view)
         self.writer.return_value = False
+        await self.callback(mid, f"topic:{nonce}:review", held)
+        self.assertIsNotNone(session.pending[2])
+        self.assertEqual(session.pending[3], "aguarde")
+        self.b.start_turn.assert_not_called()
+        await self.callback(mid, f"topic:{nonce}:send", held)
+        self.b.start_turn.assert_not_called()
         for changed in ["edit", "turn", "cancel"]:
             original = await self.group("não enviar")
             nonce, mid, *_ = session.pending
@@ -1104,11 +1304,15 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         from telegram import BotCommandScopeChatMember
         scope = BotCommandScopeChatMember(self.info.id, 42)
         await self.authorize()
-        self.bot.set_my_commands.assert_awaited_once()
+        from bot.i18n import GROUP_COMMANDS, menu
+        self.assertEqual(self.bot.set_my_commands.await_count, 3)
+        for code in ("pt", "en", ""):
+            kwargs = dict(language_code=code) if code else {}
+            self.bot.set_my_commands.assert_any_await(menu(GROUP_COMMANDS, code or "pt"), scope=scope, **kwargs)
         args = self.bot.set_my_commands.await_args
-        self.assertEqual(args.kwargs, dict(scope=scope))
         self.assertEqual({c.command for c in args.args[0]},
-                         {"refresh", "history", "status", "usage", "model", "account", "vincular", "help", "liberar", "acompanhar", "cancelar_aviso"})
+                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "conta",
+                          "vincular", "ajuda", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
             await self.group(cmd, uid=43)
@@ -1116,14 +1320,22 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.group("/help@synthetic_bot", topic=None)
         help_msg = list(self.sent.values())[-1]
         self.assertTrue(help_msg["protect_content"])
-        self.assertIn("/usage", help_msg["text"])
+        self.assertIn("/limites", help_msg["text"])
+        self.assertNotIn("/contas", help_msg["text"])
+        en = self.incoming("/ajuda@synthetic_bot", topic=None)
+        en.effective_user.language_code = "en-US"
+        await self.dispatch_group(en)
+        self.assertIn("/usage", list(self.sent.values())[-1]["text"])
         self.assertNotIn("/accounts", help_msg["text"])
         self.forum = self.data["forum"] = Forum(self.bot, self.service)
         page = await self.command("/topicos")
-        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        self.assertEqual(self.bot.set_my_commands.await_count, 6)
         review = await self.click(self.keys(await self.group_settings(page))["🔓 Desvincular grupo"])
         await self.click(self.keys(review)["Desvincular"])
-        self.bot.delete_my_commands.assert_awaited_once_with(scope=scope)
+        self.assertEqual(self.bot.delete_my_commands.await_count, 3)
+        self.bot.delete_my_commands.assert_any_await(scope=scope)
+        for code in ("pt", "en"):
+            self.bot.delete_my_commands.assert_any_await(scope=scope, language_code=code)
 
     async def test_usage_is_local_and_rate_limited(self):
         session = await self.create()
@@ -1279,9 +1491,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertIn("💬 Equipe Azul", page.args[0])
         self.assertIn("Conversa · Original", page.args[0])
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        self.assertIn("💬 Equipe Azul", private["text"])
-        self.assertNotIn("Tópico 12", private["text"])
+        message = list(self.sent.values())[-1]
+        self.assertEqual(message["chat_id"], self.info.id)
+        self.assertIn("💬 Equipe Azul", message["text"])
+        self.assertNotIn("Tópico 12", message["text"])
         self.forum.reset()
         self.assertFalse(self.forum.topic_names)
 
@@ -1291,11 +1504,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         saved = self.forum.group["topics"]["12"]["saved"]
         original = self.service.route
         await self.group("/account")
-        private, group = list(self.sent.values())[-2:]
-        self.assertEqual(private["chat_id"], 42)
+        group = list(self.sent.values())[-1]
         self.assertEqual(group["chat_id"], self.info.id)
-        self.assertNotIn("Conta 1", group["text"])
-        code = private["reply_markup"].inline_keyboard[0][0].callback_data
+        self.assertNotIn("@", group["text"])
+        code = self.private_account_code()
         page = await self.click(code)
         review = await self.click(self.keys(page)[self.service.routes(42)[0].title])
         self.assertIs(first, self.forum.sessions[12])
@@ -1343,16 +1555,62 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.bot.set_my_commands.assert_awaited_once()
         self.forum.menu_due = 0
         await self.command("/topicos")
-        self.assertEqual(self.bot.set_my_commands.await_count, 2)
+        self.assertEqual(self.bot.set_my_commands.await_count, 4)
         self.bot.get_chat_member_count.return_value = 3
         await self.group("/help")
         self.assertIsNone(self.forum.group)
-        self.bot.delete_my_commands.assert_awaited_once()
+        self.assertEqual(self.bot.delete_my_commands.await_count, 3)
 
     async def priority_menu(self):
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        return await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+        return await self.click(self.private_account_code())
+
+    def private_account_code(self):
+        return f"ga:{self.info.id}:12:{self.forum.sessions[12].version}"
+
+    async def topic_button(self, label):
+        mid = max(self.sent)
+        code = self.keys(NS(kwargs=self.sent[mid]))[label]
+        await self.callback(mid, code)
+        return mid, code
+
+    async def test_local_switch_on_exhaustion_and_fixed(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        await self.group("/account")
+        await self.topic_button("🔄 Trocar ao esgotar")
+        mid, code = await self.topic_button("✅ Ativar nesta conversa")
+        row = self.forum.group["topics"]["12"]
+        self.assertTrue(row["exhausted"])
+        await self.callback(mid, code)
+        self.assertEqual(row, self.forum.group["topics"]["12"])
+        await self.group("com saldo")
+        self.assertEqual(self.forum.sessions[12].service.route.number, 2)
+        self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
+        await self.group("sem saldo")
+        self.assertEqual(self.forum.sessions[12].service.route.number, 1)
+        self.assertEqual(self.forum.sessions[12].saved["tree"], first.saved["tree"])
+        await self.group("/account")
+        await self.topic_button("📌 Manter a conta atual")
+        self.assertFalse(self.forum.group["topics"]["12"]["priority"])
+        self.assertEqual(self.service.route.number, 2)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
+    async def test_local_manual_account_and_replay(self):
+        first = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        count = len(self.sent)
+        await self.group("/account")
+        self.assertEqual(len(self.sent), count + 1)
+        await self.topic_button(self.service.routes(42)[0].title)
+        mid, code = await self.topic_button("✅ Confirmar troca")
+        updated = self.forum.sessions[12]
+        self.assertEqual(updated.service.route.number, 1)
+        self.assertEqual(updated.saved["tree"], first.saved["tree"])
+        await self.callback(mid, code)
+        self.assertIs(self.forum.sessions[12], updated)
+        self.assertEqual(self.service.route.number, 2)
 
     async def test_priority_topic_sorts_granted_accounts_before_paging(self):
         from core.usage_profiles import read_catalog, write_catalog
@@ -1434,8 +1692,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.service.permission(42, self.service.routes(42)[0], True)
         self.a.thread["sessionId"] = "different"
         await self.group("/account")
-        private = list(self.sent.values())[-2]
-        page = await self.click(private["reply_markup"].inline_keyboard[0][0].callback_data)
+        page = await self.click(self.private_account_code())
         with self.assertRaises(DesktopError):
             await self.click(self.keys(page)[self.service.routes(42)[0].title])
         self.assertIs(self.forum.sessions[12], first)

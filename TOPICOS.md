@@ -63,7 +63,7 @@ O comando **/account** mostra a conta fixa. Se o lote parar, reabra o menu para 
 
 No privado, abra **/topicos**, confira o nome do grupo e a pasta, toque em **Administrar grupo → Conta padrão do grupo**, escolha uma conta autorizada no projeto e confirme. No Windows, em **Contas e tópicos → Tópicos**, selecione o grupo e a conta, ajuste as duas direções e clique em **Aplicar ao grupo**. Uma conta de sincronização da versão anterior passa a ser a conta padrão daquele grupo. Se a sessão mudar, configure novamente. Para remover o padrão, use **Conta padrão do grupo → Remover padrão e voltar ao manual**.
 
-A conta padrão é usada na sincronização e na importação. Ela também aparece pré-selecionada no Windows e na pesquisa de conversas do grupo pelo Telegram. O vínculo explícito da conversa já aberta no privado usa a conta indicada na confirmação. Alterar o padrão preserva as contas dos tópicos existentes. Para trocar só uma delas, envie **/account** no tópico e confirme no privado. A seleção do Desktop permanece independente.
+A conta padrão é usada na sincronização e na importação. Ela também aparece pré-selecionada no Windows e na pesquisa de conversas do grupo pelo Telegram. O vínculo explícito da conversa já aberta no privado usa a conta indicada na confirmação. Alterar o padrão preserva as contas dos tópicos existentes. Para trocar só uma delas, envie **/account** no tópico e confirme ali mesmo. A seleção do Desktop permanece independente.
 
 Os painéis usam o nome atual do grupo. A autorização continua ligada ao ID do Telegram e à pasta do projeto. O número completo ainda aparece no cadastro e em verificações de migração. Nomes repetidos na lista podem receber os últimos dígitos para identificação.
 
@@ -107,25 +107,32 @@ O vínculo usa o identificador e a árvore da conversa, inclusive quando duas se
 
 ## Sugestões de comandos
 
-Digite `/` no grupo privado autorizado. O Telecode AI cadastra as sugestões [somente para o proprietário pareado naquele grupo](https://core.telegram.org/bots/api#botcommandscopechatmember). A lista é comum aos tópicos, mas as respostas usam o vínculo da conversa de origem. O menu é registrado na autorização e na migração. Grupos existentes recebem o menu durante a verificação periódica ou ao abrir o grupo em **/topicos** no privado.
+Digite `/` no grupo privado autorizado. Para mudar o [idioma das sugestões e da ajuda](COMANDOS.md#idioma-dos-comandos), envie `/idioma` no privado. Use qualquer uma das duas grafias no grupo, inclusive com o sufixo do próprio bot, como `/ajuda@nome_do_bot`. O Telecode AI cadastra as sugestões [somente para o proprietário pareado naquele grupo](https://core.telegram.org/bots/api#botcommandscopechatmember). A lista é comum aos tópicos, mas as respostas usam o vínculo da conversa de origem. O menu é registrado na autorização e na migração. Grupos existentes recebem o menu durante a verificação periódica ou ao abrir o grupo em **/topicos** no privado.
 
-| Comando | Ação |
-| --- | --- |
-| `/model` | Escolhe modelo e esforço da conversa original deste tópico. |
-| `/refresh` | Atualiza a conversa e o fixado. |
-| `/acompanhar` | Ativa o [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) e a liberação automática após a verificação da conversa original. |
-| `/cancelar_aviso` | Encerra o acompanhamento neste tópico, sem alterar a conversa ou a conta. |
-| `/liberar` | Verifica a conversa e, se necessário, prepara a restauração pelo mesmo tópico. |
-| `/history` | Mostra o último turno e a navegação pelo histórico. |
-| `/status` | Mostra o estado da conversa e do envio. |
-| `/usage` | Consulta os limites somente da conta vinculada e atualiza o fixado. Aguarde um minuto entre consultas no mesmo vínculo. |
-| `/account` | Mostra a conta vinculada e envia ao privado o botão **Escolher conta**. |
-| `/vincular` | Solicita o vínculo no privado. |
-| `/help` | Exibe a ajuda do grupo, inclusive no Geral. |
+| Português | English | Ação |
+| --- | --- | --- |
+| `/modo` | `/mode` | Escolhe o executor da conversa vinculada. |
+| `/modelo` | `/model` | Escolhe modelo e esforço da conversa original deste tópico. |
+| `/atualizar` | `/refresh` | Atualiza a conversa e o fixado. |
+| `/acompanhar` | `/watch` | Ativa o [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) e a liberação automática após a verificação da conversa original. |
+| `/cancelar_aviso` | `/unwatch` | Encerra o acompanhamento neste tópico, sem alterar a conversa ou a conta. |
+| `/liberar` | `/release` | Verifica a conversa e, se necessário, prepara a restauração pelo mesmo tópico. |
+| `/historico` | `/history` | Mostra o último turno e a navegação pelo histórico. |
+| `/status` | `/status` | Mostra o estado da conversa e do envio. |
+| `/limites` | `/usage` | Consulta os limites somente da conta vinculada e atualiza o fixado. Aguarde um minuto entre consultas no mesmo vínculo. |
+| `/conta` | `/account` | Mostra a conta e permite escolher o modo e o perfil autorizado no próprio tópico. |
+| `/vincular` | `/link` | Solicita o vínculo no privado. |
+| `/ajuda` | `/help` | Exibe a ajuda do grupo, inclusive no Geral. |
 
-Para trocar de conta, use **/account** na conversa vinculada, abra o botão no privado, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/accounts**.
+Para trocar de conta, use **/account** na conversa vinculada, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/accounts**.
 
-Em **/account → Escolher conta**, as alternativas autorizadas aparecem em ordem de prioridade. Escolha **⚡ Sempre usar a mais prioritária** no privado para [reavaliar a conta a cada pedido](COMANDOS.md#prioridade-por-conversa). Essa preferência pertence só ao vínculo selecionado. Use **📌 Manter a conta atual** ou escolha outra conta manualmente para voltar ao modo fixo. Históricos pendentes e conversas recuperadas que dependem da sessão nativa do Desktop não admitem troca automática.
+Em **/account**, as alternativas autorizadas aparecem em ordem de prioridade. Escolha **⚡ Sempre usar a mais prioritária** no tópico para [reavaliar a conta a cada pedido](COMANDOS.md#prioridade-por-conversa). Essa preferência pertence só ao vínculo selecionado. Use **📌 Manter a conta atual** ou escolha outra conta manualmente para voltar ao modo fixo. Use **🔄 Trocar ao esgotar** para mudar somente quando uma das janelas estiver zerada. A troca é avaliada entre pedidos, nunca durante um turno. O bot não repete pedidos automaticamente. Históricos pendentes precisam concluir a verificação antes da troca.
+
+### Históricos recuperados no Windows
+
+O executor usa o login isolado autorizado no tópico e retoma o ID original. Uma prova antiga vinculada à sessão do Desktop pode exigir nova auditoria em segundo plano. Use `/history` para conferir o progresso e `/liberar` após a verificação.
+
+Para conversas derivadas, o executor localiza as origens pelo identificador do arquivo, inclusive as compactadas e arquivadas. O Windows protege esses arquivos contra abertura para escrita enquanto os vínculos temporários existem. Os vínculos são removidos ao fechar os identificadores do processo. O arquivo ativo permanece no local original sob a trava do Codex. Os segmentos compactados anteriores da própria conversa são identificados pelo arquivo e podem ser lidos mesmo sob a trava da conversa. O acompanhamento persistente pode revalidar a leitura enquanto aguarda a liberação, sem enviar mensagens ao Codex. Se outra conversa de origem estiver ocupada, o bot só aceita seu segmento anterior compactado quando o índice local, o projeto, a sessão e a referência direta do arquivo atual coincidirem. O bot confere essa relação novamente durante a leitura. Origens ativas sem essa prova, ambíguas, fora do projeto ou em outro volume impedem a retomada. Aguarde o término da atividade e use `/refresh`. Nunca apague arquivos nem remova travas manualmente.
 
 O bot solicita a remoção das sugestões ao desvincular o grupo, mudar de ID ou revogar o pareamento. Se a API estiver inacessível, sugestões antigas podem continuar visíveis. A autorização de cada operação é verificada separadamente.
 

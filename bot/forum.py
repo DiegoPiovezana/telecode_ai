@@ -14,7 +14,8 @@ from bot.desktop_ui import CHATS, HOME, send_panel
 from bot.selection import account_proof, snapshot
 from bot.telegram_rich import content, send_rich
 from bot.topic import Topic
-from bot.group_commands import COMMANDS, HELP, register, unregister
+from bot.group_commands import register, unregister
+from bot.i18n import GROUP_COMMANDS, canonical, help_text, locale, preference
 from core import security
 from core.conversation_routes import project_key
 from core.desktop import check_visible
@@ -111,6 +112,7 @@ class Forum:
         self.gate = desktop.gate
         self.scope = self.group = self.request = None
         self.sessions = {}
+        self.mode_menus = {}
         self.topic_names = {}
         self.linked_titles = {}
         self.recovery_due = {}
@@ -118,7 +120,7 @@ class Forum:
         self.release_requests = {}
         self.recovery_panels = {}
         self.audit_nav = {}
-        self.menu_key, self.menu_due = None, 0
+        self.menu_key, self.menu_due, self.menu_ready = None, 0, False
         self.migration_notice = self.group_name = None
         self.prompt_at = self.last_notice = -100
 
@@ -126,6 +128,7 @@ class Forum:
         for child in self.children.values():
             child.reset()
         self.children.clear()
+        self.mode_menus.clear()
         self.audit_nav.clear()
         self.recovery_panels.clear()
         self.release_watches.clear()
@@ -314,18 +317,22 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
-    def set_priority(self, owner, key, topic, version, enabled, *, saved=None):
+    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
+        if row.get("desktop_mode"):
+            from bot.topic_mode import FIXED
+            raise DesktopError(FIXED)
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
-        if (row.get("recovery") or row.get("native_topic") or self.group.get("migration")
+        if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
                 or self.desktop.running or self.desktop.outbox.busy()
-                or (saved is None and row.get("priority", False) == enabled)
+                or (saved is None and row.get("priority", False) == enabled
+                    and row.get("exhausted", False) == exhausted)
                 or (saved is not None and (not enabled or not row.get("priority")
                     or any(saved[k] != row["saved"][k] for k in ("tree", "thread_id"))))):
             raise DesktopError("Vínculo alterado ou envio pendente. Confira /status.")
-        updated = dict(row, version=secrets.token_hex(12), priority=enabled, saved=saved or row["saved"])
+        updated = dict(row, version=secrets.token_hex(12), priority=enabled, exhausted=enabled and exhausted, saved=saved or row["saved"])
         self.save(owner, dict(self.group, topics={**self.group["topics"], str(topic): updated}))
         return self.session(owner, self.group, topic)
 
@@ -369,6 +376,9 @@ class Forum:
             raise DesktopError(STALE)
         if old and old.get("recovery"):
             raise DesktopError("Recupere o histórico antes de trocar a conta.")
+        if old and old.get("desktop_mode"):
+            from bot.topic_mode import FIXED
+            raise DesktopError(FIXED)
         if old and any(old["saved"][k] != expected[k] for k in ("tree", "thread_id")):
             raise DesktopError("Este tópico pertence a outra conversa.")
         if any(v["saved"]["thread_id"] == view.thread_id and k != str(topic) for k, v in topics.items()):
@@ -402,6 +412,8 @@ class Forum:
         if (old or {}).get("version") != version:
             raise DesktopError(STALE)
         row = dict(version=secrets.token_hex(12), saved=expected, pin=old["pin"] if old else None)
+        if (old or {}).get("native_topic"):
+            row["native_topic"] = old["native_topic"]
         if recovery:
             row["recovery"] = recovery
         if not group.get("plain"):
@@ -750,7 +762,7 @@ class Forum:
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
             if row.get("priority"):
-                account += " · ⚡ Prioridade automática"
+                account += " · 🔄 Ao esgotar" if row.get("exhausted") else " · ⚡ Prioridade automática"
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
                 lines.append("Conversa · " + title_forum(name)[:64])
@@ -847,13 +859,11 @@ class Forum:
             return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
-            command, _, username = command.partition("@")
-            if username and username != self.bot.username.lower():
-                return
-            if command == "/vincular":
+            command = canonical(command, self.bot.username)
+            if command == "/link":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
-            if command == "/topicos" and group:
+            if command == "/topics" and group:
                 # O link de administração enviado no grupo deve continuar útil sem abrir o painel privado aqui.
                 if group["topics"].get(str(topic), {}).get("recovery"):
                     command = "/status"
@@ -864,16 +874,18 @@ class Forum:
                         text="🗂 Gerencie os tópicos na conversa privada com o bot.\n\n"
                              "Aqui, use /status no tópico vinculado para consultar o envio.",
                         protect_content=self.protect(owner))
-            if command[1:] not in {c.command for c in COMMANDS}:
+            if command[1:] not in GROUP_COMMANDS:
                 return
         if command == "/help" and group:
             await self.check(owner, group["key"])
             options = dict(chat_id=chat, message_thread_id=topic if topic and topic > 1 else None)
-            if sent := await send_rich(self.bot, content(HELP), protect_content=self.protect(owner), **options):
+            language = locale(preference(self.gate, owner, self.scope), update.effective_user)
+            help_message = help_text(GROUP_COMMANDS, language)
+            if sent := await send_rich(self.bot, content(help_message), protect_content=self.protect(owner), **options):
                 return sent
             await self.check(owner, group["key"])
-            return await self.bot.send_message(text=HELP, protect_content=self.protect(owner), **options)
-        if group and command in ("/account", "/usage", "/model", "/liberar", "/acompanhar", "/cancelar_aviso") and str(1 if group.get("plain") else topic) not in group["topics"]:
+            return await self.bot.send_message(text=help_message, protect_content=self.protect(owner), **options)
+        if group and command in ("/account", "/usage", "/model", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, "Abra uma conversa vinculada ou use /topicos para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):
@@ -885,7 +897,11 @@ class Forum:
         if not group or str(topic) not in group["topics"]:
             return
         await self.check(owner, group["key"])
-        if ((not query and command in ("/acompanhar", "/cancelar_aviso")) or
+        if ((not query and command == "/mode") or
+                (query and (query.data or "").startswith("topic:mode:"))):
+            from bot.topic_mode import handle
+            return await handle(self, owner, group, topic, query)
+        if ((not query and command in ("/watch", "/unwatch")) or
                 (query and (query.data or "").startswith(("topic:notify:", "topic:unwatch:")))):
             from bot.release_watch import group_request
             return await group_request(self, owner, group, topic, query, command)
@@ -893,7 +909,7 @@ class Forum:
         if pending and (time.monotonic() > pending.request.expires or pending.key != group["key"]
                         or pending.row != group["topics"][str(topic)]):
             self.release_requests.pop(topic)
-        if ((not query and command == "/liberar") or
+        if ((not query and command == "/release") or
                 (query and (query.data or "").startswith("topic:release:"))):
             from bot.topic_release import handle_release
             return await handle_release(self, owner, group, topic, query, message)
@@ -927,8 +943,7 @@ class Forum:
                                     await notify_move(target, owner)
                             raise ApplicationHandlerStop
                     linking = (user and user.id == owner and update.message and message
-                               and (message.text or "").strip().lower() in
-                               ("/vincular", "/vincular@" + self.bot.username.lower()))
+                               and canonical((message.text or "").strip(), self.bot.username) == "/link")
                     if (user and user.id == owner and not user.is_bot and message and (update.message or update.callback_query)):
                         known = (chat.id in groups or linking) and not (
                             message.sender_chat or message.via_bot or message.forward_origin or message.is_automatic_forward)

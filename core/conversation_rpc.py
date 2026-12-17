@@ -84,6 +84,8 @@ class MissingHistory(DesktopError):
 class ConversationRPC(UsageRPC):
     """Sem método genérico de escrita. Uma retomada e um turno por processo."""
 
+    isolated = False
+    integrated = False
     native_tid = None
     bound = None
     started = False
@@ -110,8 +112,27 @@ class ConversationRPC(UsageRPC):
         if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list", "thread/goal/get"):
             if self.bound and params.get("threadId") != self.bound:
                 raise DesktopError("Conversa diferente da retomada.")
-            return await self._request(method, params)
+            if (self.isolated or self.integrated) and method == "thread/turns/list":
+                self.prepare_sources(params["threadId"])
+            result = await self._request(method, params)
+            if (self.isolated or self.integrated) and method == "thread/read":
+                self.source_thread = result["thread"]
+            return result
         return await super().call(method, params)
+
+    def prepare_sources(self, tid):
+        from core.history_sources import expose, verify
+        if tid != self.native_tid:
+            raise DesktopError("Origem fora do tópico.")
+        if self.sources is None:
+            thread = self.source_thread
+            if thread["id"] != tid or not self.project.samefile(thread["cwd"]):
+                raise DesktopError("Projeto divergente.")
+            root = Path.home() / ".codex"
+            target = original_file(thread, root, reading=True)
+            self.sources = expose(self.handles, None if self.integrated else self.home,
+                                  root, target, tid, self.project)
+        verify(self.sources)
 
     async def models(self, cursor=None):
         if self.started:
@@ -132,7 +153,9 @@ class ConversationRPC(UsageRPC):
             with target.open("rb") as stream:
                 self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
             self.empty_project = project
-        if self.native_tid:
+        if self.isolated or self.integrated:
+            self.prepare_sources(tid)
+        if self.native_tid and not self.isolated:
             check_writer(self.home, tid, prepare=True, native=True)
         else:
             check_writer(self.home, tid, prepare=True)
@@ -191,7 +214,9 @@ class ConversationRPC(UsageRPC):
     def verify_writer(self, tid):
         if self.bound != tid or self.process.returncode is not None:
             raise DesktopError("O executor da conversa não está disponível.")
-        if self.native_tid:
+        if self.isolated or self.integrated:
+            self.prepare_sources(tid)
+        if self.native_tid and not self.isolated:
             check_writer(self.home, tid, native=True)
         else:
             check_writer(self.home, tid)
@@ -236,18 +261,33 @@ class ConversationRPC(UsageRPC):
 
 
 @asynccontextmanager
-async def native_connection(tid, project_channel=None):
+async def native_connection(tid, project_channel=None, *, project=None):
+    from contextlib import ExitStack
     if not canonical_id(tid):
         raise DesktopError("Tópico inválido.")
-    async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True, project_channel=project_channel) as client:
-        client.native_tid = tid
-        yield client
+    with ExitStack() as handles:
+        async with run_profile(Path.home() / ".codex", ConversationRPC, conversation=True, native=True,
+                               project_channel=project_channel) as client:
+            client.native_tid = tid
+            if project is not None:
+                client.integrated, client.project = True, project
+                client.handles, client.sources = handles, None
+            yield client
 
 
 @asynccontextmanager
-async def conversation_connection(profile_id, project_channel=None):
+async def conversation_connection(profile_id, project_channel=None, *, topic=None, project=None):
     home = profile_path(profile_id)
     if not home.is_dir():
         raise DesktopError("Perfil indisponível. Reconecte a conta e autorize novamente.")
-    async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel) as client:
-        yield client
+    from contextlib import ExitStack
+    with ExitStack() as handles:
+        async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel,
+                               protected_sources=bool(topic)) as client:
+            if topic:
+                if not canonical_id(topic["tid"]):
+                    raise DesktopError("Tópico inválido.")
+                client.isolated = True
+                client.native_tid, client.project = topic["tid"], project
+                client.handles, client.sources = handles, None
+            yield client

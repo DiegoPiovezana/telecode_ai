@@ -283,14 +283,18 @@ async def send_rich(bot, html, **options):
         return await bot.do_api_request("send_rich_message", {**options, "rich_message": payload(html)},
                                         return_type=Message)
     except (BadRequest, EndPointNotFound) as error:
-        if isinstance(error, BadRequest) and not _format_error(error):
+        if isinstance(error, BadRequest) and not _format_error(error, html):
             raise
         return None
 
 
-def _format_error(error):
+def _format_error(error, html=""):
     # Sem reenvio por timeout, erro de destino, permissão, flood ou entrega incerta.
     reason = str(error).lower()
+    if "<tg-emoji " in html and any(word in reason for word in (
+            "custom emoji", "custom_emoji", "emoji_invalid", "premium_account_required",
+            "premium required", "document_invalid", "emoji not allowed")):
+        return True
     return any(word in reason for word in ("rich_message", "rich message", "rich text", "rich_text",
                                            "can't parse", "unsupported tag", "message is too long",
                                            "message_too_long", "message text is empty", "text must be non-empty"))
@@ -311,7 +315,7 @@ async def edit_rich_at(bot, chat_id, message_id, html, keyboard=None):
             text=None, chat_id=chat_id, message_id=message_id, reply_markup=keyboard,
             api_kwargs={"rich_message": payload(html)})
     except BadRequest as error:
-        if not _format_error(error):
+        if not _format_error(error, html):
             raise
         return None
 

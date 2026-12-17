@@ -1,5 +1,34 @@
 # Telecode AI
 
+## 1.23.0 · Conversa contínua no Telegram
+
+- Digite a próxima mensagem no privado sem precisar de /refresh, inclusive após uma troca automática de conta.
+- Revise o rascunho se a conversa ficar ocupada ou mudar antes da confirmação. Cada envio continua exigindo sua autorização.
+- Confira a conta usada, a troca automática, a espera total, a entrada sem cache e o percentual em cache no recibo do pedido.
+
+## 1.22.0 · Integração ao perfil do Desktop
+
+- Use /modo no tópico para escolher o perfil local do Desktop ou voltar ao executor isolado, que continua sendo o padrão.
+- A integração exige conta fixa, mesmo usuário e espaço, sessão validada e permissão para o projeto. Não altera o login do Desktop.
+- A conversa precisa estar livre. Use /acompanhar para receber um aviso quando a trava cair e o histórico for confirmado.
+
+## 1.21.2 · Verificação de conversas derivadas
+
+- A leitura pode prosseguir quando o PC usa outro segmento da conversa de origem e o índice confirma a ligação direta com o arquivo compactado.
+- O arquivo ativo da origem continua livre para o PC. A conversa do tópico precisa estar livre e verificada antes do envio.
+
+## 1.21.1 · Histórico de conversas longas
+
+- O bot reconhece segmentos compactados da própria conversa e distingue arquivos antigos de ciclos reais.
+- O envio continua bloqueado enquanto o PC mantém a trava de escrita. Use /acompanhar para receber um aviso no tópico.
+- A liberação informa quando falta uma origem ou outra conversa está ocupada.
+
+## 1.21.0 · Conta por tópico
+
+- Use /account no tópico para fixar uma conta, trocar ao esgotar ou priorizar a cada pedido.
+- Conversas recuperadas usam o perfil autorizado do tópico. O Desktop mantém a conta ativa.
+- O histórico pode passar por nova verificação antes da primeira liberação.
+
 ## 1.20.0 · Aviso de conversa disponível
 
 - Toque em 🔔 Avisar quando livre ou use /acompanhar no privado ou no tópico. O acompanhamento continua após reiniciar o aplicativo.

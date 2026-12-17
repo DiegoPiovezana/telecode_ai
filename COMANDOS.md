@@ -2,28 +2,46 @@
 
 > Administre o bot no chat privado pareado. Nos tópicos vinculados, use texto, `/status`, `/refresh` ou `/history`. O pedido de vínculo começa com `/vincular` no grupo. O modo Desktop é o padrão. Confira [como instalar e parear](README.md#início-no-windows) e [como funcionam os perfis de limites](LIMITES.md).
 
+## Idioma dos comandos
+
+A escolha vale para o proprietário pareado, inclusive nos grupos vinculados. No chat privado, use **/menu → 🌐 Idioma** no modo Desktop ou digite `/idioma` ou `/language`. A preferência é salva no PC e continua após reiniciar o bot. Um novo pareamento começa em **Automático**.
+
+| Escolha | Português | English |
+| --- | --- | --- |
+| Seguir o Telegram | `/idioma auto` | `/language auto` |
+| Português | `/idioma pt` | `/language pt` |
+| English | `/idioma en` | `/language en` |
+
+As sugestões e a ajuda usam um idioma por vez. O padrão para idiomas ainda sem tradução é português. Os demais painéis e o aplicativo Windows continuam em português. As duas grafias funcionam em qualquer idioma e preservam os argumentos. Os atalhos antigos, inclusive `/quota` para limites, continuam válidos. A lista de sugestões evita repetir atalhos da mesma função.
+
+Nos grupos use `/conta` ou `/account` para a conversa vinculada. A administração de todas as contas e a escolha de idioma ficam no privado. O Telegram pode levar algum tempo para atualizar a lista. Se houver falha de rede, abra `/menu` no privado e consulte o grupo por `/topicos` após restabelecer a conexão.
+
 ## Telegram no modo Desktop
 
-| Comando | O que faz |
-| --- | --- |
-| `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
-| `/start`, `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
-| `/topicos` | Permite [pesquisar, filtrar e abrir tópicos vinculados](TOPICOS.md#encontrar-um-tópico-vinculado). Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
-| `/chats` | Abre o submenu de conversas originais do projeto. |
-| `/help` | Mostra os atalhos do Desktop. |
-| `/refresh`, `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
-| `/acompanhar` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
-| `/cancelar_aviso` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
-| `/liberar` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
-| **🔓 Liberar conversa do PC** | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
-| `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
-| `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
-| `/consumo` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
-| `/usage`, `/quota` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
-| `/seguranca` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
-| `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
+| Português | English | O que faz |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/modelo` | `/model` | Configura o modelo e o esforço da conversa. |
+| `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
+| `/id` | `/id` | Mostra seu ID e o botão de cópia para parear no PC. |
+| `/iniciar` · `/menu` | `/start` · `/menu` | Abre Conversas, Contas, Limites, Ajuda e [Permissões](#cópia-de-mensagens). |
+| `/topicos` | `/topics` | Permite [pesquisar, filtrar e abrir tópicos vinculados](TOPICOS.md#encontrar-um-tópico-vinculado). Revisa a [conversão do grupo](TOPICOS.md#ativar-ou-desativar-tópicos-no-telegram), permite definir a conta padrão, [importar conversas](TOPICOS.md#importar-conversas-existentes) e configurar a sincronização nos dois sentidos dos [grupos privados por projeto](TOPICOS.md) no Desktop com envio habilitado. |
+| `/conversas` | `/chats` | Abre o submenu de conversas originais do projeto. |
+| `/ajuda` | `/help` | Mostra os atalhos do Desktop. |
+| `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o turno mais recente e atualiza o [indicador de disponibilidade](CONVERSAS.md#como-continuar-a-conversa-aberta). |
+| `/acompanhar` | `/watch` | No privado ou no tópico, acompanha a conversa até o PC liberá-la. O [aviso persistente](CONVERSAS.md#acompanhar-sem-arquivar) sobrevive ao reinício do bot. |
+| `/cancelar_aviso` | `/unwatch` | Cancela somente o acompanhamento de disponibilidade da conversa atual nesse chat. |
+| `/modo` | `/mode` | Em um tópico ou grupo vinculado, confirma a integração ao [perfil local do Desktop](CONVERSAS.md#modo-integrado-ao-desktop) ou a volta ao executor isolado. |
+| `/liberar` | `/release` | No privado ou no próprio tópico, verifica a sessão e oferece a [restauração assistida](CONVERSAS.md#liberar-conversa-do-pc). Aguarde o painel antes de arquivar no PC. |
+| **🔓 Liberar conversa do PC** | — | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
+| `/status` | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. Use `/usage` para comparar contas e ver as datas e horas de renovação. |
+| `/contas` | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/consumo` | `/consumption` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
+| `/limites` | `/usage` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
+| `/seguranca` | `/security` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
+| `/desparear` | `/lock` | Revoga o pareamento e interrompe o acesso pelo Telegram. Para retomar, pareie no PC e autorize de novo os espaços desejados. |
 
-Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Se a escolhida estiver em uso no PC, aguarde a liberação e toque em **Atualizar conversa** ou use `/refresh`. Confira o último turno antes de enviar o texto de novo. O bot não tenta reenviar automaticamente.
+Com a entrada habilitada, siga o [passo a passo para conversar](CONVERSAS.md). Se o painel exibir **Leitura**, toque em **Escolher conta de envio** ou use `/accounts`. Autorize o perfil no PC se necessário, toque em **Usar Conta N** e volte por **Verificar conversa original**. Desktop e VS Code podem ficar abertos em outras conversas. Depois da resposta automática, digite a próxima mensagem diretamente no privado ou no tópico. Se o bot oferecer **📝 Revisar rascunho**, aguarde a liberação e toque no botão para voltar à confirmação. O [rascunho](CONVERSAS.md#rascunho-e-troca-automática) expira em dez minutos. O bot não tenta reenviar automaticamente.
 
 Nos grupos autorizados, consulte as [sugestões de comandos](TOPICOS.md#sugestões-de-comandos). Use `/account` para a conta da conversa e `/accounts` no privado para a administração global.
 
@@ -45,11 +63,22 @@ O catálogo é consultado na conta escolhida. A oferta não garante acesso nem s
 
 ## Acompanhamento em tempo real
 
-No modo Desktop, ao confirmar um pedido pelo Telegram, acompanhe a mensagem de envio no privado ou no próprio tópico. O bot mostra o tempo, a atividade atual, as etapas recentes e o consumo confirmado. Toque em **💭 Resumo do Codex** para expandir a última seção pública disponível em itálico. A apresentação pode variar conforme o cliente. Se o modelo não fornecer um resumo ou o filtro de privacidade recusar o trecho, os demais indicadores continuam funcionando.
+O recibo identifica a **conta usada** e indica a troca automática quando o destino mudou. O tempo ao lado do título é o da medição. A **espera total** vai do recebimento do pedido pelo bot até a preparação do recibo e inclui verificações, tempo para confirmar, execução e consulta da resposta. Uma indicação de próxima conta vale para o próximo pedido.
+
+No detalhe dos tokens, a porcentagem em cache usa a entrada como base. Por exemplo, de 143.839 tokens de entrada, 143.810 em cache deixam 29 sem cache. A barra representa a ocupação do contexto da última chamada. Uma variação semanal indetectável pode refletir a precisão do indicador.
+
+No modo Desktop, a confirmação do pedido vira um painel no privado ou no tópico. A primeira linha mostra a atividade atual e o tempo decorrido. Logo abaixo, 👤 identifica a conta que recebeu o pedido pelo apelido e tipo. Sem apelido, aparece o número da conta e o tipo. O rodapé reúne modelo, esforço e até duas etapas anteriores. O bot verifica mudanças a cada três segundos. Depois de meio minuto, o relógio avança a cada 15 segundos, mas uma mudança de atividade ou de medição pode aparecer antes.
+
+O ícone acompanha a etapa do pedido. ⚙️ indica execução, 🧠 análise, 🔎 pesquisa e ✍️ escrita. ✋ indica que uma ação do projeto aguarda aprovação e o texto informa se ela deve ser feita no privado ou no PC. Quando o Codex informa falha ou interrupção, ⚠️ aparece no recibo. O Telegram reproduz a animação no próprio cliente. A reprodução no cabeçalho pode variar. Se o formato for recusado, o bot mantém os ícones comuns e os textos.
+
+- **💭 Resumo do Codex** abre a última seção pública completa e aprovada pelo filtro de privacidade. Quando outra seção fica pronta, o painel substitui a anterior. Textos parciais e raciocínio interno ficam de fora. Se não houver resumo disponível, o painel continua mostrando a atividade e o consumo.
+- **⚡ Total de tokens** abre entrada e saída. O cache já faz parte da entrada e os tokens de raciocínio já fazem parte da saída. Quando disponíveis, o bloco também mostra o contexto da última chamada e a variação semanal da conta. Essa variação pode incluir outras conversas da mesma conta. A medição pode chegar só no fim. A indicação de contagem parcial e o alerta de consumo alto ficam visíveis mesmo com o bloco fechado.
+
+O tamanho da fonte do rodapé e a apresentação dos blocos dependem do cliente do Telegram. Sem Rich Text, o bot usa citações expansíveis e itálico.
 
 Em **/menu → Permissões → Acompanhamento**, escolha **🙈 Ocultar resumos** para manter só os indicadores ou **⏸ Desativar acompanhamento** para parar as atualizações. Ambos vêm ativos no nível padrão. Níveis reforçados da Central de Segurança ocultam os resumos. Confira a opção antes de enviar. A filtragem reduz o risco de exposição, mas o texto pode mencionar o projeto e fica visível no Telegram enquanto publicado.
 
-O bot edita a confirmação ao encerrar o turno. A resposta automática chega separadamente. Se você escolheu consultar manualmente ou a edição falhar, confira **/status**. O Telecode não grava os resumos no histórico de consumo e não altera o contexto da conversa. Essas edições não apagam cópias nem garantem a remoção de uma prévia já enviada.
+Ao terminar, o bot retira o resumo e as etapas da confirmação. Os detalhes da medição continuam disponíveis no total de tokens. A resposta automática chega separadamente. Se você escolheu consultar manualmente ou a edição falhar, confira **/status**. O Telecode não grava os resumos no histórico de consumo e não altera o contexto da conversa. Essas edições não apagam cópias nem garantem a remoção de uma prévia já enviada.
 
 Veja [como interpretar as medições](CONSUMO.md#consumo-por-prompt).
 
@@ -63,11 +92,11 @@ Em **/accounts**, consulte no topo a conta de envio, a quantidade de contas por 
 
 Os painéis, alertas, históricos e respostas seguem o [guia de formatação com Rich Text](FORMATACAO-TELEGRAM.md). Em **/usage**, abra **Detalhes e metas** no modo compacto ou **Metas e previsão de consumo** no detalhado para conferir o ritmo real e as metas de 1h, 5h, 24h e 48h. Os avisos de risco ficam visíveis mesmo com a seção fechada. Se a API recusar o formato, o bot usa texto com destaques e mantém os botões. O fixado continua compacto.
 
-Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O círculo representa o saldo da conta. O cadeado ao lado indica que a conversa está ocupada ou há um envio pendente. Por exemplo, **🟢🔒 45% / 25% · Planejamento** indica saldo disponível com a conversa bloqueada. O botão único indica se é possível abrir a conversa, conferir o estado, escolher conta, acompanhar um envio ou iniciar a liberação. O indicador reflete a última verificação. Use /refresh para consultar novamente. Uma conversa livre não fica reservada.
+Digite `/` para ver as sugestões no chat privado pareado. Abra `/menu` e toque em **💬 Conversas**. Ao abrir ou atualizar uma conversa, o fixado mostra primeiro o saldo de 5h e depois o semanal, por exemplo **🟢 45% / 25% · Planejamento**. Se o saldo esgotar, aparece **🟠 5h 0% · 2h35** ou **🔴 7d 0% · 2d3h** antes do título. O título é encurtado conforme o espaço restante em 32 caracteres. Um traço indica saldo sem confirmação. O círculo representa o saldo da conta. Durante uma execução confirmada pelo bot, ⚙️ aparece ao lado do saldo e **📊 Progresso** abre o estado do envio. 🔒 indica ocupação no PC ou um envio pendente sem execução local confirmada. Por exemplo, **🟢🔒 45% / 25% · Planejamento** indica saldo disponível com a conversa bloqueada. O botão único indica se é possível abrir a conversa, conferir o estado, escolher conta, acompanhar um envio ou iniciar a liberação. O indicador reflete a última verificação. Use /refresh para consultar novamente. Uma conversa livre não fica reservada.
 
 No fixado, **💬 Abrir** abre a conversa disponível. Se o último turno terminou e a trava permanece no PC, **🔓 Liberar** abre a [confirmação no privado](CONVERSAS.md#liberar-conversa-do-pc). Nos tópicos, **🔓 Liberar** acompanha a trava por até dois minutos. Toque em **📦 Preparar liberação pelo PC** ou use `/liberar` no próprio tópico para iniciar a conferência sem esperar. Nenhum desses botões interrompe tarefas ou força o arquivamento.
 
-A segunda linha mostra modelo, esforço, tokens observados na conversa nas últimas 24h e variação aproximada da cota semanal da conta de envio. **1×** indica uma preferência temporária. **—** indica falta de dados. A variação inclui apenas janelas de envio medidas pelo bot e pode incluir consumo simultâneo de outras conversas.
+Na segunda linha, 👤 identifica a conta de envio do privado ou do próprio tópico. Sem apelido, aparece o número da conta. **Leitura** indica que ainda não há conta de envio selecionada. Toque na linha do apelido, modelo e esforço para abrir os tokens observados na conversa nas últimas 24h e a variação aproximada da cota semanal da conta. Se o Telegram recusar o formato, toque na área oculta para revelar os valores disponíveis. **1×** indica uma preferência temporária. **—** indica falta de dados. A variação inclui apenas janelas de envio medidas pelo bot e pode incluir consumo simultâneo de outras conversas.
 
 O fixado acompanha a troca de conta, o fim dos turnos iniciados pelo Telegram e as consultas de limites por `/usage` ou `/quota`. A consulta de limites reaproveita o saldo da conta selecionada. A atualização automática do saldo no fixado respeita um intervalo de 30 segundos. A medição do turno pode fazer uma consulta adicional no final para comparar a cota semanal. Respostas próximas são agrupadas. A atualização do fixado é independente dos [alertas do Desktop](#alertas-do-desktop).
 
@@ -146,7 +175,7 @@ Ao alterar o apelido pelo Telegram ou pelo Windows, o bot atualiza a conversa, o
 
 ## Prioridade por conversa
 
-No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. Em um grupo, use **/account → Escolher conta** e confirme a preferência no privado. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.
+No privado, escolha uma conta autorizada, abra a conversa em **/chats** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. No tópico, use **/account** e confirme a preferência ali mesmo. Escolha uma conta para fixá-la, **Trocar ao esgotar** para manter a atual até zerar uma janela ou **Sempre usar a mais prioritária** para reavaliar a cada pedido. Somente contas autorizadas para o projeto participam. Conversas exclusivas permanecem fixas. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.
 
 A lista de contas da conversa segue a [prioridade de uso](LIMITES.md#disponibilidade-e-prioridade), mesmo com a visualização alfabética em /usage. A conta exibida é a atual. A cada rascunho e confirmação, o bot confere os saldos das contas autorizadas e a compatibilidade com a conversa original. A prioridade pode mudar com saldo restante. Se mudar durante a revisão, confirme o novo destino. O bot nunca repete o pedido.
 
@@ -221,15 +250,16 @@ Execute na raiz do projeto com o ambiente preparado. Os comandos de cadastro e d
 
 O comando `.\.venv\Scripts\python.exe run.py --isolated` inicia o perfil separado. Encerre a outra instância antes de usá-lo. Esse modo tem seus próprios logins e conversas.
 
-| Comandos | Finalidade |
-| --- | --- |
-| `/start`, `/help`, `/id`, `/lock` | Menu, ajuda, ID e revogação. |
-| `/login`, `/cancel_login`, `/accounts` | Login, cancelamento e gerenciamento de sessões do perfil isolado. |
-| `/usage`, `/quota`, `/bankedreset` | Consultar cotas e, pelo último comando, gerenciar uma renovação guardada. O Desktop só permite consulta. |
-| `/projects`, `/cd` | Selecionar o projeto. |
-| `/new`, `/resume`, `/chats`, `/sessions`, `/active` | Criar, retomar ou alternar conversas. |
-| `/draft`, `/send`, `/voice` | Preparar texto, anexos e áudio. |
-| `/model`, `/queue`, `/steer`, `/stop`, `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
+| Português | English | Finalidade |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/iniciar` · `/ajuda` · `/id` · `/desparear` | `/start` · `/help` · `/id` · `/lock` | Menu, ajuda, ID e revogação. |
+| `/entrar` · `/cancelar_login` · `/contas` | `/login` · `/cancel_login` · `/accounts` | Login, cancelamento e gerenciamento de sessões do perfil isolado. |
+| `/limites` · `/renovacao` | `/usage` · `/bankedreset` | Consultar cotas e, pelo último comando, gerenciar uma renovação guardada. O Desktop só permite consulta. |
+| `/projetos` · `/pasta` | `/projects` · `/cd` | Selecionar o projeto. |
+| `/nova` · `/retomar` · `/conversas` · `/sessoes` · `/ativas` | `/new` · `/resume` · `/chats` · `/sessions` · `/active` | Criar, retomar ou alternar conversas. |
+| `/rascunho` · `/enviar` · `/voz` | `/draft` · `/send` · `/voice` | Preparar texto, anexos e áudio. |
+| `/modelo` · `/fila` · `/orientar` · `/parar` · `/cancelar` | `/model` · `/queue` · `/steer` · `/stop` · `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
 
 ## Novidades e consulta rápida
 

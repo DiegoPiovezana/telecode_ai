@@ -21,6 +21,15 @@ Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que a
 
 O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
 
+## Modo integrado ao Desktop
+
+O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, escolha a conta fixa do tópico em **/account**, abra **/modo** no mesmo tópico e toque em **Confirmar integração** em até dois minutos. Em um grupo sem tópicos, use os comandos no grupo vinculado. Para sair, use **/modo → Voltar ao isolado**. A mudança vale só para esse vínculo e invalida confirmações anteriores. Os avisos persistentes permanecem ativos.
+
+- O perfil local é o que o servidor do Codex no Windows consegue confirmar. Pode divergir da seleção visível na janela. O login local e o login separado autorizado devem identificar o mesmo usuário e espaço. O bot não troca a conta no PC. Se o login local mudar, volte ao isolado e faça uma nova confirmação.
+- A integração usa um processo do Codex iniciado em segundo plano no perfil local para retomar o ID original. Cada envio exige confirmação no Telegram. O Telecode confere conta, projeto, permissões, último turno, arquivos de origem, fila e exclusividade da escrita. O terminal continua desativado. Use o modo isolado para voltar à troca automática de contas.
+- **A trava continua valendo.** A janela pode manter uma conversa ociosa carregada. A fila compartilhada não permite exigir que a conta e o último turno continuem os mesmos ao executar. Por isso o Telecode não deposita pedidos nessa fila. Use **/acompanhar**, aguarde o aviso, confira **/refresh** e só então envie o pedido. A validação de históricos recuperados continua obrigatória.
+- O fluxo não depende de cliques ou de uma janela desbloqueada. Com o Windows bloqueado, mantenha a sessão iniciada, o PC acordado e conectado, o bot ativo e os logins válidos. O bloqueio do Telecode em **/lock** continua valendo. Se uma etapa exigir confirmação local ou novo login, aguarde o acesso ao computador.
+
 ## Liberar conversa do PC
 
 ### Acompanhar sem arquivar
@@ -71,12 +80,19 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 ## Para enviar
 
 1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.
-2. Envie `/refresh` para ver o último turno. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
+2. Abra o último turno da conversa. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
 3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
 4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
-5. Após a resposta ou a conclusão confirmada em `/status`, retome a mesma conversa no PC. Quando voltar do PC para o Telegram, termine o turno, libere a conversa e use `/refresh`.
+5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/refresh** se quiser reler o último turno.
 
-Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. O bot não escolhe outra conta se faltar cota, houver recusa do Codex ou a sessão expirar.
+### Rascunho e troca automática
+
+- Se a conversa ficar ocupada, aguarde a liberação e toque em **📝 Revisar rascunho**. O botão só prepara outra confirmação. Se o último turno mudar no privado, confira o trecho recente antes de revisar.
+- Cada confirmação vale uma vez. Uma mudança automática de conta antes do envio exige conferir o novo destino. A conta indicada como próxima depois da resposta pode mudar de novo até a confirmação.
+- O bot mantém só o rascunho atual em memória por até dez minutos desde a digitação. Revisões não renovam o prazo. Cancelar, abrir outro painel, escrever outro pedido, trocar de vínculo ou reiniciar pode descartar o texto. No grupo, a mensagem de origem deve continuar íntegra no mesmo tópico.
+- Se a entrega ficou incerta, consulte **/status** antes de repetir. O bot não reenvia sozinho. A conversa original permanece no Codex com as mesmas verificações de acesso e de bloqueio.
+
+Para alternar, termine o envio anterior, escolha outra conta autorizada em `/accounts` e use **Verificar conversa original**. Rascunhos anteriores à seleção são descartados. A troca por limite ou prioridade depende do modo escolhido e de uma conta autorizada para o projeto. Uma recusa do Codex ou uma sessão expirada não autoriza repetir o envio.
 
 ## Permissões
 

@@ -54,6 +54,7 @@ class AccountDesktop(Desktop):
         self.before_turn = None
         self.topic_origin = None
         self.native_topic = None
+        self.desktop_mode = None
 
     @property
     def running(self):
@@ -66,7 +67,23 @@ class AccountDesktop(Desktop):
         session.before_turn = before_turn
         session.topic_origin = None
         session.native_topic = None
+        session.desktop_mode = None
         return session
+
+    def configure_topic(self, row):
+        """A preferência assinada só escolhe o transporte. Não concede acesso."""
+        self.topic_origin = row.get("origin")
+        self.native_topic = row.get("native_topic")
+        self.desktop_mode = row.get("desktop_mode")
+        if "desktop_mode" in row:
+            mode = self.desktop_mode
+            if (not isinstance(mode, dict) or not mode.get("session") or not mode.get("fork")
+                    or row.get("priority") or row.get("exhausted")):
+                raise DesktopError("Modo incompatível. Confira /modo.")
+            marker = dict(tid=row["saved"]["thread_id"], fork=mode["fork"])
+            if self.native_topic is not None and self.native_topic != marker:
+                raise DesktopError("Origem alterada. Confira /modo.")
+            self.native_topic = marker
 
     def routes(self, owner):
         return choices(self.gate, owner, self.project)
@@ -146,14 +163,14 @@ class AccountDesktop(Desktop):
                     and row.tag in limits and limits[row.tag].eligible)
         return sorted(eligible, key=lambda row: (order_key(row.name, limits[row.tag], True), row.number))
 
-    async def replacement(self, owner, expected, *, after_reply=False, priority=False):
+    async def replacement(self, owner, expected, *, after_reply=False, priority=False, exhausted=False):
         """Preparar uma alternativa isolada, sem trocar a seleção durante as consultas."""
         source = self.route
         if source and self.exclusive(owner, expected.thread_id, enforce=True):
             if priority:
                 raise DesktopError(EXCLUSIVE)
             return None
-        if self.native_topic or not source or not (priority or switch_enabled(
+        if (self.native_topic and not self.isolated_topics) or not source or not (priority or exhausted or switch_enabled(
                 self.gate, owner, source.scope, source.project_key)):
             return None
         self._check(owner, source)
@@ -178,6 +195,7 @@ class AccountDesktop(Desktop):
             # Nenhum outro painel pode observar uma conta provisória.
             probe = self.topic_session(None)
             probe.topic_origin = self.topic_origin
+            probe.native_topic = self.native_topic
             probe.route, probe.session = row, login
             try:
                 view, title, _, _ = await probe.history(owner, expected.thread_id, previous=expected, structured=True)
@@ -190,7 +208,7 @@ class AccountDesktop(Desktop):
             self._check(owner, source)
             verify_route(self.gate, owner, self.project, row)
             if (self.session != session or self._lock.locked() or self.running or self.outbox.busy()
-                    or (not priority and not switch_enabled(self.gate, owner, source.scope, source.project_key))):
+                    or (not priority and not exhausted and not switch_enabled(self.gate, owner, source.scope, source.project_key))):
                 raise DesktopError("A seleção mudou. Confira /status.")
             reason = "semanal" if current.remaining[1] == 0 else "de 5h"
             return row, view, " ".join(title.split()), limits.remaining, "priority" if priority else reason
@@ -204,10 +222,18 @@ class AccountDesktop(Desktop):
         raise DesktopError("Limite atingido. Nenhuma outra conta autorizada com saldo e acesso "
                            "à conversa livre foi confirmada. Confira /accounts.")
 
-    def _channel(self, route):
+    @property
+    def isolated_topics(self):
+        return not self.desktop_mode and self.worker is conversation_connection
+
+    def _channel(self, route, channel=None):
+        if self.desktop_mode:
+            return native_connection(self.native_topic["tid"], channel, project=self.project)
+        if self.native_topic and self.isolated_topics:
+            return self.worker(route.profile_id, channel, topic=self.native_topic, project=self.project)
         if self.native_topic:
-            return native_connection(self.native_topic["tid"])
-        return self.worker(route.profile_id)
+            return native_connection(self.native_topic["tid"], channel) if channel else native_connection(self.native_topic["tid"])
+        return self.worker(route.profile_id, channel) if channel else self.worker(route.profile_id)
 
     def _native_stamp(self, thread, rpc):
         import hashlib
@@ -215,27 +241,41 @@ class AccountDesktop(Desktop):
         if (thread["id"] != marker["tid"] or thread.get("archived")
                 or hashlib.sha256((thread.get("forkedFromId") or "").encode()).hexdigest() != marker["fork"]):
             raise DesktopError("A origem da conversa mudou.")
-        return rpc.native_session, history_stamp(thread, reading=True)
+        return (None if self.isolated_topics else rpc.native_session), history_stamp(thread, reading=True)
 
     async def _check_native(self, rpc, owner, route):
         if rpc.native_tid != self.native_topic["tid"]:
             raise DesktopError("Executor de outro tópico.")
+        if self.isolated_topics:
+            # Durante uma aprovação, o leitor do turno já está consumindo o stdio.
+            if rpc.started:
+                async with profile_connection(route.profile_id) as login:
+                    active = await verify_identity(login, self.gate, owner, route)
+            else:
+                active = await verify_identity(rpc, self.gate, owner, route)
+            if not rpc.isolated or active.session != self.session or rpc.native_session != active.session:
+                raise DesktopError("Sessão do tópico alterada.")
+            return
         async with self.connector(allow_input=False) as proxy:
             active = await verify_identity(proxy, self.gate, owner, route)
-        if active.session != rpc.native_session:
-            raise DesktopError("Sessão do Desktop alterada. Confira a conta e use /refresh.")
+        if (active.session != rpc.native_session
+                or self.desktop_mode and active.session != self.desktop_mode["session"]):
+            raise DesktopError("Sessão do Desktop alterada. Confira a conta e use /modo.")
 
     async def _bound(self, rpc, owner, route, *, quota=False):
         self._check(owner, route)
         identity = await verify_identity(rpc, self.gate, owner, route, quota=quota)
         if self.native_topic:
+            if self.desktop_mode and (rpc.isolated or not rpc.integrated):
+                raise DesktopError("Executor diferente do modo escolhido.")
             if getattr(rpc, "native_session", identity.session) != identity.session:
                 raise DesktopError("A sessão nativa mudou.")
             rpc.native_session = identity.session
             await self._check_native(rpc, owner, route)
             # A autorização assinada do tópico continua vinculada à sessão isolada.
-            async with profile_connection(route.profile_id) as isolated:
-                identity = await verify_identity(isolated, self.gate, owner, route)
+            if not self.isolated_topics:
+                async with profile_connection(route.profile_id) as isolated:
+                    identity = await verify_identity(isolated, self.gate, owner, route)
         self._check(owner, route)
         if identity.session != self.session:
             raise DesktopError("O login mudou. Selecione a conta novamente em /accounts.")
@@ -360,6 +400,9 @@ class AccountDesktop(Desktop):
         if route:
             from core.prompt_usage import choice
             view = replace(view, preference=choice(self, user_id, view, route.scope))
+            if self.desktop_mode and view.method == "turn/start":
+                from core.project_access import mode
+                view = replace(view, desktop_access=mode(self))
         return view, name, body, older
 
     async def _check_head(self, rpc, owner, route, expected, *, resumed=False):
@@ -413,13 +456,14 @@ class AccountDesktop(Desktop):
         from core.project_access import Execution
         from core.project_channel import Channel
         run = Execution(self, owner, route, expected, review, client_id)
+        if self.desktop_mode and run.level != expected.desktop_access:
+            raise DesktopError("Permissões do projeto alteradas. Confira /refresh antes de confirmar.")
         if not run.level:
             async with self._channel(route) as rpc:
                 yield rpc, None
             return
         async with Channel(run) as channel:
-            connection = (native_connection(self.native_topic["tid"], channel) if self.native_topic
-                          else self.worker(route.profile_id, channel))
+            connection = self._channel(route, channel)
             async with connection as rpc:
                 try:
                     yield rpc, run
@@ -458,11 +502,12 @@ class AccountDesktop(Desktop):
                         if pref and pref[:2] not in await catalog(rpc):
                             raise DesktopError("Modelo ou esforço indisponível nesta conta. Use /model.")
                         await rpc.resume(thread, self.project)
-                        if run:
+                        if run or self.desktop_mode:
                             servers = await rpc._request("mcpServerStatus/list", {})
                             rows = servers["data"]
-                            if (len(rows) != 1 or servers.get("nextCursor") or rows[0]["name"] != "telecode"
-                                    or set(rows[0]["tools"]) != {"project"}):
+                            if (servers.get("nextCursor") or (not run and rows != [])
+                                    or run and (len(rows) != 1 or rows[0]["name"] != "telecode"
+                                                or set(rows[0]["tools"]) != {"project"})):
                                 raise DesktopError("Ferramentas não confirmadas. Confira o modo no PC.")
                         await self.handoff(tid, rpc)
                         await self._check_head(rpc, owner, route, expected, resumed=True)
@@ -491,6 +536,10 @@ class AccountDesktop(Desktop):
                         # ainda não é tentativa de envio e deve liberar o recibo.
                         policy.require()
                         self.exclusive(owner, tid, enforce=True)
+                        if self.desktop_mode:
+                            from core.project_access import mode
+                            if mode(self) != expected.desktop_access:
+                                raise DesktopError("Permissões do projeto alteradas. Use /refresh.")
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         if run:

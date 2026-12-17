@@ -36,6 +36,7 @@ class Revision:
     model_pair: tuple = field(default=("", ""), compare=False)
     preference: tuple = field(default=(), compare=False)
     native_revision: tuple = field(default=(), repr=False)
+    desktop_access: int | None = field(default=None, compare=False, repr=False)
 
 
 class EmptyTopic(dict):
