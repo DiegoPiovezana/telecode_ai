@@ -363,6 +363,12 @@ class Release(unittest.IsolatedAsyncioTestCase):
                 check_idle_receipt(self.tid, self.path)
             holder.return_value = "Codex Desktop"
             check_idle_receipt(self.tid, self.path)
+            with closing(sqlite3.connect(self.index, isolation_level=None)) as db:
+                db.execute("UPDATE threads SET daybreak_enabled=1")
+                with self.assertRaises(DesktopError):
+                    check_idle_receipt(self.tid, self.path)
+                db.execute("UPDATE threads SET daybreak_enabled=NULL")
+                check_idle_receipt(self.tid, self.path)
             with self.assertRaises(DesktopError):
                 check_idle_receipt(self.tid, self.index)
             for filename, table in (("queue_1.sqlite", "queued_items"),

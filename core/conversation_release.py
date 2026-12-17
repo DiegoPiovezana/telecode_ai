@@ -91,7 +91,7 @@ def check_idle_receipt(tid, path, *, locked=True):
     home = Path.home() / ".codex"
     try:
         row = _query(home, "state_5.sqlite", """
-            SELECT rollout_path FROM threads WHERE id=:tid AND archived=0 AND daybreak_enabled=0
+            SELECT rollout_path FROM threads WHERE id=:tid AND archived=0 AND (daybreak_enabled=0 OR daybreak_enabled IS NULL)
         """, tid)
         if not row or not Path(row[0]).samefile(path) or (locked and holder(home, tid) != "Codex Desktop"):
             raise DesktopError("Não foi possível confirmar a sessão ociosa no Desktop. Confira /status.")
