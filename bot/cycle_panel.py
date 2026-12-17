@@ -35,17 +35,18 @@ async def show(update, context, panel, action="main", value=None, rev=None):
         op, arg = value
         if rev != version:
             raise DesktopError("A lista mudou. Abra os ciclos novamente.")
-        target = {"add": "Autorizar conta", "remove": "Remover autorização", "hours": "Alterar agenda",
+        target = {"add": "Reincluir conta", "remove": "Remover autorização", "hours": "Alterar agenda",
                   "start": "Ativar ciclos", "pause": "Pausar ciclos"}[op]
         detail = arg.title if op in ("add", "remove") else cycles.describe(arg if op == "hours" else hours)
         text = f"⏱️ {target}\n\n{detail}\n📁 {service.project.name}\nContas na agenda atual · {len(selected)}"
         if op == "start":
+            text += "\n\nInclui as contas atuais e futuras com envio autorizado neste projeto, exceto as que você excluir."
             text += "\n\n" + "\n".join(f"👤 {r.title}" for r in selected)
         if op in ("start", "add", "hours"):
             text += "\n\n" + cycles.CONSENT
         buttons.append(("✅ " + target, ("cycles", "save", value, rev)))
     elif action == "accounts":
-        text = "👤 Autorizar por conta\n\n✅ Incluída · ➕ Fora da agenda\nSó aparecem contas com envio autorizado no projeto."
+        text = "👤 Gerenciar exceções\n\n✅ Incluída · ➕ Fora da agenda\nAs contas autorizadas para envio entram automaticamente. Toque para excluir ou reincluir."
         for row in rows:
             chosen = row in selected
             buttons.append((("✅ " if chosen else "➕ ") + row.title,
@@ -69,8 +70,8 @@ async def show(update, context, panel, action="main", value=None, rev=None):
             if enabled and service.outbox.busy():
                 state = f"⏳ Aguardando recibo · confira {command_ref('status')}"
             text = (f"⏱️ Ciclos automáticos de 5h\n\n{state} · {len(selected)} de {len(rows)} contas\n"
-                    f"{cycles.describe(hours)}\n\n")
-            text += "\n\n".join(lines[:12]) or "Escolha as contas e confirme a ativação."
+                    f"{cycles.describe(hours)}\n\nNovas contas com envio autorizado entram automaticamente, salvo exclusões.\n\n")
+            text += "\n\n".join(lines[:12]) or "Nenhuma conta incluída. Confira as permissões e as exclusões."
             if len(lines) > 12:
                 text += "\n\nVeja todas em Gerenciar contas."
             if selected or enabled:

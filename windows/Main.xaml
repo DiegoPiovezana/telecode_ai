@@ -282,7 +282,7 @@
                 <StackPanel>
                   <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
                     <TextBlock Name="CycleState" FontSize="17" FontWeight="SemiBold" Foreground="#00695F"/>
-                    <TextBlock Style="{StaticResource Note}" Text="O Telecode AI envia OK com GPT-6 Luna em esforço baixo quando a janela está inativa. Consome cota, sem usar conversas do projeto."/>
+                    <TextBlock Style="{StaticResource Note}" Text="Contas atuais e futuras com envio autorizado entram automaticamente, salvo exclusões. Cada OK usa cota em uma sessão temporária."/>
                     <WrapPanel Margin="0,10,0,0">
                       <Button Name="CyclePower" Style="{StaticResource Primary}" Content="Ativar ciclos"/>
                     </WrapPanel>

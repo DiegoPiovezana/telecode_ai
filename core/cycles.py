@@ -13,7 +13,7 @@ from core.cycle_rpc import CycleRPC
 from core.desktop_rpc import DesktopError
 from core.limit_display import availability, codex_bucket
 from core.telegram_settings import _save, preferences
-from core.usage_profiles import checked_limits, read_catalog, registration_lock, scope_for, write_catalog
+from core.usage_profiles import checked_limits, read_catalog, registration_lock, scope_for
 from core.usage_rpc import profile_path, run_profile
 
 WINDOW = 18000
@@ -64,9 +64,13 @@ def settings(service, owner):
     plan = prefs.get("cycles", {}).get(key, {})
     catalog = read_catalog(gate, owner, scope)
     rows = [r for r in service.routes(owner) if r.granted]
-    selected = [r for r in rows if catalog.get(r.tag, {}).get("cycle_project") == key]
+    # A autorização manual antiga não cobre contas futuras. Manter a agenda pausada até o aceite.
+    excluded = plan.get("excluded", [])
+    if not isinstance(excluded, list) or any(not isinstance(tag, str) for tag in excluded):
+        raise DesktopError("Lista de exclusões inválida.")
+    selected = [r for r in rows if r.tag not in excluded]
     rev = gate.usage_catalog_proof(owner, "cycles:" + scope, [key, plan, catalog, prefs["names"]])
-    return plan.get("enabled") is True, parse(plan.get("hours", DEFAULT)), rows, selected, rev
+    return plan.get("automatic") is True and plan.get("enabled") is True, parse(plan.get("hours", DEFAULT)), rows, selected, rev
 
 
 def change(service, owner, rev, op, value=None):
@@ -78,30 +82,27 @@ def change(service, owner, rev, op, value=None):
         gate = service.gate
         scope = scope_for(gate, owner)
         key = project_key(service.project)
+        prefs = preferences(gate, owner, scope)
+        plan = prefs.setdefault("cycles", {}).setdefault(key, {})
+        excluded = set(plan.get("excluded", []))
         if op in ("add", "remove"):
             if value not in rows or (value in selected) != (op == "remove"):
                 raise DesktopError("Conta alterada. Atualize os ciclos.")
-            records = read_catalog(gate, owner, scope)
-            item = records[value.tag]
-            if op == "add":
-                if item.get("cycle_project"):
-                    raise DesktopError("Desative os ciclos no outro projeto antes de transferir a conta.")
-                item["cycle_project"] = key
+            if op == "remove":
+                excluded.add(value.tag)
             else:
-                item.pop("cycle_project", None)
-            write_catalog(gate, owner, scope, records)
+                excluded.discard(value.tag)
+        elif op == "hours":
+            hours = parse(value)
+        elif op == "start" and selected and not enabled:
+            enabled = True
+            plan["automatic"] = True
+        elif op == "pause" and enabled:
+            enabled = False
         else:
-            if op == "hours":
-                hours = parse(value)
-            elif op == "start" and selected and not enabled:
-                enabled = True
-            elif op == "pause" and enabled:
-                enabled = False
-            else:
-                raise DesktopError("Escolha uma conta autorizada antes de ativar os ciclos.")
-            prefs = preferences(gate, owner, scope)
-            prefs.setdefault("cycles", {})[key] = dict(enabled=enabled, hours=hours)
-            _save(gate, owner, scope, prefs)
+            raise DesktopError("Confira as contas e a agenda antes de ativar os ciclos.")
+        plan.update(enabled=enabled, hours=hours, excluded=sorted(excluded))
+        _save(gate, owner, scope, prefs)
         security.policy.record("cycles")
 
 

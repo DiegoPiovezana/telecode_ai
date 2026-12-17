@@ -37,9 +37,11 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         write_catalog(self.gate, 42, self.scope, self.records)
         panel = await self.call("panel")
         self.assertFalse(panel["cycleEnabled"])
-        await self.call("cycle_add", panel)
+        self.assertTrue(panel["rows"][0]["cycle"])
+        await self.call("cycle_remove", panel)
         with self.assertRaises(admin.PanelError):
             await self.call("cycle_start", panel)
+        await self.call("cycle_add", await self.call("panel"))
         await self.call("cycle_hours", await self.call("panel"), "07:30 23:00 23456")
         await self.call("cycle_start", await self.call("panel"))
         updated = await self.call("panel")

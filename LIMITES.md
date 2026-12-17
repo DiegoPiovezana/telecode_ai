@@ -6,10 +6,10 @@
 
 A primeira solicitação que usa a franquia de 5h após o vencimento inicia a próxima janela nos [planos com esse limite](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). Iniciar antes pode adiantar a próxima renovação e consome parte do saldo semanal. A franquia semanal permanece a mesma.
 
-1. No privado, abra **/ciclos → Gerenciar contas**. Inclua cada conta desejada e confirme. O perfil precisa ter autorização de envio para o projeto. Uma conta só pode participar de uma agenda por vez.
+1. No privado, abra **/ciclos → Gerenciar contas**. A agenda inclui todas as contas atuais e futuras com envio autorizado neste projeto. Retire as exceções antes de ativar. Contas apenas de consulta ficam de fora. Ao atualizar da seleção manual, os horários e o histórico são preservados. A agenda fica pausada até a confirmação global. A versão anterior não distinguia contas retiradas das nunca incluídas, então revise as exceções.
 2. O padrão é das 07h às 03h do dia seguinte, todos os dias, no horário do PC. Use `/ciclos 07:30 22:00 23456` para segunda a sexta ou `/ciclos 07:30 22:00 17` para o fim de semana. Use 1 para domingo, 2 para segunda, 3 para terça, 4 para quarta, 5 para quinta, 6 para sexta e 7 para sábado. Omitir os dias seleciona todos. Confirme a alteração. Na agenda noturna, a madrugada pertence ao dia de início.
 3. Escolha **Ativar ciclos** e confirme. O bot verifica a elegibilidade periodicamente enquanto estiver ligado. O Windows pode estar bloqueado. Durante suspensão, desligamento ou bloqueio do Telecode AI, os ciclos ficam parados. Ao voltar, o bot verifica a janela atual e descarta os horários perdidos.
-4. Confira **Histórico e consumo** ou **Contas e tópicos → Ciclos de 5h** no Windows. Para interromper os próximos pedidos, use **Pausar** ou retire a conta. Revogar o envio ou arquivar o perfil remove a autorização individual. Ao reconectar, autorize novamente.
+4. Confira **Histórico e consumo** ou **Contas e tópicos → Ciclos de 5h** no Windows. Para interromper os próximos pedidos, use **Pausar** ou retire a conta. Revogar o envio ou arquivar suspende a participação. Ao reautorizar o mesmo usuário e espaço, a conta volta automaticamente, exceto se foi excluída nesta agenda. As exclusões ficam vinculadas ao pareamento e ao projeto.
 
 ### Diagnóstico dos ciclos
 

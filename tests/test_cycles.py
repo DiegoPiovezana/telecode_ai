@@ -106,8 +106,9 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_turn_and_no_duplicate_after_restart(self):
         enabled, _, _, selected, rev = self.read()
-        self.assertFalse(enabled or selected)
-        self.change("add", self.row)
+        self.assertFalse(enabled)
+        self.assertEqual(selected, [self.row])
+        self.change("hours", "07:00 03:00")
         with self.assertRaises(DesktopError):
             cycles.change(self.service, 42, rev, "start")
         self.change("start")
@@ -123,7 +124,6 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.proxy.assert_not_called()
 
     async def test_timeout_is_reserved_and_not_replayed(self):
-        self.change("add", self.row)
         self.change("start")
         self.b.once.side_effect = TimeoutError
         self.assertIn("sem confirmação", await self.tick())
@@ -133,14 +133,35 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cycles.overview(self.service, 42, [self.row], [])[1][0]["result"], "pending")
 
     async def test_paused_between_samples(self):
-        self.change("add", self.row)
         self.change("start")
         self.b.prepare.side_effect = lambda path: self.change("pause")
         await self.tick()
         self.b.once.assert_not_awaited()
 
-    async def test_reauthorization_does_not_restore_cycle(self):
+    async def test_future_grant_and_exclusion_survive_reactivation(self):
+        self.change("start")
+        self.assertEqual(self.read()[3], [self.row])
+        self.service.route = self.service.session = None
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        self.assertEqual(len(self.read()[3]), 2)
+        self.change("remove", self.row)
+        self.change("pause")
+        self.change("start")
+        self.assertNotIn(self.row, self.read()[3])
         self.change("add", self.row)
+        self.assertIn(self.row, self.read()[3])
+
+    async def test_manual_plan_requires_global_consent(self):
+        from core.telegram_settings import preferences, _save
+        prefs = preferences(self.gate, 42, self.scope)
+        prefs["cycles"] = {self.row.project_key: dict(enabled=True, hours="08:00 23:00 17")}
+        _save(self.gate, 42, self.scope, prefs)
+        self.assertEqual(self.read()[:2], (False, "08:00 23:00 17"))
+        self.change("start")
+        self.assertTrue(self.read()[0])
+
+    async def test_reauthorization_preserves_exclusion(self):
+        self.change("remove", self.row)
         self.service.route = self.service.session = None
         await self.service.permission(42, self.row, False)
         await self.service.permission(42, self.service.routes(42)[1], True)
@@ -153,7 +174,6 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         with patch("bot.cycle_panel.send_panel", new_callable=AsyncMock) as notify:
             await poll(app)
             self.b.once.assert_not_awaited()
-            self.change("add", self.row)
             self.change("start")
             await poll(app)
             await poll(app)
@@ -169,7 +189,6 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("@", notify.await_args.args[1])
 
     async def test_fixed_at_full_balance_is_not_idle(self):
-        self.change("add", self.row)
         self.change("start")
         async def active(seconds):
             self.now += seconds
@@ -178,7 +197,6 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.b.once.assert_not_awaited()
 
     async def test_automatic_lock_loss_does_not_send(self):
-        self.change("add", self.row)
         self.change("start")
         self.b.prepare.side_effect = lambda path: self.gate.unpair()
         with self.assertRaises(DesktopError):
@@ -193,7 +211,6 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cycles.overview(self.service, 42, [self.row], [])[1])
 
     async def test_natural_start_and_pending_receipt(self):
-        self.change("add", self.row)
         self.change("start")
         receipt = self.service.outbox.reserve("original", self.row.tag)
         await self.tick()

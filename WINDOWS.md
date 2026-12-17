@@ -36,7 +36,7 @@ Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hook
 
 ### Ciclos automáticos
 
-Em **Contas e tópicos → Ciclos de 5h**, escolha cada conta com permissão de envio, autorize a inclusão e confirme **Ativar ciclos**. A agenda começa pausada. Em **Dias**, use 1 para domingo até 7 para sábado. Por exemplo, 23456 seleciona segunda a sexta e 17 seleciona o fim de semana. O botão **Atualizar** consulta os registros locais. A guia também permite retirar uma conta, pausar a agenda ou consultar os tokens medidos. As alterações pelo Windows usam a parada segura do bot. O [painel privado do Telegram](LIMITES.md#ciclos-automáticos-de-5h) compartilha a agenda e aceita alterações enquanto o bot está em execução.
+Em **Contas e tópicos → Ciclos de 5h**, retire as contas que deseja excluir e confirme **Ativar ciclos**. A agenda começa pausada. Em **Dias**, use 1 para domingo até 7 para sábado. Por exemplo, 23456 seleciona segunda a sexta e 17 seleciona o fim de semana. O botão **Atualizar** consulta os registros locais. A guia também permite retirar uma conta, pausar a agenda ou consultar os tokens medidos. As alterações pelo Windows usam a parada segura do bot. O [painel privado do Telegram](LIMITES.md#ciclos-automáticos-de-5h) compartilha a agenda e aceita alterações enquanto o bot está em execução.
 
 ## Conversas exclusivas por conta
 
