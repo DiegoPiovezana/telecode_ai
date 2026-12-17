@@ -35,6 +35,7 @@ class Revision:
     writer_locked: bool = field(default=False, compare=False)
     model_pair: tuple = field(default=("", ""), compare=False)
     preference: tuple = field(default=(), compare=False)
+    abort_stamp: tuple = field(default=(), repr=False)
     native_revision: tuple = field(default=(), repr=False)
     desktop_access: int | None = field(default=None, compare=False, repr=False)
 
@@ -43,7 +44,7 @@ class EmptyTopic(dict):
     """Marcador interno exclusivo para a primeira mensagem de um tópico verificado."""
 
 
-def revision(thread, turn, account):
+def revision(thread, turn, account, *, resumed_interruption=False):
     state = thread.get("status") or {}
     kind = state.get("type")
     direct = thread.get("canAcceptDirectInput")
@@ -51,6 +52,8 @@ def revision(thread, turn, account):
     queue = ((kind == "notLoaded" and direct is None) or
              (kind in ("idle", "active") and direct is True
               and turn.get("status") == ("inProgress" if kind == "active" else "completed")))
+    if resumed_interruption and kind == "idle" and direct is True and turn.get("status") == "interrupted":
+        queue = True  # Só na revalidação sob a trava do executor, nunca na fila do Desktop.
     ready = (queue and not state.get("activeFlags") and thread.get("updatedAt") and (turn.get("id") or isinstance(turn, EmptyTopic))
              and not thread.get("ephemeral") and not thread.get("parentThreadId")
              and turn.get("status") in ("completed", "inProgress", "interrupted"))

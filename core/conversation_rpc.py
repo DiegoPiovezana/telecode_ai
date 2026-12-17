@@ -17,9 +17,12 @@ PROVIDER = "openai"
 async def check_handoff(tid, rpc):
     # O proxy só enxerga suas próprias conversas. A exclusão entre processos
     # cabe à trava nativa de thread/resume, mantida até o encerramento do filho.
+    rpc.check_stage = "clients"
     await asyncio.to_thread(check_clients, rpc.process.pid)
+    rpc.check_stage = "writer"
     if rpc.bound:
         rpc.verify_writer(tid)
+    rpc.check_stage = "proxy"
     control = Path.home() / ".codex/app-server-control/app-server-control.sock"
     if not control.exists():
         return
@@ -75,6 +78,27 @@ def history_stamp(thread, *, reading=False):
     target = original_file(thread, Path.home() / ".codex", reading=reading)
     info = target.stat()
     return target, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, thread.get("name")
+
+
+def interrupted_stamp(thread, turn_id, *, reading=False):
+    """Exigir o evento terminal do próprio turno no arquivo canônico, sem ler o texto."""
+    error = "O arquivo original ainda não confirma o fim desse turno. Confira /status."
+    if not canonical_id(turn_id):
+        raise DesktopError(error)
+    try:
+        stamp = history_stamp(thread, reading=reading)
+        with stamp[0].open("rb") as stream:
+            stream.seek(max(0, stamp[3] - 8192))
+            tail = stream.read(8193)
+        event = json.loads(tail.splitlines()[-1])
+        payload = event["payload"]
+        if (not tail.endswith(b"\n") or event["type"] != "event_msg"
+                or payload["type"] != "turn_aborted" or payload["turn_id"] != turn_id
+                or payload["reason"] != "interrupted" or history_stamp(thread, reading=reading) != stamp):
+            raise DesktopError(error)
+        return stamp
+    except (OSError, KeyError, ValueError, TypeError, IndexError) as exc:
+        raise DesktopError(error) from exc
 
 
 class MissingHistory(DesktopError):
@@ -241,6 +265,7 @@ class ConversationRPC(UsageRPC):
         while True:
             event = await self._receive()
             if event.get("method") == "account/updated":
+                self.session_changed = True
                 raise DesktopError("A sessão mudou durante a execução.")
             meter = getattr(self, "meter", None)
             live = getattr(meter, "progress", None)

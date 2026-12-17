@@ -254,8 +254,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.24.0", page.args[0])
-        self.assertIn("1.23.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.24.1", page.args[0])
+        self.assertIn("1.24.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -1178,6 +1178,28 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Troca automática", next_draft.delivery.report(self.service.route.title))
         self.b.start_turn.assert_awaited_once()
         self.a.start_turn.assert_not_called()
+
+    async def test_private_interrupted_turn_requires_an_explicit_new_confirmation(self):
+        from bot.turn_report import CONTINUE
+        await self.enter()
+        view = self.ctx.user_data["link"]
+        receipt = self.service.outbox.reserve(view.thread_id, self.service.route.tag)
+        self.b.turn.update(status="interrupted", items=[dict(type="userMessage", clientId=receipt.client_id,
+                           content=[dict(type="text", text="pedido anterior")])])
+        with patch("core.account_desktop.interrupted_stamp", return_value=("original",)) as stamp:
+            status = await self.command("/status")
+            review = await self.click(self.keys(status)["Revisar recibo local"])
+            self.assertTrue(self.service.outbox.busy())
+            done = await self.click(self.keys(review)["✅ Encerrar recibo"])
+            self.assertFalse(self.service.outbox.busy())
+            page = await self.click(self.keys(done)["📝 Revisar pedido"])
+            confirm = await self.click(self.keys(page)["🔄 Continuar tarefa"])
+            self.assertIn(CONTINUE, confirm.args[0])
+            self.b.start_turn.assert_not_called()
+            stamp.return_value = ("changed",)
+            with self.assertRaises(DesktopError):
+                await self.click(self.keys(confirm)["Enviar e consultar manualmente"])
+            self.b.start_turn.assert_not_called()
 
     async def test_next_message_while_busy_survives_until_explicit_consent(self):
         await self.enter()

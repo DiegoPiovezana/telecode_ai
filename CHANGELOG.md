@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.24.1 · Retomada de tarefas interrompidas
+
+- Use /status no tópico para verificar um recibo pendente e encerrar apenas o registro local após confirmar a interrupção.
+- Escolha Revisar pedido para conferir o histórico ou Continuar tarefa para preparar um novo turno na conversa original. O envio exige confirmação.
+- Nos novos incidentes, o painel indica a etapa em que o acompanhamento falhou quando essa informação está disponível.
+
 ## 1.24.0 · Diagnóstico e aviso de disponibilidade
 
 - Confira em /status o aplicativo associado à trava, os sinais de atividade e os vínculos com worktrees.

@@ -32,6 +32,19 @@ O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, e
 
 ## Liberar conversa do PC
 
+### Retomar um turno interrompido
+
+Um recibo pendente impede novos envios. Se o Codex recebeu o pedido e registrou uma interrupção antes da resposta final, pode já haver trabalho parcial. Evite reenviar o prompt.
+
+1. No tópico original, abra **/status** e toque em **🔎 Verificar recibo**. O aviso também pode aparecer no fim do acompanhamento. Se o botão vencer, abra **/status** novamente.
+2. Confira a conta e a conversa. **✅ Encerrar recibo** remove apenas o recibo local. A confirmação exige o mesmo pedido e turno, evento terminal de interrupção no arquivo original, conta autorizada, fila vazia e ausência de outra execução ou trava de escrita.
+3. Use **📝 Revisar pedido** para ler o turno original e digitar uma nova orientação. Para continuar, escolha **🔄 Continuar tarefa**, confira a instrução, a conta e as permissões e toque em **✅ Enviar continuação**. Só essa última ação solicita um novo turno. O texto orienta o Codex a conferir o trabalho parcial antes de prosseguir. Verifique efeitos externos antes de repetir operações.
+4. Se o recibo já foi encerrado, **/status** oferece a continuação enquanto a interrupção verificada ainda for o último turno e o envio estiver disponível. Os botões de recibo valem por dois minutos e são de uso único.
+
+Se o envio nunca foi confirmado e o último turno está concluído, confira no PC se a tarefa chegou a executar antes de assumir o encerramento manual. Esse fluxo não oferece continuação automática. Se o vínculo, o histórico, a conta ou o estado da execução não puderem ser validados, o recibo permanece pendente. No privado, use **/status** e **Revisar recibo local** na conta e na conversa do envio. Após encerrar um recibo de interrupção confirmada, **📝 Revisar pedido** abre o histórico com a opção **🔄 Continuar tarefa**. Confira a instrução antes de autorizar o novo turno.
+
+A etapa registrada em novos incidentes indica onde a verificação falhou. A causa pode exigir investigação. Recibos antigos não contêm esse diagnóstico. O bot não grava o prompt no recibo, não arquiva a conversa e não altera a worktree.
+
 ### Acompanhar sem arquivar
 
 Quando uma mensagem encontra a conversa ocupada antes do envio, o Telecode tenta ativar o aviso automaticamente com a retomada habilitada. O diagnóstico informa a trava de escrita, a atividade conhecida, filas, objetivos e vínculos. O Windows pode identificar o aplicativo quando há um único processo reconhecido com o arquivo da trava aberto. Se a identificação for inconclusiva, o bot informa a incerteza. Caminhos e identificadores de processo ficam no PC.

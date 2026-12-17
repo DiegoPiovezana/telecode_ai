@@ -418,6 +418,14 @@ async def handle(forum, owner, group, topic, query, message, command, context):
         await pin(*args)
         await refresh_notice(*args)
         command = "/status"
+    occupied = False
+    if verified and not query and not command.startswith("/") and (message.text or "").strip():
+        try:
+            occupied = await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"])
+        except (DesktopError, OSError):
+            return await report(forum, owner, group["key"], topic, row,
+                                "📖 Histórico verificado · somente leitura\n\n"
+                                "🔒 Trava não confirmada. Nada enviado. Consulte o diagnóstico antes de repetir.")
     if verified and ((not query and command == "/status") or
                      (valid and query.data == "topic:diagnose:" + row["version"])):
         if query:
@@ -443,8 +451,7 @@ async def handle(forum, owner, group, topic, query, message, command, context):
                 text += "\n\n⏳ Vou acompanhar por 2 minutos e revalidar o histórico se a trava cair. Nada será enviado ao Codex."
         else:
             text = await recover(*args)
-    elif (verified and not command.startswith("/") and message.text.strip()
-          and await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"])):
+    elif occupied:
         from bot.release_watch import blocked, hold_for_recovery
         from core.desktop import check_visible
         check_visible(message.text)

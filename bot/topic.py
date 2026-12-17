@@ -37,6 +37,7 @@ class Topic:
         self.last_pin = self.pinned = None
         self.latest = self.next_auto = 0
         self.navigation = {}
+        self.receipt_panel = None
         self.watching = False
         self.stop_short_watch = False
         self.interaction = 0
@@ -232,6 +233,9 @@ class Topic:
             if selected is not self:
                 return await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
         await self.pin(limits.remaining if limits else (None, None))
+        if not self.service.running:
+            from bot.topic_receipt import offer
+            await offer(self, state)
 
     async def answer(self, answer):
         pages = iter(body_pages([("Codex", answer)], 3200))
@@ -353,6 +357,8 @@ class Topic:
                 if self.interaction != interaction or self.pending or self.service.outbox.busy():
                     raise
                 await self.progress(mid, "🔒 O PC assumiu a conversa antes do envio. Nada enviado.")
+                if source is None:
+                    return await self.post(await self.blocked())
                 if self.interaction == interaction:
                     await self.hold(text, source, delivery, busy=True)
                 return
@@ -386,6 +392,9 @@ class Topic:
                 await self.progress(mid, *receipt(meter, heading, note))
             except Exception:
                 logger.warning("Não foi possível encerrar o painel do tópico.")
+            if state in ("uncertain", "unknown") and self.interaction == interaction:
+                from bot.topic_receipt import offer
+                await offer(self, state)
             if answer:
                 await self.answer(answer)
             context.bot_data.pop("account_display", None)
@@ -539,6 +548,11 @@ class Topic:
     async def handle(self, context, message, query, command):
         started = time.monotonic()
         self.interaction += 1
+        if query and (query.data or "").startswith("topic:receipt:"):
+            from bot.topic_receipt import click
+            await self.restore()
+            return await click(self, context, query, message.message_id)
+        self.receipt_panel = None
         if query and (query.data or "").startswith("topic:acct:"):
             from bot.group_commands import account
             return await account(self, context, query)

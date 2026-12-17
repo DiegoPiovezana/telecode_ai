@@ -311,6 +311,66 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.b.start_turn.assert_awaited_once()
         self.assertNotIn(b"texto", (self.root / "box.db").read_bytes())
 
+    async def test_interruption_guard(self):
+        view = await self.prepare()
+        receipt = self.service.outbox.reserve(view.thread_id, self.service.route.tag)
+        item = dict(type="userMessage", clientId=receipt.client_id, content=[])
+        self.b.turn.update(status="interrupted", items=[item])
+        view, *_ = await self.service.history(42, view.thread_id)
+
+        async def review(proof=None):
+            return await self.service.review_receipt(42, view, receipt, confirm=proof)
+
+        with patch("core.account_desktop.interrupted_stamp", return_value=("proof",)) as stamp:
+            proof = await review()
+            for invalid in (dict(clientId="other"), dict(type="agentMessage")):
+                with patch.dict(item, invalid), self.assertRaises(DesktopError):
+                    await review(proof)
+            self.b.queue = [{}]
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            self.b.queue = []
+            stamp.return_value = ("other",)
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            self.assertTrue(self.service.outbox.busy())
+            stamp.return_value = proof
+            await review(proof)
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            view, *_ = await self.service.history(42, view.thread_id)
+            stamp.return_value = ("changed",)
+            with self.assertRaises(DesktopError):
+                await self.service.send(42, view, "never")
+            self.b.start_turn.assert_not_called()
+            self.assertFalse(self.service.outbox.busy())
+
+    def test_only_matching_terminal_abort_authorizes_recovery(self):
+        from core.conversation_rpc import interrupted_stamp
+        from uuid import uuid4
+        import json
+        path = self.root / "end.jsonl"
+        turn_id = str(uuid4())
+        payload = dict(type="turn_aborted", turn_id=turn_id, reason="interrupted")
+        record = json.dumps(dict(type="event_msg", payload=payload)).encode() + b"\n"
+        with patch("core.conversation_rpc.history_stamp", side_effect=lambda *a, **k: (path, 0, 1, path.stat().st_size)):
+            path.write_bytes(record)
+            self.assertTrue(interrupted_stamp({}, turn_id))
+            with self.assertRaises(DesktopError):
+                interrupted_stamp({}, str(uuid4()))
+            for data in (record[:-1], record + b"{}\n", record.replace(b"turn_aborted", b"task_started")):
+                path.write_bytes(data)
+                with self.assertRaises(DesktopError):
+                    interrupted_stamp({}, turn_id)
+
+    async def test_interruption_stage(self):
+        view = await self.prepare()
+        self.b.completed.side_effect = DesktopError("sensitive")
+        await self.service.send(42, view, "test")
+        if self.service.running:
+            await self.service.running[1]
+        self.assertEqual(self.service.outbox.pending(view.thread_id).state, "events")
+
     async def test_slow_inventory_does_not_resume_or_send(self):
         view = await self.prepare()
         self.guard.side_effect = TimeoutError()

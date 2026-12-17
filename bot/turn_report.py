@@ -3,6 +3,10 @@ from dataclasses import dataclass, field
 import time
 
 
+CONTINUE = ("Verifique o que já foi feito no pedido interrompido e continue de onde parou. "
+            "Não repita ações já executadas. Se houver dúvida sobre o resultado de uma ação, pergunte antes de repetir.")
+
+
 @dataclass(frozen=True)
 class Delivery:
     origin: str

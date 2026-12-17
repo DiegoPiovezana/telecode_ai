@@ -12,7 +12,9 @@ from core.conversation_routes import (
     authorize_project, choices, verify_identity, verify_route,
 )
 from core.conversation_lock import ConversationBusy, writer_in_use
-from core.conversation_rpc import check_handoff, conversation_connection, original_file, history_stamp, native_connection
+from core.conversation_rpc import (
+    check_handoff, conversation_connection, history_stamp, interrupted_stamp, native_connection, original_file,
+)
 from core.desktop import Desktop, check_visible, revision
 from core.desktop_rpc import DesktopError
 from core.consumption import observed
@@ -372,14 +374,17 @@ class AccountDesktop(Desktop):
                 locked = await asyncio.to_thread(writer_in_use, view.thread_id)
                 if locked or view.status[0] == "idle":
                     state = "busy"
-                elif view.method and view.status == ("notLoaded", "completed"):
+                elif view.method and view.status in (("notLoaded", "completed"), ("notLoaded", "interrupted")):
+                    if view.status[1] == "interrupted":
+                        view = replace(view, abort_stamp=interrupted_stamp(
+                            thread, view.turn_id, reading=bool(self.native_topic)))
                     if self.native_topic:
                         view = replace(view, native_revision=self._native_stamp(thread, rpc))
                     else:
                         original_file(thread, Path.home() / ".codex")
                     queue = await rpc.call("thread/queue/list", {"threadId": view.thread_id, "limit": 1})
                     if isinstance(queue, dict) and isinstance(queue.get("data"), list):
-                        state = "busy" if queue["data"] else "available"
+                        state = "busy" if queue["data"] or queue.get("nextCursor") else "available"
             except (DesktopError, OSError):
                 # Preservar a leitura, sem liberar o rascunho se a consulta falhar.
                 logger.info("Disponibilidade da conversa não confirmada.")
@@ -413,23 +418,30 @@ class AccountDesktop(Desktop):
         if not resumed:
             await self._visible(rpc, tid)
         thread, turn, _ = await self._read(rpc, tid, full=False)
-        current = revision(thread, turn, account)
+        interrupted = expected.status[1] == "interrupted"
+        current = revision(thread, turn, account, resumed_interruption=resumed and interrupted)
+        if interrupted:
+            current = replace(current, abort_stamp=interrupted_stamp(
+                thread, current.turn_id, reading=bool(self.native_topic)))
         if self.native_topic:
             current = replace(current, native_revision=self._native_stamp(thread, rpc))
         if resumed:
             # Antes da trava, exigir updatedAt exato. Depois, confirmar o mesmo
             # arquivo sob exclusão, além do turno, estado, sessão e conta.
             current = replace(current, updated=rpc.verified_update(thread))
-        state = ("idle" if resumed else "notLoaded", "completed")
+        state = ("idle" if resumed else "notLoaded", expected.status[1])
         if (not current.method or current.status != state
                 or replace(current, method="turn/start", status=expected.status) != expected):
             raise DesktopError("A conversa ou a conta mudou. Use /refresh antes de confirmar.")
-        if (await rpc.call("thread/queue/list", {"threadId": tid, "limit": 1}))["data"]:
-            raise DesktopError("Há uma mensagem na fila original. Conclua o envio no PC.")
+        queue = await rpc.call("thread/queue/list", {"threadId": tid, "limit": 1})
+        if queue.get("data") != [] or queue.get("nextCursor"):
+            raise DesktopError("Há uma mensagem na fila original ou a consulta foi incompleta. Confira o PC.")
         return thread
 
     async def send(self, user_id, expected, text, *, review=None):
-        if (expected.method != "turn/start" or expected.status != ("notLoaded", "completed")
+        if (expected.method != "turn/start"
+                or expected.status not in (("notLoaded", "completed"), ("notLoaded", "interrupted"))
+                or (expected.status[1] == "interrupted" and not expected.abort_stamp)
                 or not text.strip() or not self.route):
             raise DesktopError("Selecione uma conta em /accounts e abra o turno mais recente.")
         check_visible(text)
@@ -553,7 +565,16 @@ class AccountDesktop(Desktop):
                                     state.pop("once")
                     async with asyncio.timeout(900):
                         try:
-                            await self._watch(rpc, turn_id, owner, route, tid)
+                            try:
+                                await self._watch(rpc, turn_id, owner, route, tid)
+                            except (Exception, asyncio.CancelledError) as failure:
+                                # Apenas uma etapa enumerada. Não persistir mensagens do transporte.
+                                stage = "cancelled" if isinstance(failure, asyncio.CancelledError) else rpc.check_stage
+                                if getattr(rpc, "session_changed", False) is True:
+                                    stage = "session"
+                                if stage in ("clients", "writer", "proxy", "identity", "events", "cancelled", "session"):
+                                    self.outbox.mark(receipt, stage)
+                                raise
                         finally:
                             if run:
                                 run.rpc = None
@@ -599,13 +620,16 @@ class AccountDesktop(Desktop):
             self._executor.running = None
 
     async def _watch(self, rpc, turn_id, owner, route, tid):
+        rpc.check_stage = "events"
         pending = asyncio.create_task(rpc.completed(turn_id))
         try:
             while True:
                 if (await asyncio.wait([pending], timeout=5))[0]:
                     return await pending
+                rpc.check_stage = "identity"
                 self._check(owner, route)
                 await self.handoff(tid, rpc)
+                rpc.check_stage = "events"
         finally:
             if not pending.done():
                 pending.cancel()
@@ -617,9 +641,73 @@ class AccountDesktop(Desktop):
             return ("running", "") if client_id in (None, self.running[0].client_id) else ("none", "")
         return await super().status(user_id, tid, client_id)
 
+    async def review_receipt(self, owner, view, receipt, *, confirm=None):
+        """Revalida o envio exato. A confirmação consome só o recibo local."""
+        from core.security import policy
+        error = "O recibo, a conta ou a conversa mudou. Confira /status."
+        tid = view.thread_id
+        route = self.route
+        # Um envio sem confirmação de recebimento não autoriza retomar o último pedido.
+        missing = receipt.state == "unknown" and view.status == ("notLoaded", "completed")
+
+        def stamp(thread):
+            if missing:
+                return history_stamp(thread, reading=bool(self.native_topic))
+            return interrupted_stamp(thread, view.turn_id, reading=bool(self.native_topic))
+
+        async with self._lock:
+            policy.require()
+            if (self.running or not route or receipt.owner != route.tag or self.outbox.pending(tid) != receipt
+                    or view.stamp != (route.tag, self.session)
+                    or (self.exclusive(owner, tid, enforce=True) and view.session != tid)):
+                raise DesktopError(error)
+            async with self._connection(owner) as (rpc, account):
+                await self._visible(rpc, tid)
+                thread, turn, _ = await self._read(rpc, tid)
+                current = revision(thread, turn, account)
+                if ((not missing and current.status != ("notLoaded", "interrupted")) or not current.method
+                        or replace(current, method=None) != view or turn.get("itemsView") != "full"
+                        or thread.get("archived") or account.active != receipt.owner):
+                    raise DesktopError(error)
+                if self.native_topic:
+                    self._native_stamp(thread, rpc)
+                users = [item for item in turn["items"] if item.get("type") == "userMessage"]
+                if missing:
+                    if any(i.get("clientId") == receipt.client_id for i in users):
+                        raise DesktopError(error)
+                elif (len(users) != 1 or users[0].get("clientId") != receipt.client_id
+                        or any(i.get("type") == "agentMessage" and i.get("phase") in (None, "final_answer")
+                               and i.get("text") for i in turn["items"])):
+                    raise DesktopError(error)
+                queue = await rpc.call("thread/queue/list", {"threadId": tid, "limit": 1})
+                if queue.get("data") != [] or queue.get("nextCursor"):
+                    raise DesktopError("Há uma fila ou a consulta está incompleta. Aguarde e use /status.")
+                proof = stamp(thread)
+            if self.before_turn:
+                await self.before_turn()
+            policy.require()
+            self._check(owner, route)
+            if (self.running or view.stamp != (route.tag, self.session) or self.outbox.pending(tid) != receipt
+                    or stamp(thread) != proof):
+                raise DesktopError(error)
+            if writer_in_use(tid):
+                raise ConversationBusy()
+            if confirm is not None:
+                if confirm != proof:
+                    raise DesktopError(error)
+                self.outbox.finish(receipt)
+            return proof
+
     async def acknowledge(self, user_id, tid, client_id):
         if self.running:
             raise DesktopError("Aguarde o encerramento da execução atual.")
+        receipt = self.outbox.pending(tid)
+        if receipt and receipt.client_id == client_id and self.route:
+            view, *_ = await self.history(user_id, tid)
+            if view.status[1] == "interrupted":
+                raise DesktopError("O estado mudou. Verifique a interrupção em /status antes de encerrar.")
+            if writer_in_use(tid):
+                raise ConversationBusy()
         await super().acknowledge(user_id, tid, client_id)
 
     async def stop_worker(self):

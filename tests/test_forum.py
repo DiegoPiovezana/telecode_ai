@@ -422,6 +422,102 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.b.start_turn.assert_not_called()
         self.b.resume.assert_not_called()
 
+    async def interrupted_topic(self):
+        session = await self.create()
+        receipt = session.service.outbox.reserve(session.tid, session.service.route.tag)
+        self.b.turn.update(status="interrupted", items=[dict(type="userMessage", clientId=receipt.client_id,
+                           content=[dict(type="text", text="pedido anterior")])])
+        self.enterContext(patch("core.account_desktop.interrupted_stamp", return_value=("abort",)))
+        await self.group("/status")
+        return session
+
+    def receipt_key(self, action):
+        mid = max(self.sent)
+        for row in self.sent[mid]["reply_markup"].inline_keyboard:
+            for key in row:
+                if key.callback_data.endswith(":" + action):
+                    return mid, key.callback_data
+        self.fail("Botão ausente " + action)
+
+    async def test_interruption_receipt(self):
+        from bot.topic_receipt import CONTINUE
+        session = await self.interrupted_topic()
+        review = self.receipt_key("review")
+        await self.callback(*review, uid=999)
+        await self.callback(*review, topic=13)
+        self.assertTrue(session.service.outbox.busy())
+        await self.callback(*review)
+        close = self.receipt_key("close")
+        self.assertTrue(session.service.outbox.busy())
+        await self.callback(*close)
+        self.assertFalse(session.service.outbox.busy())
+        await self.callback(*close)
+        await self.callback(*self.receipt_key("read"))
+        self.assertIn("pedido anterior", self.sent[max(self.sent)]["text"])
+        await self.group("/status")
+        await self.callback(*self.receipt_key("continue"))
+        self.b.start_turn.assert_not_called()
+        send = self.receipt_key("send")
+        self.assertIn(CONTINUE, self.sent[send[0]]["text"])
+        await self.callback(*send)
+        await self.drain()
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[-1], CONTINUE)
+        await self.callback(*send)
+        self.b.start_turn.assert_awaited_once()
+
+    async def test_missing_receipt_is_manual_and_never_resends(self):
+        session = await self.create()
+        session.service.outbox.reserve(session.tid, session.service.route.tag)
+        self.enterContext(patch("core.account_desktop.history_stamp", return_value=("original",)))
+        await self.group("/status")
+        await self.callback(*self.receipt_key("review"))
+        self.assertIn("Entrega não localizada", self.sent[max(self.sent)]["text"])
+        await self.callback(*self.receipt_key("cancel"))
+        self.assertTrue(session.service.outbox.busy())
+        await self.group("/status")
+        await self.callback(*self.receipt_key("review"))
+        await self.callback(*self.receipt_key("close"))
+        self.assertFalse(session.service.outbox.busy())
+        self.b.start_turn.assert_not_called()
+
+    async def test_interruption_after_restart_rejects_expired_and_replaced_receipts(self):
+        session = await self.interrupted_topic()
+        old = self.receipt_key("review")
+        self.forum = Forum(self.bot, self.service)
+        await self.callback(*old)
+        await self.group("/status")
+        session = self.forum.sessions[12]
+        await self.callback(*self.receipt_key("review"))
+        close = self.receipt_key("close")
+        state = session.receipt_panel
+        session.receipt_panel = (*state[:2], state[2] - 121, *state[3:])
+        await self.callback(*close)
+        box = session.service.outbox
+        self.assertTrue(box.busy())
+        await self.group("/status")
+        await self.callback(*self.receipt_key("review"))
+        close = self.receipt_key("close")
+        box.finish(box.pending(session.tid))
+        other = box.reserve(session.tid, session.service.route.tag)
+        await self.callback(*close)
+        self.assertEqual(box.pending(session.tid), other)
+        self.b.start_turn.assert_not_called()
+
+    async def test_interruption_race(self):
+        session = await self.interrupted_topic()
+        await self.callback(*self.receipt_key("review"))
+        self.writer.return_value = True
+        await self.callback(*self.receipt_key("close"))
+        self.assertTrue(session.service.outbox.busy())
+        self.writer.return_value = False
+        await self.group("/status")
+        await self.callback(*self.receipt_key("review"))
+        self.b.turn["id"] = "changed"
+        await self.callback(*self.receipt_key("close"))
+        self.assertTrue(session.service.outbox.busy())
+        self.b.start_turn.assert_not_called()
+
     async def test_cancel_during_diagnosis(self):
         session = await self.create()
         self.writer.return_value = True
@@ -2371,8 +2467,17 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         group = self.forum.load(42)
         self.assertTrue(group["topics"]["12"]["audit"]["done"])
         self.assertFalse(list(candidates([group])))
-        await self.group("pedido")
+        with patch("bot.topic_recovery.writer_in_use", side_effect=DesktopError("synthetic")):
+            await self.group("pedido")
         self.assertFalse(self.forum.sessions)
+        self.assertFalse(self.watches())
+        mid = max(self.sent)
+        self.assertIn("Trava não confirmada", self.sent[mid]["text"])
+        self.assertTrue(self.sent[mid]["reply_markup"].inline_keyboard)
+        with patch("bot.topic_recovery.writer_in_use", return_value=False):
+            await self.group("pedido")
+        self.assertFalse(self.forum.sessions)
+        self.assertFalse(self.watches())
         mid = max(self.sent)
         keyboard = self.sent[mid]["reply_markup"].inline_keyboard
         self.assertEqual([b[0].text for b in keyboard], ["📖 Abrir histórico", "🔓 Liberar envio", "🔍 Ver diagnóstico"])

@@ -66,7 +66,13 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
         calls = []
         received, respond = asyncio.Event(), asyncio.Event()
 
+        interrupted = asyncio.Event()
+        unblock = asyncio.Event()
+
         async def pause(body):
+            if b"pedido-interrompido" in body and not interrupted.is_set():
+                interrupted.set()
+                await asyncio.wait_for(unblock.wait(), timeout=30)
             if b"telegram-test" in body and b"ide-test" not in body:
                 received.set()
                 await asyncio.wait_for(respond.wait(), timeout=30)
@@ -387,3 +393,28 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertIn(original_text, calls[-1])
         self.assertFalse(link.exists())
         self.assertEqual((desktop / "config.toml").read_bytes(), original)
+
+        # Uma interrupção real no perfil descartável não pode duplicar o pedido.
+        await first.call("thread/resume", {"threadId": branch, "excludeTurns": True})
+        receipt = native.outbox.reserve(branch, native.route.tag)
+        started = await first.call("turn/start", {"threadId": branch, "clientUserMessageId": receipt.client_id,
+                                   "input": [{"type": "text", "text": "pedido-interrompido"}]})
+        try:
+            await asyncio.wait_for(interrupted.wait(), 20)
+            await first.call("turn/interrupt", {"threadId": branch, "turnId": started["turn"]["id"]})
+        finally:
+            unblock.set()
+        await self.release(first, branch)
+        self.assertEqual((await native.status(42, branch, receipt.client_id))[0], "uncertain")
+        view, *_ = await native.history(42, branch)
+        proof = await native.review_receipt(42, view, receipt)
+        await native.review_receipt(42, view, receipt, confirm=proof)
+        view, *_ = await native.history(42, branch)
+        self.assertEqual(view.status, ("notLoaded", "interrupted"))
+        self.assertEqual(view.method, "turn/start")
+        cid = await native.send(42, view, "continuar-teste")
+        if native.running:
+            await asyncio.wait_for(native.running[1], timeout=45)
+        self.assertEqual((await native.status(42, branch, cid))[0], "completed")
+        for value in (b"primeiro-turno", b"isolado-test", b"pedido-interrompido", b"continuar-teste"):
+            self.assertEqual(calls[-1].count(value), 1)

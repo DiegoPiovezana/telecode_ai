@@ -17,7 +17,7 @@ from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.private_draft import Draft, destination, hold, latest, validate
-from bot.turn_report import Delivery
+from bot.turn_report import CONTINUE, Delivery
 from bot.limit_cards import limit_card
 from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, send_panel, styled
@@ -244,6 +244,9 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
             mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
         elif revision.method == "turn/start":
             mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            if revision.abort_stamp:
+                mode = "⏸ Turno interrompido. Confira o pedido abaixo. Você pode digitar uma correção ou continuar."
+                buttons.append(("🔄 Continuar tarefa", ("continue_task", revision)))
             context.user_data["target"] = (revision, name, time.monotonic())
             context.user_data["continuous"] = destination(service, update.effective_user.id, revision)
         if choose_account and revision.availability == "available":
@@ -369,7 +372,7 @@ STATUS = {
     "queued": "Na fila original. Se a conversa estiver fechada, abra-a no PC.",
     "running": "O Codex está respondendo.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
-    "uncertain": "O histórico indica interrupção. Confira o PC, pois o turno pode estar em execução.",
+    "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
     "completed": "Resposta recebida. Use /refresh para abrir o turno completo.",
     "interrupted": "Turno interrompido. Confira o PC.",
     "failed": "O turno falhou. Confira o PC antes de tentar de novo.",
@@ -568,10 +571,11 @@ async def confirm_account(update, context, revision, draft, name, notice=None):
         notice = f"🔄 Troca automática · {draft.delivery.origin} → {row.title}"
     if service.exclusive(update.effective_user.id, revision.thread_id, enforce=True):
         notice = "🔒 Conversa exclusiva desta conta" + ("\n" + notice if notice else "")
+    instruction = ("🔄 Instrução de continuação\n" + CONTINUE + "\n\n") if draft.abort_stamp else ""
     prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
-        f"{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
+        f"{instruction}{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
         "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
         "Desktop e VS Code podem continuar abertos em outras conversas.",
         [("Enviar e receber esta resposta", ("send_reply", revision, draft)),
@@ -730,6 +734,12 @@ async def dispatch(update, context):
             return await show_routes(update, context, args[0], panel, permissions=True)
         if action == "list":
             return await show_chats(update, context, *args)
+        if action == "continue_task" and isinstance(service, AccountDesktop):
+            view = args[0]
+            if not view.abort_stamp or context.user_data.get("link") is not view or not service.route:
+                raise DesktopError("A seleção mudou. Confira /status.")
+            draft = Draft(CONTINUE, Delivery(service.route.title), destination(service, user_id, view), view.abort_stamp)
+            return await prepare_draft(update, context, view, draft)
         if action == "read":
             return await show_history(update, context, *args)
         if action in ("notify_pc", "cancel_notify"):
@@ -764,12 +774,31 @@ async def dispatch(update, context):
             label = names(service.gate, user_id).get(args[0].active, f"Conta {number}")
             return await panel(update, context, f"✅ {label} selecionada · {kind}\n\n"
                                "O histórico só será aberto se o Codex permitir.", buttons)
+        if action == "review" and isinstance(service, AccountDesktop) and service.route:
+            tid, client_id = args
+            receipt = service.outbox.pending(tid)
+            if not receipt or receipt.client_id != client_id or context.user_data.get("selected") != tid:
+                raise DesktopError("Recibo alterado. Confira /status.")
+            view, name, *_ = await service.history(user_id, tid, previous=context.user_data.get("link"))
+            if view.status[1] == "interrupted":
+                proof = await service.review_receipt(user_id, view, receipt)
+                return await panel(update, context,
+                    f"⏸ Interrupção confirmada\n💬 {name[:70]}\n👤 {service.route.title}\n\n"
+                    "Pode haver trabalho parcial. Encerrar remove só o recibo local. Nada será reenviado.",
+                    [("✅ Encerrar recibo", ("release", view, receipt, proof)), ("Voltar", ("status", tid))])
         if action == "review":
             return await panel(update, context,
                 "🧾 Revisar recibo\n\nConfira no PC se o envio saiu da fila e se a execução acabou. "
                 "Encerrar o recibo libera novos envios e não altera a conversa. "
                 "Repetir o mesmo pedido pode duplicar o trabalho.",
                 [("Voltar", ("status", args[0])), ("Conferi no PC, encerrar recibo", ("release", *args))])
+        if action == "release" and len(args) == 3 and isinstance(service, AccountDesktop):
+            view, receipt, proof = args
+            if context.user_data.get("selected") != view.thread_id:
+                raise DesktopError("Conversa alterada. Confira /status.")
+            await service.review_receipt(user_id, view, receipt, confirm=proof)
+            return await panel(update, context, "✅ Recibo encerrado. Nada reenviado.",
+                               [("📝 Revisar pedido", ("read", view.thread_id, None, 0, view))])
         if action == "release":
             await context.bot_data["desktop"].acknowledge(user_id, *args)
             return await panel(update, context, "✅ Recibo local encerrado\n\nNenhum pedido reenviado.",

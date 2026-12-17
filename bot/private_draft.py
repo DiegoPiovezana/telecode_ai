@@ -12,6 +12,7 @@ class Draft:
     text: str = field(repr=False)
     delivery: Delivery
     destination: tuple = field(repr=False)
+    abort_stamp: tuple = field(default=(), repr=False)
 
 
 def destination(service, owner, view):
@@ -29,6 +30,8 @@ def validate(context, owner, view, draft):
             or destination(service, owner, active) != draft.destination
             or destination(service, owner, view) != draft.destination):
         raise DesktopError("Destino alterado. Nada enviado. Abra a conversa novamente.")
+    if draft.abort_stamp and (view.abort_stamp != draft.abort_stamp or active.abort_stamp != draft.abort_stamp):
+        raise DesktopError("A conversa mudou. Confira o último turno antes de continuar.")
     if time.monotonic() - draft.delivery.started >= PAGE_TTL:
         raise DesktopError("Rascunho expirado. Nada enviado.")
 
@@ -63,6 +66,8 @@ async def latest(update, context, view, draft):
         return
     current, name, content, _ = await service.history(owner, view.thread_id, previous=view, structured=True)
     validate(context, owner, view, draft)
+    if draft.abort_stamp and current.abort_stamp != draft.abort_stamp:
+        raise DesktopError("Interrupção não confirmada. Nada enviado. Confira /status.")
     if destination(service, owner, current) != draft.destination:
         raise DesktopError("A sessão mudou. Nada enviado.")
     if (current.method != "turn/start" or current.availability != "available"
