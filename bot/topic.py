@@ -229,7 +229,10 @@ class Topic:
             availability = "🟢 Conversa livre"
         else:
             availability = "🔒 Envio indisponível no momento"
-        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{availability}\n\n📨 {STATUS[state]}\n\n📊 Limites da conta\n{details}"
+        result = STATUS[state]
+        if state == "none" and self.pending and self.pending[2] is None:
+            result = "📝 Nada enviado. Use Revisar rascunho na mensagem anterior."
+        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{availability}\n\n📨 {result}\n\n📊 Limites da conta\n{details}"
         if self.service.desktop_mode:
             text = f"🖥 Integrado ao Desktop · {command_ref('mode')}\n" + text
         if self.view.availability == "busy":
@@ -303,9 +306,9 @@ class Topic:
         selected = await self.prioritize()
         await selected.confirm(text, message.message_id, changed=selected is not self, delivery=delivery)
 
-    async def hold(self, text, source, delivery, *, busy):
+    async def hold(self, text, source, delivery, *, busy, reason=None):
         interaction = self.interaction
-        reason = await self.blocked() if busy else "Consulte envios pendentes em /status."
+        reason = reason or (await self.blocked() if busy else "Consulte envios pendentes em /status.")
         if interaction != self.interaction or time.monotonic() - delivery.started >= PAGE_TTL:
             return
         nonce = secrets.token_hex(12)
@@ -364,8 +367,24 @@ class Topic:
             from bot.project_review import reviewer
             route = self.service.route
             from core.conversation_lock import ConversationBusy
+            from core.account_desktop import PreparationError
             try:
                 client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
+            except PreparationError as exc:
+                if self.service.outbox.pending(self.tid):
+                    raise
+                reason = str(exc)
+                try:
+                    await self.progress(mid, f"🔒 Nada enviado · {self.name[:70]}\n👤 {route.title}\n\n{reason}")
+                except Exception:
+                    logger.warning("Falha ao atualizar a confirmação do tópico.")
+                if source is None:
+                    from bot.topic_receipt import offer
+                    await self.read()
+                    return await offer(self, "none")
+                if not self.pending and self.view.thread_id == view.thread_id:
+                    await self.hold(text, source, delivery, busy=False, reason=reason)
+                return
             except ConversationBusy:
                 # O executor só devolve ConversationBusy antes de tentar turn/start.
                 if self.interaction != interaction or self.pending or self.service.outbox.pending(self.tid):

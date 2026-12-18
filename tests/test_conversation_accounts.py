@@ -363,6 +363,42 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(DesktopError):
                     interrupted_stamp({}, turn_id)
 
+    async def test_status_waits_for_acceptance(self):
+        view = await self.prepare()
+        checking, send, sending, accept, finish = (asyncio.Event() for _ in range(5))
+
+        async def guard(*args):
+            checking.set()
+            await send.wait()
+
+        async def start(*args):
+            sending.set()
+            await accept.wait()
+            return "turn"
+
+        self.guard.side_effect = guard
+        self.b.start_turn.side_effect = start
+        async def completed(turn):
+            await finish.wait()
+            return "completed"
+
+        self.b.completed.side_effect = completed
+        task = asyncio.create_task(self.service.send(42, view, "teste"))
+        try:
+            await asyncio.wait_for(checking.wait(), 5)
+            self.assertEqual(await self.service.status(42, view.thread_id), ("checking", ""))
+            send.set()
+            await asyncio.wait_for(sending.wait(), 5)
+            self.assertEqual(await self.service.status(42, view.thread_id), ("sending", ""))
+            accept.set()
+            await task
+            self.assertEqual(await self.service.status(42, view.thread_id), ("running", ""))
+        finally:
+            send.set()
+            accept.set()
+            finish.set()
+            await task
+
     async def test_interruption_stage(self):
         view = await self.prepare()
         self.b.completed.side_effect = DesktopError("sensitive")

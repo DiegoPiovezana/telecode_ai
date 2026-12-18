@@ -332,6 +332,9 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                                        review=reviewer(context, context.user_data.get("active_name")))
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
+        from core.account_desktop import PreparationError
+        if isinstance(exc, PreparationError):
+            return await on_busy("🔒 Nada enviado\n\n" + str(exc), preparing=True)
         if isinstance(exc, ConversationBusy):
             return await on_busy(str(exc))
         error = str(exc) if isinstance(exc, DesktopError) else "Confira /status antes de repetir."

@@ -1433,6 +1433,23 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("tg-emoji", edit.await_args.args[3])
             self.assertIn("🔒", edit.await_args.args[3])
 
+    async def test_inventory_failure_preserves_draft_and_requires_review(self):
+        from core.conversation_lock import ClientCheckError
+        session = await self.create()
+        original = await self.group("oi")
+        nonce, mid, *_ = session.pending
+        with patch.object(session.service, "handoff", side_effect=ClientCheckError("client_version")):
+            await self.callback(mid, f"topic:{nonce}:send", original)
+            await self.drain()
+        self.assertFalse(session.service.outbox.busy())
+        self.assertIn("não validada", self.sent[max(self.sent)]["text"])
+        self.assertEqual(session.pending[2:4], (None, "oi"))
+        await self.group("/status")
+        nonce, mid, *_ = session.pending
+        await self.callback(mid, f"topic:{nonce}:review", original)
+        self.assertIsNotNone(session.pending[2])
+        self.b.start_turn.assert_not_called()
+
     async def test_pending_receipt_elsewhere_allows_restore_status_and_confirm(self):
         first = await self.create()
         box = first.service.outbox

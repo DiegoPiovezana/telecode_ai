@@ -371,6 +371,8 @@ async def show_accounts(update, context, page=None):
 STATUS = {
     "none": "Nenhum envio pendente para esta conversa.",
     "queued": "Na fila original. Se a conversa estiver fechada, abra-a no PC.",
+    "checking": "🔎 Verificando a conversa e os processos do Codex. O pedido ainda não foi enviado.",
+    "sending": "📤 Enviando ao Codex. Aguardando confirmação de recebimento.",
     "running": "O Codex está respondendo.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
     "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
@@ -388,7 +390,7 @@ async def show_status(update, context, tid):
         pending = context.bot_data["desktop"].outbox.pending(tid)
         if pending:
             buttons.append(("Revisar recibo local", ("review", tid, pending.client_id)))
-    if state in ("queued", "running", "uncertain", "unknown"):
+    if state in ("checking", "sending", "queued", "running", "uncertain", "unknown"):
         buttons.insert(0, ("Consultar envio", ("status", tid)))
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
@@ -822,10 +824,10 @@ async def dispatch(update, context):
                 revision, draft = ready
                 row = service.route
                 message = await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
-                                      "A primeira verificação do Codex pode levar até 2 min 30 s.")
+                                      "A primeira verificação do Codex pode levar até 5 min.")
                 checking = context.user_data["panel"]
 
-                async def on_busy(notice):
+                async def on_busy(notice, *, preparing=False):
                     # Uma resposta tardia não deve invalidar um painel mais recente.
                     if context.user_data.get("panel") is not checking:
                         return await edit(message, notice, gate=service.gate, owner=user_id)
@@ -836,7 +838,7 @@ async def dispatch(update, context):
                     if context.user_data.get("panel") is not checking:
                         return
                     current = context.user_data.get("link")
-                    await hold(update, context, current, draft, notice)
+                    await hold(update, context, current, draft, notice, preparing=preparing)
 
                 track(context, send_selected(service, user_id, row, revision, draft.text, message,
                                              action == "send_reply", receive_reply, on_busy, context,

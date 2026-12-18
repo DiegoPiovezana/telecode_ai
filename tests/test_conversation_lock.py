@@ -133,6 +133,21 @@ class WindowsLocks(unittest.TestCase):
                 check_clients(42)
             self.assertEqual(err.exception.stage, "client_timeout")
 
+    def test_cached_hash_invalidated_when_file_changes(self):
+        import hashlib
+        from core.conversation_lock import _validated_build, _build
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fixture.dat"
+            content = b"x" * (4 * 1024 * 1024 + 73)
+            path.write_bytes(content)
+            with patch.dict("core.conversation_lock._BUILDS", {hashlib.sha256(content).hexdigest(): "test"}):
+                self.assertEqual(_validated_build(path), "test")
+                hits = _build.cache_info().hits
+                self.assertEqual(_validated_build(path), "test")
+                self.assertEqual(_build.cache_info().hits, hits + 1)
+                path.write_bytes(content[:-1])
+                self.assertIsNone(_validated_build(path))
+
     def test_inventory_requires_known_clients_and_does_not_expose_paths(self):
         binary = self.base / "never-execute-this.exe"
         binary.write_bytes(b"unknown version")

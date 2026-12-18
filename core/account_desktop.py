@@ -42,8 +42,13 @@ class ExecutionIdentity:
 @dataclass
 class _Executor:
     running: tuple | None = None
+    phase: str = 'checking'
     meter: object = None
     emit: object = None
+
+
+class PreparationError(DesktopError):
+    """Falha comprovada antes da tentativa de turn/start."""
 
 
 class AccountDesktop(Desktop):
@@ -459,6 +464,7 @@ class AccountDesktop(Desktop):
             if self.exclusive(user_id, expected.thread_id, enforce=True) and expected.session != expected.thread_id:
                 raise DesktopError(EXCLUSIVE)
             receipt = self.outbox.reserve(expected.thread_id, self.route.tag)
+            self._executor.phase = "checking"
             accepted = asyncio.get_running_loop().create_future()
             task = asyncio.create_task(self._execute(user_id, self.route, expected, text, receipt, accepted, review))
             self._executor.running = (receipt, task)
@@ -499,7 +505,7 @@ class AccountDesktop(Desktop):
                     # A primeira verificação pode ler várias instalações do Codex.
                     # Ela ocorre antes da retomada e não consome o prazo de envio.
                     try:
-                        async with asyncio.timeout(150):
+                        async with asyncio.timeout(300):
                             await self.handoff(tid, rpc)
                             # O PC pode reassumir a conversa depois da liberação. Recusar
                             # antes de preparar o perfil, sem substituir a trava de resume.
@@ -557,11 +563,13 @@ class AccountDesktop(Desktop):
                             from core.project_access import mode
                             if mode(self) != expected.desktop_access:
                                 raise DesktopError(f"Permissões do projeto alteradas. Use {command_ref('refresh')}.")
+                        self._executor.phase = 'sending'
                         attempted = True
                         turn_id = await rpc.start_turn(tid, receipt.client_id, text)
                         if run:
                             run.rpc = rpc
                         self.outbox.mark(receipt, "running")
+                        self._executor.phase = "running"
                         accepted.set_result(receipt.client_id)
                         meter.publish()
                         if pref and pref[2] == "once":
@@ -612,10 +620,16 @@ class AccountDesktop(Desktop):
             if not accepted.done():
                 if attempted:
                     error = DesktopError("Envio sem confirmação. Confira /status antes de repetir.")
-                elif isinstance(exc, DesktopError):
+                elif isinstance(exc, ConversationBusy):
                     error = exc
+                elif isinstance(exc, ClientCheckError):
+                    error = PreparationError(exc.diagnostic())
+                elif isinstance(exc, DesktopError):
+                    error = PreparationError(str(exc))
+                elif isinstance(exc, TimeoutError):
+                    error = PreparationError("Tempo esgotado ao preparar a sessão. Nada enviado.")
                 else:
-                    error = DesktopError("Não foi possível preparar a sessão de conversa no PC.")
+                    error = PreparationError("Não foi possível preparar a sessão de conversa no PC.")
                 accepted.set_exception(error)
         finally:
             if meter and attempted:
@@ -645,7 +659,7 @@ class AccountDesktop(Desktop):
     async def status(self, user_id, tid, client_id=None):
         if self.running and self.running[0].thread_id == tid:
             self._check(user_id, self.route)
-            return ("running", "") if client_id in (None, self.running[0].client_id) else ("none", "")
+            return (self._executor.phase, "") if client_id in (None, self.running[0].client_id) else ("none", "")
         state, answer = await super().status(user_id, tid, client_id)
         if state != "uncertain" or self.running:
             return state, answer

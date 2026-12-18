@@ -37,10 +37,10 @@ def validate(context, owner, view, draft):
         raise DesktopError("Rascunho expirado. Nada enviado.")
 
 
-async def hold(update, context, view, draft, reason, *, status=None):
+async def hold(update, context, view, draft, reason, *, status=None, preparing=False):
     validate(context, update.effective_user.id, view, draft)
     service = context.bot_data["desktop"]
-    if not service.running and not service.outbox.pending(view.thread_id):
+    if not preparing and not service.running and not service.outbox.pending(view.thread_id):
         from bot.release_watch import automatic
         from bot.selection import snapshot
         from core.lock_diagnostics import diagnosis

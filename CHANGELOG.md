@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.26.1 · Envio pelo Telegram
+
+- Compatibilidade verificada com o executável oficial do daemon Codex 0.179.0 para Windows x64.
+- Consulte /status para distinguir a preparação, o envio e a resposta do Codex.
+- Se a preparação falhar antes do envio, revise o diagnóstico e o rascunho. O bot exige uma nova confirmação.
+
 ## 1.26.0 · Conversas independentes
 
 - Consulte e use outros tópicos mesmo com um recibo pendente em outra conversa. O bot mantém uma execução por vez.

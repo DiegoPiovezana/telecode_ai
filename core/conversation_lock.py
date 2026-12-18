@@ -17,6 +17,8 @@ from core.usage_rpc import clean_environment
 # O layout é interno ao Codex. Validar novamente a exclusão e a retomada antes
 # de admitir um binário diferente. Nunca executar caminhos obtidos do inventário.
 _BUILDS = {
+    # Daemon x64 assinado pela OpenAI. Disputa e retomada com contexto verificadas.
+    "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213": "0.179.0",
     # Desktop Store 26.1212.5555.0 x64. Nove seções PE iguais às do VS Code abaixo.
     "8c6d10591396d6cb23fc81ffb6a837e647e69586a30ca910df54cb08c18ec95d": "0.178.0-alpha.5",
     # VS Code 26.1212.42035 assinado pela OpenAI. writer_lock.rs idêntico ao da 0.178.0.
@@ -47,19 +49,36 @@ class ConversationBusy(DesktopError):
                          f"Libere só esta conversa e aguarde o Codex. Use {command_ref('refresh')} antes de confirmar de novo.")
 
 
+def _identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 @lru_cache(maxsize=64)
-def _build(path, device, inode, size, modified):
-    # Recalcular ao mudar o arquivo, inclusive após uma atualização no mesmo caminho.
+def _build(path, identity):
+    # Não memorizar uma leitura que atravessou uma atualização do executável.
     with path.open("rb") as handle:
-        return _BUILDS.get(hashlib.file_digest(handle, "sha256").hexdigest())
+        if _identity(os.fstat(handle.fileno())) != identity:
+            raise ClientCheckError("client_io")
+        sha = hashlib.sha256()
+        # Reduzir chamadas de leitura em instalações grandes, sem pular bytes.
+        buffer = memoryview(bytearray(4 * 1024 * 1024))
+        while size := handle.readinto(buffer):
+            sha.update(buffer[:size])
+        digest = sha.hexdigest()
+        if _identity(os.fstat(handle.fileno())) != identity:
+            raise ClientCheckError("client_io")
+        return _BUILDS.get(digest)
 
 
 def _validated_build(item):
     path = Path(item)
     if not path.is_absolute() or path.drive.startswith("\\"):
         raise DesktopError(_UNVERIFIED)
-    info = path.stat()
-    return _build(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    identity = _identity(path.stat())
+    version = _build(path, identity)
+    if _identity(path.stat()) != identity:
+        raise ClientCheckError("client_io")
+    return version
 
 
 class ClientCheckError(DesktopError):
@@ -67,6 +86,16 @@ class ClientCheckError(DesktopError):
     def __init__(self, stage, message=_UNVERIFIED):
         super().__init__(message)
         self.stage = stage
+
+    def diagnostic(self):
+        return {
+            "client_exit": "O executor do Codex não apareceu no Windows.",
+            "client_path": "O Windows não confirmou o caminho de um processo do Codex.",
+            "client_timeout": "O Windows demorou mais de 12 segundos para listar os processos.",
+            "client_inventory": "Não foi possível listar os processos do Codex após nova consulta.",
+            "client_version": "Versão do Codex não validada. Confira as atualizações do Telecode AI no PC.",
+            "client_io": "Falha ao consultar os processos ou ler um executável do Codex.",
+        }.get(self.stage, _UNVERIFIED)
 
 
 def check_clients(child):
@@ -95,7 +124,8 @@ def _inventory(child):
             raise ClientCheckError("client_inventory")
         # Pode haver várias instalações locais do daemon, cada uma com seu binário.
         with ThreadPoolExecutor(max_workers=3) as pool:
-            if not all(pool.map(_validated_build, paths)):
+            # Python 3.14 limita o trabalho enfileirado se uma versão for recusada.
+            if not all(pool.map(_validated_build, paths, buffersize=3)):
                 raise ClientCheckError("client_version", "Há uma versão do Codex ainda não validada para envio. "
                                    "Use a leitura e confira a compatibilidade no PC.")
     except subprocess.CalledProcessError as exc:
