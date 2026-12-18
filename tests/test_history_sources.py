@@ -46,6 +46,14 @@ class Sources(unittest.TestCase):
             expose(stack, None, self.root, self.target, self.tid, self.project)
         self.assertTrue(self.source.exists())
 
+    def test_open_writer_identifies_source_without_making_alias(self):
+        from core.history_sources import SourceBusy
+        with self.source.open("ab"), ExitStack() as stack:
+            with self.assertRaises(SourceBusy) as error:
+                self.open(stack)
+            self.assertEqual(error.exception.tid, self.uid)
+            self.assertEqual(self.source.stat().st_nlink, 1)
+
     def test_busy_and_other_project(self):
         self.busy.return_value = True
         with self.assertRaises(DesktopError), ExitStack() as stack:
@@ -94,7 +102,7 @@ class Sources(unittest.TestCase):
         with self.assertRaises(DesktopError), ExitStack() as stack:
             self.open(stack)
 
-    def test_busy_parent_requires_proven_immediate_compressed_predecessor(self):
+    def test_busy_parent_requires_proven_compressed_chain(self):
         import sqlite3
         from compression import zstd
         from core.history_sources import verify
@@ -123,6 +131,30 @@ class Sources(unittest.TestCase):
             write(segment, base, session)
             with self.assertRaises(DesktopError), ExitStack() as stack:
                 self.open(stack)
+        intermediate = str(uuid4())
+        middle = self.folder / f"rollout-2026-{self.uid}_{intermediate}.jsonl.zst"
+        for base, session in [(intermediate, self.uid), (self.uid, str(uuid4())), (self.uid, self.uid)]:
+            write(segment, base, session)
+            middle.write_bytes(zstd.compress(segment.read_bytes()))
+            write(segment, intermediate, self.uid)
+            if base != self.uid or session != self.uid:
+                with self.assertRaises(DesktopError), ExitStack() as stack:
+                    self.open(stack)
+        with ExitStack() as stack:
+            links = self.open(stack)
+            verify(links)
+            middle.unlink()
+            with self.assertRaises(DesktopError):
+                verify(links)
+        write(segment, self.uid, self.uid)
+        middle.write_bytes(zstd.compress(segment.read_bytes()))
+        write(segment, intermediate, self.uid)
+        self.write(self.target, self.tid, self.project, dict(rollout_id=intermediate, end_byte_offset=1))
+        with ExitStack() as stack:
+            links = self.open(stack)
+            self.assertEqual(len(links), 2)
+            verify(links)
+        self.write(self.target, self.tid, self.project, dict(thread_id=self.uid, end_byte_offset=1))
         write(segment, self.uid, self.uid)
         with ExitStack() as stack:
             links = self.open(stack)

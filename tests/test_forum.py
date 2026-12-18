@@ -3026,7 +3026,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
               patch("core.conversation_routes.verify_identity", new_callable=AsyncMock),
               patch("bot.topic_recovery.writer_in_use", return_value=True)):
             rpc = connect.return_value.__aenter__.return_value
-            for kind, expected, label in (("active", "blocked", "Tarefa ativa"),
+            for kind, expected, label in (("active", "active", "Tarefa ativa"),
                                           ("idle", "locked", "ocioso"),
                                           ("notLoaded", "locked", "não confirmou a atividade")):
                 rpc.call = AsyncMock(return_value={"thread": {"id": row["saved"]["thread_id"],
@@ -3053,6 +3053,56 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*list(self.data["reply_tasks"]))
             recover.assert_awaited_once()
         self.assertFalse(self.forum.release_watches)
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    def test_source_name_requires_same_group_title_hash(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from bot.forum import title_hash
+        from bot.topic_recovery import indexed_name
+        with tempfile.TemporaryDirectory() as root, patch.object(Path, "home", return_value=Path(root).resolve()):
+            index = Path.home() / ".codex" / "session_index.jsonl"
+            index.parent.mkdir()
+            index.write_text(json.dumps(dict(id="parent", thread_name="Origem")), encoding="utf8")
+            self.assertEqual(indexed_name("parent", title_hash("Origem")), "Origem")
+            self.assertIsNone(indexed_name("parent", title_hash("Outro")))
+            self.assertIsNone(indexed_name("other", title_hash("Origem")))
+
+    async def test_changed_history_restarts_audit_with_watch(self):
+        from bot.history_audit import Changed, update
+        from core.telegram_settings import preferences
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        with (patch("bot.topic_recovery.writer_in_use", return_value=False),
+              patch("bot.history_audit.inspect_page", side_effect=Changed("changed"))):
+            await self.callback(mid, button)
+        self.assertEqual(self.forum.group["topics"]["12"]["audit"], {})
+        watches = preferences(self.forum.gate, 42, self.forum.scope)["release_watches"]
+        self.assertEqual(len(watches), 1)
+        self.b.start_turn.assert_not_called()
+        self.b.resume.assert_not_called()
+
+    async def test_source_busy_registers_one_persistent_watch_without_sending(self):
+        from core.history_sources import SourceBusy
+        from bot.history_audit import update
+        from core.telegram_settings import preferences
+        mid, button = await self.reserve_pending()
+        row = self.forum.group["topics"]["12"]
+        update(self.forum, 42, 12, row, dict(done=True, total=1, count=1))
+        with (patch("bot.topic_recovery.writer_in_use", return_value=False),
+              patch("bot.history_audit.inspect_page", side_effect=SourceBusy("other"))):
+            for i in range(2):
+                self.forum.recovery_due.clear()
+                await self.callback(mid, button)
+                watches = preferences(self.forum.gate, 42, self.forum.scope)["release_watches"]
+                self.assertEqual(len(watches), 1)
+                if not i:
+                    first = watches
+                self.assertEqual(first, watches)
+        self.assertIn("recovery", self.forum.group["topics"]["12"])
         self.b.start_turn.assert_not_called()
         self.b.resume.assert_not_called()
 

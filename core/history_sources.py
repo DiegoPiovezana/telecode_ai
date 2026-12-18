@@ -15,6 +15,12 @@ class SourceError(DesktopError):
     """Diagnóstico seguro, sem caminhos nem conteúdo da conversa."""
 
 
+class SourceBusy(SourceError):
+    def __init__(self, tid):
+        self.tid = tid
+        super().__init__("O PC está usando uma origem do histórico.")
+
+
 def require(condition):
     if not condition:
         raise SourceError(ERROR)
@@ -36,7 +42,7 @@ def header(path, project):
     return data
 
 
-def find(root, uid):
+def find(root, uid, known=()):
     require(canonical_id(uid))
     candidates = [p for folder, prefix in (("sessions", "*/*/*/"), ("archived_sessions", ""))
                   for p in (root / folder).glob(prefix + "rollout-*" + uid + ".jsonl*")
@@ -46,7 +52,7 @@ def find(root, uid):
     if len(candidates) != 1:
         raise SourceError("Há mais de um arquivo para a mesma origem. Envio bloqueado.")
     path = candidates[0]
-    require(path.resolve(strict=True) == path and path.is_file() and path.stat().st_nlink == 1)
+    require(path.resolve(strict=True) == path and path.is_file() and path.stat().st_nlink == (2 if path in known else 1))
     return path
 
 
@@ -56,7 +62,7 @@ class Sources(list):
         self.predecessors = []
 
 
-def predecessor(root, project, path, uid, tid, session):
+def predecessor(root, project, path, uid, tid, session, known=()):
     """A trava de outra conversa não identifica qual segmento ela escreve."""
     if path.suffix != ".zst" or not canonical_id(session):
         return False
@@ -82,10 +88,22 @@ def predecessor(root, project, path, uid, tid, session):
                 or current.samefile(path) or current.stat().st_nlink != 1):
             return False
         active = header(current, project)
-        base = active.get("history_base") or {}
-        return (active["id"] == tid and active.get("session_id") == session
-                and (base.get("rollout_id") or base.get("thread_id")) == uid
-                and base.get("end_byte_offset", 0) > 0)
+        seen = {stem[-36:]}
+        while len(seen) < 64:
+            if active["id"] != tid or active.get("session_id") != session:
+                return False
+            base = active.get("history_base") or {}
+            parent = base.get("rollout_id") or base.get("thread_id")
+            if parent in seen or base.get("end_byte_offset", 0) <= 0:
+                return False
+            if parent == uid:
+                return True
+            seen.add(parent)
+            previous = find(root, parent, known)
+            if not previous.name.endswith(f"-{tid}_{parent}.jsonl.zst"):
+                return False
+            active = header(previous, project)
+        return False
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError, DesktopError):
         return False
 
@@ -113,7 +131,12 @@ def expose(stack, home, root, target, tid, project):
         require(uid not in seen and len(seen) < 64 and base["end_byte_offset"] > 0)
         seen.add(uid)
         path = find(root, uid)
-        guard = _winapi.CreateFile(str(path), 0x80000000, 1 if home is None else 5, 0, 3, 0, 0)
+        try:
+            guard = _winapi.CreateFile(str(path), 0x80000000, 1 if home is None else 5, 0, 3, 0, 0)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 32:
+                raise
+            raise SourceBusy(header(path, project)["id"]) from exc
         stack.callback(_winapi.CloseHandle, guard)
         data = header(path, project)
         name = path.name.removesuffix(".zst").removesuffix(".jsonl")
@@ -125,9 +148,10 @@ def expose(stack, home, root, target, tid, project):
         # trava. O handle continua negando escrita e resume verifica o alvo.
         own_segment = (current != tid and data["id"] == tid and path.suffix == ".zst")
         if not own_segment and writer_in_use(data["id"]):
-            proof = (root, project, path, uid, data["id"], data.get("session_id"))
+            proof = (root, project, path, uid, data["id"], data.get("session_id"),
+                     tuple(p for p, link, _ in links if p != link))
             if data["id"] == tid or not predecessor(*proof):
-                raise SourceError(f"O PC está usando uma origem do histórico. Aguarde a liberação ou use {command_ref('watch')}.")
+                raise SourceBusy(data["id"])
             links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
         if home is None:

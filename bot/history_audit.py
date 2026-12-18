@@ -271,7 +271,9 @@ def schedule(app, root):
                 if state.get("waiting"):
                     waiting[row["saved"]["account"]] = state["retry"]
                 update(forum, owner, topic, row, state)
-                if row.get("pin") and (state.get("done") or "audit" not in row):
+                total = state.get("total") or 1
+                advanced = 10 * state.get("count", 0) // total > 10 * row.get("audit", {}).get("count", 0) // total
+                if row.get("pin") and (state.get("done") or "audit" not in row or advanced):
                     from bot.topic_recovery import refresh_notice
                     await refresh_notice(forum, owner, key, topic, row["version"])
                 delay = 4 if not state.get("retry") else 20

@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.27.0 · Históricos vinculados
+
+- Retome conversas que usam segmentos compactados anteriores quando a cadeia original puder ser comprovada.
+- Consulte /status para identificar origens ocupadas. Ao tentar liberar o envio, o bot acompanha o bloqueio e avisa quando a validação terminar.
+- Veja o progresso da leitura no fixado. Nenhuma mensagem é reenviada.
+
 ## 1.26.1 · Envio pelo Telegram
 
 - Compatibilidade verificada com o executável oficial do daemon Codex 0.179.0 para Windows x64.

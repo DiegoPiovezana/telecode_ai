@@ -305,7 +305,11 @@ class Forum:
     async def topic_notice(self, owner, session, detail):
         from bot.desktop_panels import _keyboard
         from bot.group_commands import labels
-        row = self.binding(owner, session.key, session.topic, session.version)
+        try:
+            row = self.binding(owner, session.key, session.topic, session.version)
+        except DesktopError:
+            logger.warning("Aviso descartado por vínculo indisponível.")
+            return
         if row["saved"] != session.saved:
             return
         route = labels(self, owner).get(row["saved"]["account"])

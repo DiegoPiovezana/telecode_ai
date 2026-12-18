@@ -15,7 +15,7 @@ from bot.forum import STALE, title_forum
 from bot.selection import snapshot
 from bot.topic_sync import isolated
 from core.conversation_rpc import history_stamp, MissingHistory
-from core.history_sources import SourceError
+from core.history_sources import SourceError, SourceBusy
 from core.conversation_lock import writer_in_use
 from core.desktop import revision
 from core.desktop_rpc import DesktopError
@@ -98,7 +98,10 @@ async def refresh_notice(forum, owner, key, topic, version):
         text = f"📖 Histórico verificado · {command_ref('history')}\n🔒 Toque em 🔓 Liberar ou use {command_ref('watch')}."
         label, action = "🔓 Liberar", "recover:"
     elif "audit" in row:
-        text = "📚 Verificação pendente\n🔒 Envio bloqueado · consulte /status"
+        audit = row["audit"]
+        count, total = audit.get("count", 0), audit.get("total")
+        progress = f" · {count}/{total}" if total else ""
+        text = f"📚 Verificação pendente{progress}\n🔒 Envio bloqueado · consulte /status"
         label, action = "🔄 Progresso", "progress:"
     else:
         text, label, action = NOTICE, "🔄 Recuperar", "recover:"
@@ -183,6 +186,52 @@ async def verify(service, owner, scope, saved, marker):
     return view, name
 
 
+def indexed_name(tid, expected):
+    import json
+    from pathlib import Path
+    from bot.forum import title_hash
+    index = Path.home() / ".codex" / "session_index.jsonl"
+    try:
+        if not expected or index.resolve(strict=True) != index or index.stat().st_nlink != 1:
+            return None
+        with index.open("rb") as stream:
+            stream.seek(max(0, index.stat().st_size - 4 * 1024 * 1024))
+            for line in reversed(stream.read(4 * 1024 * 1024).splitlines()):
+                if tid.encode() not in line:
+                    continue
+                item = json.loads(line)
+                if item["id"] == tid:
+                    name = title_forum(item["thread_name"])
+                    return name if title_hash(name) == expected else None
+    except (DesktopError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def source_notice(forum, error):
+    # Exibir somente nomes já vinculados neste grupo.
+    for number, item in forum.group["topics"].items():
+        if item["saved"]["thread_id"] == error.tid:
+            name = forum.topic_name(int(number))
+            if not name or name.startswith("Conversa · "):
+                name = indexed_name(error.tid, item.get("title_hash"))
+            if name:
+                return f"🔒 Histórico vinculado ocupado\n🔗 {name}\n\nAguarde a liberação da origem no PC."
+    return "🔒 Histórico vinculado ocupado\n\nO PC mantém a origem aberta. Aguarde a liberação."
+
+
+def check_sources(thread, tid, project):
+    from pathlib import Path
+    from contextlib import ExitStack
+    from core.history_sources import expose
+    from core.conversation_rpc import original_file
+    root = Path.home() / ".codex"
+    if thread.get("id") != tid or not project.samefile(thread["cwd"]):
+        raise DesktopError(FAILED)
+    with ExitStack() as stack:
+        expose(stack, None, root, original_file(thread, root, reading=True), tid, project)
+
+
 async def recover(forum, owner, key, topic, version, *, restoration=None, watch=None):
     await forum.check(owner, key)
     row = binding(forum, owner, key, topic, version)
@@ -204,7 +253,13 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
                         from bot.release_watch import require_current
                         require_current(forum, owner, watch)
                     from bot.history_audit import restart
-                    return await restart(forum, owner, key, topic, row)
+                    detail = await restart(forum, owner, key, topic, row)
+                    if watch or restoration:
+                        return detail
+                    latest_row = binding(forum, owner, key, topic, version)
+                    if latest_row != dict(row, audit={}):
+                        raise DesktopError(instructions(STALE))
+                    return await follow(forum, owner, key, topic, latest_row, detail)
                 service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
                 if row.get("desktop_mode"):
                     service.configure_topic(dict(row, native_topic=service.native_topic))
@@ -222,6 +277,11 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
                 if row.get("desktop_mode"):
                     return "🔒 Aguarde a verificação completa do histórico em /status."
                 view, name = await verify(service, owner, forum.scope, saved, row["recovery"])
+    except SourceBusy as exc:
+        detail = source_notice(forum, exc)
+        if watch or restoration or not row.get("audit", {}).get("done"):
+            return detail
+        return await follow(forum, owner, key, topic, row, detail)
     except SourceError as exc:
         return "🔒 " + str(exc)
     except MissingHistory:
@@ -260,6 +320,15 @@ async def recover(forum, owner, key, topic, version, *, restoration=None, watch=
     return "✅ Histórico original confirmado. Confira o fixado antes de enviar."
 
 
+async def follow(forum, owner, key, topic, row, detail):
+    from bot.release_watch import automatic
+    group = await forum.check(owner, key)
+    if binding(forum, owner, key, topic, row["version"]) != row:
+        raise DesktopError(instructions(STALE))
+    notice = automatic(forum.desktop, owner, row["saved"], group=group, topic=topic)
+    return detail if notice.startswith("🔔") else detail + "\n\n" + notice
+
+
 async def diagnosis(forum, owner, row):
     return (await probe(forum, owner, row))[0]
 
@@ -281,12 +350,14 @@ async def probe(forum, owner, row):
         local = forum.desktop.isolated_topics
         if local:
             service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
+            service.native_topic = dict(tid=saved["thread_id"], fork=row["recovery"]["fork"])
             connection = service._channel(route)
         else:
             connection = connect()
         async with connection as proxy:
             await verify_identity(proxy, forum.gate, owner, route)
             state = None
+            thread = {}
             try:
                 tid = saved["thread_id"]
                 thread = (await proxy.call("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]
@@ -306,7 +377,7 @@ async def probe(forum, owner, row):
     except DesktopError:
         return header + "🔒 Não foi possível verificar a trava do Windows. Tente /status novamente.", "blocked"
     if state == "active":
-        return header + "⏳ Tarefa ativa no servidor local. Aguarde o término e use /status.", "blocked"
+        return header + "⏳ Tarefa ativa no servidor local. Aguarde o término e use /status.", "active"
     if locked:
         activity = ("Servidor local ocioso." if state == "idle" else
                     "O servidor local não confirmou a atividade da janela do PC.")
@@ -314,7 +385,14 @@ async def probe(forum, owner, row):
             activity = "O perfil isolado não consegue confirmar se a tarefa do PC terminou."
         from core.lock_diagnostics import diagnosis
         return header + activity + "\n\n" + await diagnosis(saved["thread_id"]) + "\n\n" + instructions(LOCKED_PC), "locked"
-    return header + "🟢 Sem trava de escrita detectada. Toque em Liberar envio para validar a retomada.", "free"
+    if local:
+        try:
+            await asyncio.to_thread(check_sources, thread, tid, forum.desktop.project)
+        except SourceBusy as exc:
+            return header + source_notice(forum, exc), "source"
+        except (DesktopError, OSError, ValueError, TypeError, KeyError, AttributeError):
+            return header + "🔒 Não foi possível verificar as origens. Consulte /status novamente.", "blocked"
+    return header + "🔎 Sem trava detectada. Toque em Liberar envio para validar a retomada.", "free"
 
 
 LOCKED_PC = ("🔒 O PC mantém a trava de escrita. Isso pode acontecer mesmo com a conversa ociosa.\n\n"
@@ -328,6 +406,8 @@ async def attempt(forum, owner, key, topic, version, row):
     try:
         if await asyncio.to_thread(writer_in_use, row["saved"]["thread_id"]):
             detail, state = await probe(forum, owner, row)
+            if state == "active":
+                return await follow(forum, owner, key, topic, row, detail), False
             if state != "free":
                 return detail, state == "locked"
         if binding(*args) != row:
@@ -337,6 +417,8 @@ async def attempt(forum, owner, key, topic, version, row):
         return "🔒 Não foi possível validar a trava ou o vínculo. Confira /status.", False
     if result == FAILED:
         detail, state = await probe(forum, owner, row)
+        if state in ("source", "active"):
+            return await follow(forum, owner, key, topic, row, detail), False
         if state == "free":
             return ("🔒 A conta foi confirmada, mas a retomada do histórico falhou. "
                     f"Use {command_ref('watch')} para repetir a verificação em segundo plano."), False
@@ -446,6 +528,10 @@ async def handle(forum, owner, group, topic, query, message, command, context):
         if verified:
             text, locked = await attempt(*args, row)
             if locked:
+                from bot.release_watch import matches
+                item = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
+                if item and matches(group, item):
+                    return await report(forum, owner, group["key"], topic, row, text)
                 from bot.conversation_accounts import track
                 token = forum.release_watches[topic] = object()
                 track(context, watch(*args, row, token))
@@ -477,14 +563,15 @@ async def report(forum, owner, key, topic, row, text):
     if current["topics"].get(str(topic), {}).get("saved") != row["saved"]:
         raise DesktopError(instructions(STALE))
     markup = None
+    from bot.release_watch import matches
+    item = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
+    watching = item and matches(current, item)
     if verified and current["topics"][str(topic)] == row:
         version = row["version"]
         rows = [[("📖 Abrir histórico", "read:" + version)],
                 [("🔓 Liberar envio", "recover:" + version)],
                 [("🔍 Ver diagnóstico", "diagnose:" + version)]]
-        from bot.release_watch import matches
-        item = preferences(forum.gate, owner, forum.scope).get("release_watches", {}).get(f"{forum.chat}:{topic}")
-        if item and matches(current, item):
+        if watching:
             text += f"\n\n🔔 Acompanhamento ativo · {command_ref('unwatch')}"
             markup = quick_keys(rows, "topic")
         elif topic in forum.release_watches:
@@ -494,6 +581,9 @@ async def report(forum, owner, key, topic, row, text):
             markup = quick_keys(rows, "topic")
     live = current["topics"][str(topic)]
     if live.get("recovery") and not live.get("audit", {}).get("done"):
+        if watching:
+            text = text.replace("Quando a leitura terminar, toque em 🔓 Liberar no fixado.",
+                                f"🔔 Acompanhamento ativo · {command_ref('unwatch')}")
         markup = quick_keys([[("🔄 Atualizar progresso", "progress:" + live["version"])]], "topic")
     options = dict(chat_id=forum.chat, message_thread_id=topic, reply_markup=markup)
     msg = await send_rich(forum.bot, content(text), protect_content=forum.protect(owner), **options)
