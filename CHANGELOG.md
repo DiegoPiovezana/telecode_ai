@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.27.1 · Conexão com o Codex
+
+- O bot repete a busca pelo servidor antes de abrir uma conexão no Windows. Nenhum pedido é reenviado.
+- Se o caminho principal estiver indisponível, o bot confere a versão e o SHA-256 da alternativa selecionada pelo Codex.
+- Avisos distintos indicam instalação ausente, indisponibilidade ou versão alternativa não validada.
+
 ## 1.27.0 · Históricos vinculados
 
 - Retome conversas que usam segmentos compactados anteriores quando a cadeia original puder ser comprovada.

@@ -44,6 +44,10 @@ O encerramento automático exige aceite do envio, mesma conta e árvore original
 
 Em /status, **Verificando** indica preparação local. **Enviando** indica uma tentativa de iniciar o turno. Apenas após o aceite o bot informa que o Codex está respondendo. Se a preparação falhar, confira o motivo e use **Revisar rascunho** em até dez minutos da mensagem original. O texto fica em memória. Se o pedido já pode ter chegado ao Codex, confira o recibo antes de qualquer nova tentativa.
 
+Desde a 1.27.1, se o executável principal do servidor estiver indisponível no Windows, o Telecode repete a busca duas vezes antes de consultar a versão indicada em `auto-update-version`. A alternativa deve estar em `releases` no mesmo pacote gerenciado, sem redirecionamento e com versão e SHA-256 reconhecidos. O bot não procura alternativas no PATH do Windows, não troca o perfil e não repete o envio. A trava de escrita da conversa é conferida separadamente.
+
+Se o diagnóstico indicar uma worktree ausente, confira o diretório de execução das conversas e compare os anexos com `git worktree list --porcelain`. Um anexo antigo pode ser compartilhado por várias conversas. Sua ausência não prova perda do histórico nem autoriza remover o vínculo ou arquivar a origem.
+
 Na 1.27.0, em tópicos com histórico recuperado, use /status para conferir as origens e toque em Liberar envio para validar a retomada. Se a origem estiver ocupada, o bot indica o nome quando disponível no mesmo grupo e acompanha a liberação com a retomada automática habilitada. Use /cancelar_aviso para parar. Consultar o estado não cria um aviso.
 
 Uma origem compactada pode pertencer a vários segmentos anteriores da mesma sessão. O executor percorre até 64 segmentos, confere o índice local, o projeto, a sessão, os vínculos e os arquivos originais. Uma origem ainda aberta para escrita continua bloqueada. O acompanhamento não arquiva conversas, não encerra tarefas e não envia pedidos.

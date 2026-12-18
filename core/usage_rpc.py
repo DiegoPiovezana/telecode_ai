@@ -57,9 +57,8 @@ def clean_environment():
 
 
 def process_options(home, *, native=False):
-    exe = Path.home() / ".codex/packages/app-server-daemon/current/bin/codex.exe"
-    if not exe.is_file():
-        raise DesktopError("O servidor do Codex não está instalado no PC.")
+    from core.desktop_rpc import windows_server
+    exe = windows_server()
     env = clean_environment()
     env.update(CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home))
     command = [
@@ -238,7 +237,7 @@ async def profile_connection(profile_id, *, enroll=False):
 
 @asynccontextmanager
 async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False, cycle=False):
-    command, env = process_options(home, native=True) if native else process_options(home)
+    command, env = await asyncio.to_thread(process_options, home, **({"native": True} if native else {}))
     if cycle:
         from core.conversation_lock import _validated_build
         from core.cycle_rpc import CycleRPC, restrict
