@@ -207,3 +207,17 @@ O [teste da CLI gerenciada](tests/test_managed_cli_integration.py) usa um modelo
 - Depois do término do processo, verificar a liberação antes de transferir a escrita. Uma resposta parcial, uma leitura provisória ou a ausência de trava sozinha não confirma conclusão. Em caso de dúvida, preservar o recibo e consultar o histórico antes de tentar novamente.
 
 A CLI direta recusa pedidos de aprovação interativa no modo `exec` testado. Manter o fluxo existente de aprovações pelo servidor para ações que exigem revisão. O teste não habilita comandos no bot, não altera as contas cadastradas e não libera conversas que outro cliente mantém abertas.
+
+### Validação com contas reais e Windows bloqueado em 18/12/2026
+
+Em uma prova separada do teste local, dois perfis temporários da CLI 0.179.0 receberam logins oficiais distintos. O controlador conferiu a identidade e o espaço antes e depois de cada turno. Usou uma pasta de projeto vazia, permissões de leitura, ferramentas de execução desativadas e o modelo `gpt-6-luna` com esforço baixo.
+
+| Turno | Plano no evento de consumo | Resultado conferido | Escrita após a saída |
+| --- | --- | --- | --- |
+| 1 | Business | Repetiu o código aleatório recebido | Livre |
+| 2 | Pessoal | Recuperou o código original e acrescentou um sufixo | Livre |
+| 3 | Business | Recuperou a resposta anterior e acrescentou outro sufixo | Livre |
+
+O ciclo durou 17 segundos. As 85 amostras do Windows indicaram tela bloqueada. A CLI adquiriu a trava em cada turno e a liberou ao sair. O servidor releu as mensagens completas após cada processo. Os três turnos mantiveram o mesmo ID de conversa e o mesmo arquivo físico, com o conteúdo anterior intacto, sem bifurcação ou compactação. Ao final, a CLI encerrou os dois logins e a pasta temporária foi removida.
+
+A prova usou uma conversa sintética. Trocar de espaço envia contexto ao espaço de destino, portanto cada perfil precisa de autorização para o projeto e para os dados da conversa. A prova não incluiu envio pelo Telegram, aprovação interativa, transferência de uma trava mantida pelo Desktop nem suspensão do computador.
