@@ -184,3 +184,26 @@ Na etapa de ida e volta, as 53 amostras da sessão do Windows indicaram tela blo
 A ponte só cancelou inscrições que controlava desde a inicialização. Ela não liberou a trava de uma janela principal já aberta. As leituras e retomadas da conversa solicitadas pela interface ficaram bloqueadas durante a prova. Permanecem pendentes o fluxo completo com o bot real, a atualização visual do histórico, a disputa entre a interface e o Telegram e a recuperação após queda da ponte. Bloqueio de tela, suspensão e hibernação são estados distintos. Apenas o primeiro foi testado.
 
 Não alterar arquivos de sessão, remover travas, arquivar conversas vinculadas ou interromper tarefas para transferir a escrita.
+
+## Prova de conceito da CLI gerenciada
+
+> Teste local com a CLI 0.179.0 no Windows. A versão 1.27.1 do aplicativo continua usando o transporte anterior.
+
+### Como reproduzir sem gastar cota
+
+Em um terminal de teste com o ambiente virtual do projeto preparado, execute na raiz do repositório.
+
+```powershell
+$env:TELECODEAI_CODEX_INTEGRATION = '1'
+$env:TELEGRAM_BOT_TOKEN = '123456:TEST'
+$env:BOT_CODEX_HOME = Join-Path ([IO.Path]::GetTempPath()) ('telecode-tests-' + [guid]::NewGuid().ToString('N'))
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_managed_cli_integration.py' -v
+```
+
+O [teste da CLI gerenciada](tests/test_managed_cli_integration.py) usa um modelo HTTP local e quatro processos de execução. Três turnos devem terminar e a tentativa concorrente deve falhar antes de chegar ao modelo. Um servidor posterior confere a leitura dos três turnos pelo segundo perfil.
+
+- Usar dois diretórios `CODEX_HOME` descartáveis, um índice `CODEX_SQLITE_HOME` temporário comum e um diretório comum de travas de escrita. Compartilhar somente o índice não garante exclusividade. Nunca remover travas manualmente.
+- Criar a conversa com `codex exec` e retomar por UUID com `codex exec resume`. Não usar `--last`. Enviar o texto pela entrada padrão e acompanhar os eventos JSON. Conferir o projeto, o arquivo físico, a conversa e a sequência exata dos turnos.
+- Depois do término do processo, verificar a liberação antes de transferir a escrita. Uma resposta parcial, uma leitura provisória ou a ausência de trava sozinha não confirma conclusão. Em caso de dúvida, preservar o recibo e consultar o histórico antes de tentar novamente.
+
+A CLI direta recusa pedidos de aprovação interativa no modo `exec` testado. Manter o fluxo existente de aprovações pelo servidor para ações que exigem revisão. O teste não habilita comandos no bot, não altera as contas cadastradas e não libera conversas que outro cliente mantém abertas.
