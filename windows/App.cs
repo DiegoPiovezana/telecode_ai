@@ -298,6 +298,11 @@ namespace Telecode {
                         tray.ShowBalloonTip(5000, "Telecode AI", String.Format(
                             "Sobra prevista de {0:0.##} pp da cota semanal no prazo. Confira as metas em Limites.",
                             surplus / 100.0), Forms.ToolTipIcon.Warning);
+                    if (tray.Visible && line.StartsWith("OVERDUE|", StringComparison.Ordinal)
+                        && Int32.TryParse(line.Substring(8), out surplus) && surplus >= 0 && surplus <= 10000)
+                        tray.ShowBalloonTip(5000, "Telecode AI", String.Format(
+                            "Prazo vencido com {0:0.##}% da cota semanal disponível. Confira a conta em Limites.",
+                            surplus / 100.0), Forms.ToolTipIcon.Warning);
                     if (line == "SURPLUS" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobra semanal. Confira a meta por hora e o ritmo real em Limites.", Forms.ToolTipIcon.Warning);
                     if (line == "CAPACITY" && tray.Visible)

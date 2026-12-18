@@ -72,7 +72,7 @@ O painel resumido de `/contas` segue estas regras.
 - 🎟️ Se houver resets bancados disponíveis, aparece o tempo até o primeiro vencimento ou um aviso de validade indisponível.
 - ⚪ Uma sessão inválida ou dados incompletos impedem confirmar a disponibilidade. A autorização de envio por projeto permanece separada do saldo.
 
-Em `/contas` e `/limites`, a ordem inicial prioriza as contas disponíveis. A margem é o tempo até a meta da conta menos o tempo estimado para consumir o saldo semanal. A previsão começa em 48 horas para 100%. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
+Em `/contas` e `/limites`, a ordem por prioridade coloca primeiro as contas disponíveis com prazo personalizado vencido e saldo semanal. Entre contas nessa situação, ou entre as demais disponíveis, vale a menor margem. A margem é o tempo até a meta da conta menos o tempo estimado para consumir o saldo semanal. A previsão começa em 48 horas para 100%. Uma conta com 75% de saldo e 30 horas restantes tem margem de −6 horas e vem antes de uma conta com margem positiva.
 
 Se o próximo reset bancado disponível expira em menos de 48 horas, subtrai também a diferença entre 48 horas e o tempo até o vencimento. O menor resultado vem primeiro. Em empate, ganha o maior saldo de 5h, depois o semanal. As esgotadas aparecem em seguida por ordem de renovação e as desconhecidas ficam no fim. A [troca automática](COMANDOS.md#troca-automática-por-limite) usa essa prioridade entre contas elegíveis. Ordenar por apelido ignora acentos e caixa. A ordem não seleciona uma conta nem usa resets.
 
@@ -88,7 +88,9 @@ A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e 
 
 ### Prazo e ritmo por conta
 
-O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa termina no primeiro entre o horário escolhido e o fim do ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação. Uma meta recorrente já vencida mantém a urgência até o próximo ciclo. A data de renovação exibida é sempre a real.
+O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa vale para o ciclo atual e termina ao zerar o saldo semanal ou mudar de ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação e continua no ciclo seguinte.
+
+Se o prazo vencer com saldo semanal, o painel mostra quanto resta e mantém a prioridade. Se a janela de 5h estiver esgotada, a conta aguarda a renovação das 5h para voltar a disputar o próximo envio. A configuração de cada conversa e as permissões de envio continuam valendo. Para desistir da meta, remova ou substitua o prazo. A data de renovação exibida é sempre a real.
 
 Antes de reunir 24 horas de intervalos úteis no [histórico de 14 dias](CONSUMO.md), a previsão usa até 48 horas de observações do ciclo atual, com intervalo mínimo de 15 minutos entre amostras. Após pelo menos 6 horas, três quedas e cinco pontos percentuais consumidos, divide as horas decorridas pela fração consumida. Por exemplo, 30 pontos em 6 horas sugerem 20 horas para 100%. Para consumo baixo ou esporádico, após 12 horas com média de duas amostras ou mais por hora, acrescenta seis horas fictícias no ritmo inicial para suavizar a previsão. O resultado fica entre 5 e 168 horas. Uma recarga ou mudança de ciclo reinicia a série curta.
 
@@ -96,7 +98,7 @@ Com 24 horas úteis, o cálculo combina as taxas de consumo semanal das últimas
 
 Se o tempo necessário ultrapassar o disponível, o painel sinaliza risco de sobrar saldo. A previsão inclui a espera conhecida pela renovação de 5h quando essa janela está zerada. O bônus do reset bancado só afeta a ordem. A projeção considera as pausas e todo o uso refletido no saldo, inclusive fora do Telegram. Mudanças de rotina e leituras esparsas podem reduzir a precisão.
 
-Com [alertas ativos](COMANDOS.md#alertas-do-desktop), o monitor aproveita as consultas periódicas, normalmente a cada cinco minutos. Envia o aviso no privado do dono conforme a [preferência de cópia](COMANDOS.md#cópia-de-mensagens) e guarda o último prazo avisado por conta para evitar repetições após reinício. A entrega depende do bot em execução e de uma leitura válida antes da renovação. O bot nunca cria tarefas para esgotar saldo.
+Com [alertas ativos](COMANDOS.md#alertas-do-desktop), o monitor aproveita as consultas periódicas, normalmente a cada cinco minutos. Envia o aviso no privado do dono conforme a [preferência de cópia](COMANDOS.md#cópia-de-mensagens) e registra separadamente o risco antes do prazo e o vencimento com saldo. O primeiro aviso não silencia o segundo. Reiniciar o bot conserva os registros de entrega. A entrega depende do bot em execução e de uma leitura válida antes da renovação. O bot nunca cria tarefas para esgotar saldo.
 
 ## Dados consultados
 

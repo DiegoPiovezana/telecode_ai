@@ -5,6 +5,7 @@ import hmac
 import logging
 import time
 from collections import deque
+from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
@@ -318,7 +319,8 @@ class Alerts:
                 continue
             status = limits.get(tag)
             if status and status.risk and (status.eligible or status.remaining[0] == 0):
-                if (tag not in self.blocked or status.remaining[0] == 0) and (not any(p[0] == tag and p[1] == "risk" for p in self.pending)
+                if ((tag not in self.blocked or status.remaining[0] == 0 or status.overdue)
+                        and not any(p[0] == tag and p[1] == "risk" for p in self.pending)
                         and risk_notice(gate, owner, scope, tag, status)):
                     self.pending.append((tag, "risk", None))
                 self.risks[tag] = status
@@ -459,10 +461,20 @@ class Alerts:
                 notify = event in ("risk", "recovered") and risk_notice(service.gate, owner, scope, tag, status)
                 if event == "risk" and not notify:
                     continue
-                heading = "🎯 Risco de sobrar saldo semanal" if event == "risk" else instructions(BALANCE[event])
+                if event == "risk":
+                    heading = "⏰ Prazo de consumo vencido" if status.overdue else "🎯 Risco de sobrar saldo semanal"
+                else:
+                    heading = instructions(BALANCE[event])
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
-                if notify:
-                    due = renewal(status.target, time.time()) if status.target > time.time() else "já vencido"
+                if notify and status.overdue:
+                    stamp = datetime.fromtimestamp(status.target)
+                    text += f"\nPrazo · {stamp:%d/%m %H:%M}\n\n{status.risk}"
+                    if status.remaining[0] == 0:
+                        text += "\n🟠 Aguarde a renovação das 5h."
+                    else:
+                        text += "\n⚡ Prioridade de uso até zerar ou renovar a semana."
+                elif notify:
+                    due = renewal(status.target, time.time())
                     text += f"\n\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n\n{status.risk}"
                     if getattr(status, "goal", None):
                         text += "\n\n" + "\n".join(status.goal.lines(time.time()))
@@ -474,8 +486,12 @@ class Alerts:
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
                     if self.app.bot_data.get("capacity_notice"):
-                        left = round(status.goal.left * 100) if getattr(status, "goal", None) else None
-                        self.app.bot_data["capacity_notice"]("SURPLUS" if left is None else f"SURPLUS|{left}")
+                        if status.overdue:
+                            notice = f"OVERDUE|{round(status.remaining[1] * 100)}"
+                        else:
+                            left = round(status.goal.left * 100) if getattr(status, "goal", None) else None
+                            notice = "SURPLUS" if left is None else f"SURPLUS|{left}"
+                        self.app.bot_data["capacity_notice"](notice)
             except TelegramError as exc:
                 if event == "risk":
                     self.risks.pop(tag, None)

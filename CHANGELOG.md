@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.28.1 · Prazos vencidos com saldo
+
+- Uma conta com prazo vencido e saldo semanal ganha prioridade assim que as 5h permitem o uso.
+- O aviso de vencimento chega mesmo após um alerta de risco. Consulte o saldo restante em /limites.
+- Se uma versão anterior apagou o prazo, informe novamente a última data fixa registrada no ciclo atual para recuperá-la.
+
 ## 1.28.0 · CLI gerenciada
 
 - O modo Conversa prefere a CLI compatível para enviar pelo perfil isolado, com a conta escolhida e o histórico original.

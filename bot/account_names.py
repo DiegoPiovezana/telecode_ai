@@ -120,7 +120,8 @@ async def deadline_menu(update, context, panel, scope, row, mode=None, expected=
         return await finish_deadline(update, context, panel, scope, row, mode, expected, "")
     if plan != expected:
         raise DesktopError(f"O prazo mudou. Abra {command_ref('accounts')} novamente.")
-    hint = ("Digite a data e a hora no formato DD/MM/AAAA HH:MM, no horário do PC. Vale para o ciclo atual."
+    hint = ("Digite a data e a hora no formato DD/MM/AAAA HH:MM, no horário do PC. "
+            "Para recuperar um prazo vencido, repita a última data registrada neste ciclo."
             if mode == "fixed" else "Digite o número de horas antes de cada renovação semanal (1 a 167). Exemplo: 24.")
     await panel(update, context, header + hint + "\nResponda em até 5 minutos. Esse texto não será enviado ao Codex.",
                 [("Cancelar", ("deadlines",))])
