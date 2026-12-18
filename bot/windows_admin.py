@@ -46,6 +46,8 @@ async def manage(req):
     gate = service.gate
     owner = gate.paired_user_id()
     scope = scope_for(gate, owner)
+    if action == "performance":
+        return dict(summary=service.outbox.performance(scope))
     prefs = preferences(gate, owner, scope)
     routes = service.routes(owner)
     accounts = list_accounts(gate, owner, scope)

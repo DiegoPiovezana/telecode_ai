@@ -4,6 +4,7 @@ import asyncio
 import logging
 import secrets
 import time
+from dataclasses import replace
 
 from telegram import ReplyParameters
 from telegram.error import BadRequest
@@ -230,6 +231,8 @@ class Topic:
         else:
             availability = "🔒 Envio indisponível no momento"
         result = STATUS[state]
+        if state == "none":
+            result = instructions(self.service.outbox.delivery_note(self.scope, self.tid)) or result
         if state == "none" and self.pending and self.pending[2] is None:
             result = "📝 Nada enviado. Use Revisar rascunho na mensagem anterior."
         text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{availability}\n\n📨 {result}\n\n📊 Limites da conta\n{details}"
@@ -361,6 +364,7 @@ class Topic:
     async def submit(self, view, text, mid, context, *, source, delivery, protected=False):
         from bot.desktop import STATUS
 
+        client = None
         try:
             interaction = self.interaction
             await self.guard()
@@ -369,7 +373,10 @@ class Topic:
             from core.conversation_lock import ConversationBusy
             from core.account_desktop import PreparationError
             try:
-                client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
+                from bot.reliable_delivery import preparing, publish, ticket
+                async with preparing(self.service, view, lambda value: self.progress(mid, value)):
+                    client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name),
+                                                     ticket=ticket(self.service, self.owner, view, delivery, self))
             except PreparationError as exc:
                 if self.service.outbox.pending(self.tid):
                     raise
@@ -398,30 +405,36 @@ class Topic:
             running = self.service.running
             if running and running[0].client_id == client:
                 from bot.live_progress import follow, started
-                await self.progress(mid, *started(route.title, topic=True))
+                try:
+                    async with asyncio.timeout(3):
+                        await self.progress(mid, *started(route.title, topic=True))
+                except Exception:
+                    logger.info("Atualização visual indisponível.")
                 if self.last_pin and not running[1].done():
                     try:
-                        await self.pin(self.last_balances)
+                        async with asyncio.timeout(2):
+                            await self.pin(self.last_balances)
                     except Exception as exc:
                         logger.warning("Fixado ocupado indisponível (%s)", type(exc).__name__)
                 await follow(self.service, client, running[1], self.owner, route, view, mid,
                              topic=self, protected=protected)
                 await asyncio.shield(running[1])
             await self.guard()
-            await self.read()
             pending_receipt = self.service.outbox.pending(self.tid)
-            state, answer = await self.service.status(self.owner, self.tid, client)
-            if state == "interrupted":
-                await self.read()
+            state, answer = await self.service.status(self.owner, self.tid, client, expected=view)
+            if answer:
+                await publish(self.service, self.owner, view, client, answer, topic=self)
             from bot.prompt_panel import meter_for
             from bot.live_progress import receipt
             meter = meter_for(self.service, client)
             if meter and meter.tid != self.tid:
                 meter = None
+            note = delivery.report(route.title)
+            if answer:
+                await self.service.finish_metrics(self.owner, meter)
             self.outcome = {"completed": "✅", "failed": "🔴"}.get(state)
             self.forum.indicators.touch(self.topic)
             heading = result_heading(state, answer)
-            note = delivery.report(route.title)
             if state == "interrupted" and pending_receipt and pending_receipt.client_id == client:
                 from bot.topic_receipt import STAGES
                 if pending_receipt.state in STAGES:
@@ -434,11 +447,10 @@ class Topic:
                 await self.progress(mid, *receipt(meter, heading, note))
             except Exception:
                 logger.warning("Não foi possível encerrar o painel do tópico.")
+            await self.read()
             if state in ("uncertain", "unknown", "interrupted") and self.interaction == interaction:
                 from bot.topic_receipt import offer
                 await offer(self, state)
-            if answer:
-                await self.answer(answer)
             context.bot_data.pop("account_display", None)
             selected = self
             if (state != "interrupted" and self.interaction == interaction and self.validate().get("priority")
@@ -461,7 +473,15 @@ class Topic:
                 except Exception:
                     logger.warning("Não foi possível encerrar o indicador de execução do tópico.")
             if self.scope == self.forum.scope:
-                await self.forum.topic_notice(self.owner, self, "O bot não confirmou o resultado do envio.")
+                journal = self.service.outbox
+                row = journal.delivery(client) if client else None
+                if row and row["stage"] == "sent":
+                    return  # Falha posterior no painel não altera uma entrega confirmada.
+                note = journal.delivery_note(self.scope, self.tid, client=client) if row else ""
+                if note:
+                    await self.forum.topic_notice(self.owner, self, instructions(note))
+                else:
+                    await self.forum.topic_notice(self.owner, self, "O bot não confirmou o resultado do envio.")
 
     async def watch_release(self):
         from bot.topic_release import assist_keys
@@ -506,6 +526,7 @@ class Topic:
             self.watching = False
 
     async def click(self, context, query, message):
+        confirmed = time.monotonic()
         data = query.data
         mid = message.message_id
         menu = getattr(self, "model_menu", None)
@@ -570,7 +591,7 @@ class Topic:
                     await selected.progress(mid, "⚡ Conta alterada. Nada enviado. Confirme a nova conta.")
                     return await selected.confirm(text, source, changed=True, delivery=delivery)
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
-                track(context, self.submit(view, text, mid, context, source=source, delivery=delivery,
+                track(context, self.submit(view, text, mid, context, source=source, delivery=replace(delivery, confirmed=confirmed),
                                            protected=bool(getattr(message, "has_protected_content", False))))
                 return
         if mid in self.navigation and isinstance(data, str):

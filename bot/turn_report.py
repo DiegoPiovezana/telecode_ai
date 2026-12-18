@@ -11,6 +11,8 @@ CONTINUE = ("Verifique o que já foi feito no pedido interrompido e continue de 
 class Delivery:
     origin: str
     started: float = field(default_factory=time.monotonic)
+    confirmed: float | None = None
+    view: object = field(default=None, repr=False, compare=False)
 
     def report(self, used):
         seconds = max(0, int(time.monotonic() - self.started))

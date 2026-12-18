@@ -141,7 +141,7 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.
 2. Abra o último turno da conversa. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
 3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
-4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
+4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. Se faltar a confirmação de entrega, use `/status` antes de repetir. O tempo máximo de execução do bot é de 15 minutos.
 5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/atualizar** se quiser reler o último turno.
 
 ### Rascunho e troca automática
@@ -165,6 +165,16 @@ Para alternar, termine o envio anterior, escolha outra conta autorizada em `/con
 | `/desparear` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
 
 Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chaves, segredos ou material que não possa circular no espaço de destino. O login usa o cofre do Windows. A confirmação local é independente da aprovação de cada mensagem.
+
+## Entrega e recuperação
+
+No privado com **Enviar e receber esta resposta** e nos tópicos, o recibo de execução e o diário de entrega são criados juntos. Após a conclusão o bot consulta o turno original pelo identificador do pedido, confere a conta, o projeto e o destino e publica a resposta antes de atualizar a comparação semanal e o fixado. **Enviar e consultar manualmente** continua sob demanda e fica fora das métricas de entrega automática.
+
+Se a leitura falhar ou o bot reiniciar antes de publicar, ele tenta recuperar a resposta por até uma hora a partir da confirmação. O intervalo aumenta até cinco minutos. No privado, a retomada automática e a seleção original salva são necessárias para a recuperação em segundo plano. Em grupos, o vínculo, a versão, o tópico e as permissões precisam continuar válidos. O processo nunca cria outro turno. Em caso de recusa por excesso de solicitações, respeita a espera indicada pelo Telegram.
+
+Se a conexão cair durante a publicação ou faltar confirmação após reinício, o Telegram pode já ter aceitado a mensagem. O bot não publica outra cópia automaticamente. Confira `/status` e leia o original em `/historico`. Isso também vale quando a entrega expirar ou a seleção mudar.
+
+Em **/desempenho**, a preparação vai da confirmação até o aceite do Codex, a execução vai até a observação do fim do turno e a entrega termina no aceite do Telegram. Aceite não indica leitura no celular. A mediana e o P95 usam apenas etapas com as duas marcas de tempo válidas, inclusive o tempo de recuperação. O diário guarda identificadores técnicos, assinaturas, estados, contadores e horários no SQLite dos recibos, sem textos ou títulos. A cada nova reserva automática são descartados registros com mais de 14 dias.
 
 ## Recuperação
 

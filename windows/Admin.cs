@@ -93,6 +93,7 @@ namespace Telecode {
         async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null, string modelQuery = null) {
 #if TEST
             await Task.CompletedTask;
+            if (op == "performance") return new PanelData { summary="Tempos · mediana e P95" };
             if (op == "chats") return new PanelData { chats = new [] {
                 new Choice { id="one", name="Melhorias de desempenho" }, new Choice { id="two", name="Expedição" }
             }};
@@ -464,8 +465,15 @@ namespace Telecode {
             Btn("SaveChart").IsEnabled = true;
             Say("O ranking inclui títulos de chats. Confira o conteúdo antes de compartilhar o PNG.");
         }
+        async Task LoadDeliveryStats() {
+            var stats = Label("DeliveryStats");
+            stats.Text = "Consultando os últimos envios…";
+            var result = await Admin("performance");
+            stats.Text = result == null ? "Desempenho indisponível." : result.summary;
+        }
         void BindCharts() {
             Bind("DrawChart",LoadChart);
+            Bind("DeliveryRefresh",LoadDeliveryStats);
             foreach (string id in new []{"ChartAccount","ChartDays","ChartMode"})
                 ListBoxFor(id).SelectionChanged += (s,e)=>{
                     if (locked || page != "Charts") return;

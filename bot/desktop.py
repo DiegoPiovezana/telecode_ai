@@ -374,6 +374,7 @@ STATUS = {
     "checking": "🔎 Verificando a conversa e os processos do Codex. O pedido ainda não foi enviado.",
     "sending": "📤 Enviando ao Codex. Aguardando confirmação de recebimento.",
     "running": "O Codex está respondendo.",
+    "delivering": "Verificando o resultado e a entrega no destino original. Consulte /history.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
     "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
     "completed": "Resposta recebida. Use /atualizar para abrir o turno completo.",
@@ -415,7 +416,8 @@ async def show_status(update, context, tid):
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(STATUS[state])}\n\n"
+        note = service.outbox.delivery_note(scope, tid) if state == "none" else ""
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(note or STATUS[state])}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
             from bot.limit_cards import status_metrics
@@ -485,7 +487,10 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                 if wait:
                     await asyncio.sleep(5)
                 wait = True
-                state, answer = await service.status(user_id, tid, client_id)
+                if delivery and delivery.view:
+                    state, answer = await service.status(user_id, tid, client_id, expected=delivery.view)
+                else:
+                    state, answer = await service.status(user_id, tid, client_id)
                 if state == "none":
                     return
                 if state in ("completed", "failed", "interrupted"):
@@ -496,7 +501,13 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             meter = None
                         text, body = result_text(state, answer)
                         from bot.live_progress import receipt
+                        delivered = bool(delivery and delivery.view and body is not None)
+                        if delivered:
+                            from bot.reliable_delivery import publish
+                            await publish(service, user_id, delivery.view, client_id, answer, message=message)
                         report = delivery.report(used) if delivery else ""
+                        if delivered:
+                            await service.finish_metrics(user_id, meter)
                         if (delivery or meter) and body is None:
                             text, body = receipt(meter, result_heading(state, answer),
                                                  "\n".join(filter(None, (report, instructions(STATUS[state])))))
@@ -516,6 +527,8 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                                     await edit(message, end_text, body=end_body, gate=service.gate, owner=user_id)
                             except Exception:
                                 logger.warning("Não foi possível encerrar o painel ao vivo.")
+                            if delivered:
+                                return
                             security.policy.require()
                             if service.gate.paired_user_id() != user_id:
                                 return
@@ -535,10 +548,18 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                         else:
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
                     return
-    except TimeoutError:
-        return  # /status pode ser consultado depois. Não repetir a escrita.
     except Exception as exc:
         logger.warning("Recebimento interrompido (%s)", type(exc).__name__)
+        if delivery and delivery.view:
+            try:
+                security.policy.require()
+                scope = scope_for(service.gate, user_id)
+                notice = service.outbox.delivery_note(scope, tid, client=client_id)
+                if not notice:
+                    notice = "⏳ Verificação pendente. Consulte /status antes de repetir."
+                await edit(message, instructions(notice), gate=service.gate, owner=user_id)
+            except Exception:
+                logger.info("Aviso de entrega disponível em /status.")
 
 
 async def prepare_draft(update, context, revision, draft, *, refresh=True, send=False):
@@ -842,7 +863,8 @@ async def dispatch(update, context):
 
                 track(context, send_selected(service, user_id, row, revision, draft.text, message,
                                              action == "send_reply", receive_reply, on_busy, context,
-                                             context.bot_data["interaction"], draft.delivery))
+                                             context.bot_data["interaction"],
+                                             replace(draft.delivery, confirmed=started, view=revision)))
                 return
             name = context.user_data.get("active_name")
             context.user_data.clear()
@@ -910,6 +932,11 @@ async def dispatch(update, context):
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
+    if cmd == "/performance":
+        security.policy.require()
+        service = context.bot_data["desktop"]
+        scope = scope_for(service.gate, user_id)
+        return await panel(update, context, service.outbox.performance(scope), [HOME])
     if cmd == "/consumption":
         from bot.usage_charts import charts
         return await charts(update, context, panel)
@@ -1025,6 +1052,10 @@ def build_desktop_application(token, desktop):
     app.add_handler(CommandHandler(aliases("start", *regular), safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
+        monitor = application.bot_data.pop("delivery_task", None)
+        if monitor:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
         history = application.bot_data.pop("history_task", None)
         if history:
             history.cancel()

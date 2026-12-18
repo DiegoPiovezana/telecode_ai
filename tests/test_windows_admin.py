@@ -32,6 +32,11 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             data.update(revision=panel["revision"], account=panel["rows"][0]["id"])
         return await admin.manage(dict(project=str(self.project), token="123456:TEST", input=True, options=data))
 
+    async def test_delivery_performance_without_remote_queries(self):
+        result = await self.call("performance")
+        self.assertEqual(result, {"summary": self.box.performance(self.scope)})
+        admin.Bot.assert_not_called()
+
     async def test_cycle_settings_and_stale_panel(self):
         self.records["c"*64]["projects"] = [admin.project_key(self.project)]
         write_catalog(self.gate, 42, self.scope, self.records)

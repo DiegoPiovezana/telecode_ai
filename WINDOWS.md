@@ -38,6 +38,10 @@ Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hook
 
 Em **Contas e tópicos → Ciclos de 5h**, escolha **Usar inclusão manual** ou **Usar inclusão automática**. A troca mantém as contas selecionadas e o estado da agenda. No modo manual, use **Incluir na agenda** para cada nova conta. No automático, novas contas com envio autorizado entram sozinhas. Agendas novas começam pausadas e exigem **Ativar ciclos**. Em **Dias**, use 1 para domingo até 7 para sábado. Por exemplo, 23456 seleciona segunda a sexta e 17 seleciona o fim de semana. O botão **Atualizar** consulta os registros locais. A guia também permite retirar uma conta, pausar a agenda ou consultar os tokens medidos. As alterações pelo Windows usam a parada segura do bot. O [painel privado do Telegram](LIMITES.md#ciclos-automáticos-de-5h) compartilha a agenda e aceita alterações enquanto o bot está em execução.
 
+## Desempenho dos envios
+
+Em **Consumo → Desempenho dos envios → Consultar desempenho**, confira o resultado das últimas 24 horas e os tempos por etapa, também disponíveis em `/desempenho` no privado. A consulta usa o diário local, sem enviar um prompt nem consultar cotas. Confira [como interpretar as medições e a recuperação](CONVERSAS.md#entrega-e-recuperação).
+
 ## Conversas exclusivas por conta
 
 Em **Contas e tópicos → Contas**, selecione uma conta autorizada e clique em **Conversa exclusiva**. A confirmação seleciona a conversa no privado. Para ler, use **/atualizar** no Telegram. Em **Tópicos**, confira o grupo com tópicos e a conta de envio antes de clicar em **Criar ou vincular tópico exclusivo**. Para criar em lote, use o [menu privado do Telegram](TOPICOS.md#tópicos-exclusivos-por-conta).

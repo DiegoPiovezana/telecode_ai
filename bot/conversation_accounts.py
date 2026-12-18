@@ -328,8 +328,11 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
             raise DesktopError(f"Conta alterada. Verifique {command_ref('accounts')}.")
         target = pin_target(context, owner)
         from bot.project_review import reviewer
-        client_id = await service.send(owner, revision, text,
-                                       review=reviewer(context, context.user_data.get("active_name")))
+        from bot.reliable_delivery import preparing, ticket
+        target_ticket = ticket(service, owner, revision, delivery) if automatic and delivery else None
+        async with preparing(service, revision, lambda value: edit(message, value, gate=service.gate, owner=owner)):
+            client_id = await service.send(owner, revision, text, ticket=target_ticket,
+                                           review=reviewer(context, context.user_data.get("active_name")))
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
         from core.account_desktop import PreparationError
@@ -346,12 +349,20 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     try:
         from bot.live_progress import follow, receipt, started
         opening, body = started(row.title)
-        updated = await edit(message, opening, body=body, gate=service.gate, owner=owner)
+        try:
+            async with asyncio.timeout(3):
+                updated = await edit(message, opening, body=body, gate=service.gate, owner=owner)
+        except Exception:
+            updated = None
         if target and worker and not worker.done():
             pin = context.bot_data["active_pin"]
             cached = pin.last_balances
             if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
-                await refresh_pin(context, owner, target=target, balances=cached[3])
+                try:
+                    async with asyncio.timeout(2):
+                        await refresh_pin(context, owner, target=target, balances=cached[3])
+                except Exception:
+                    logger.info("Atualização do fixado adiada até a resposta.")
         from bot.prompt_panel import meter_for
         await follow(service, client_id, worker, owner, row, revision, updated or message)
         context.bot_data.pop("account_display", None)
@@ -372,6 +383,7 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
             if (automatic and not service.outbox.pending(revision.thread_id)
+                    and (not target_ticket or service.outbox.delivery(client_id)["stage"] in ("sent", "closed"))
                     and interaction is not None and context.bot_data.get("interaction") is interaction
                     and pin_target(context, owner) == target
                     and ((balances and 0 in balances[:2]) or uses_priority(service, owner, revision))):
