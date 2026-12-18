@@ -183,6 +183,7 @@ class UsageRPC:
         if not info.get("codexHome") or Path(info["codexHome"]).resolve() != home:
             raise DesktopError("O Codex não confirmou o perfil exclusivo de limites.")
         await self._send({"method": "initialized"})
+        return info
 
     async def call(self, method, params):
         details = method == "account/rateLimits/read" and params == {"excludeResetCreditDetails": False}
@@ -236,8 +237,21 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False, cycle=False):
+async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False, cycle=False, managed=False):
     command, env = await asyncio.to_thread(process_options, home, **({"native": True} if native else {}))
+    cli = None
+    if managed:
+        from core.conversation_lock import _validated_build
+        from core.cycle_rpc import restrict_tools
+        from core.managed_cli import VERSION
+        if native or not conversation or project_channel or cycle:
+            raise DesktopError("Executor incompatível com o modo escolhido.")
+        version = await asyncio.to_thread(_validated_build, command[0])
+        if not version:
+            raise DesktopError("Versão do Codex não validada para envio.")
+        if version == VERSION:
+            cli = command[0]
+            restrict_tools(command)
     if cycle:
         from core.conversation_lock import _validated_build
         from core.cycle_rpc import CycleRPC, restrict
@@ -278,6 +292,8 @@ async def run_profile(home, client_type, *, conversation=False, native=False, pr
         stderr=asyncio.subprocess.DEVNULL, limit=(16 if conversation else 4) * 1024 * 1024,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     client = client_type(process)
+    if cli:
+        client.cli_executable = cli
     try:
         async with asyncio.timeout(15):
             await client.start(home)

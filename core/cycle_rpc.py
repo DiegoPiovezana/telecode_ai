@@ -12,13 +12,18 @@ DISABLED = ("apps plugins hooks shell_tool unified_exec memories multi_agent she
             "incremental_tools incremental_tools_legacy").split()
 
 
-def restrict(command):
+def restrict_tools(command):
+    """Restringir ferramentas sem sobrescrever o modelo ou esforço de uma conversa."""
     for name in DISABLED:
         command.extend(["-c", f"features.{name}=false"])
     for value in ("features.skip_host_skill_discovery=true", 'web_search="disabled"', "mcp_servers={}",
-                  "notify=[]", "project_doc_max_bytes=0", 'model_reasoning_effort="low"',
-                  'service_tier="default"', "analytics.enabled=false"):
+                  "notify=[]", "project_doc_max_bytes=0", "analytics.enabled=false"):
         command.extend(["-c", value])
+
+
+def restrict(command):
+    restrict_tools(command)
+    command.extend(["-c", 'model_reasoning_effort="low"', "-c", 'service_tier="default"'])
 
 
 class CycleRPC(UsageRPC):

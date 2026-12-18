@@ -118,6 +118,94 @@ class ConversationIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls[-1].count(value), 1)
         self.assertEqual(len(list(desktop.rglob(f"rollout-*-{tid}.jsonl"))), 1)
 
+    async def test_managed_cli_switches_authorized_profiles_and_keeps_receipts(self):
+        from core import managed_cli
+        from core.conversation_lock import _validated_build
+
+        if await asyncio.to_thread(_validated_build, CLI) != managed_cli.VERSION:
+            self.skipTest("A integração exige a versão da CLI validada para exec resume --remote.")
+        base = self.temporary_root()
+        desktop, project = base / ".codex", base / "project"
+        project.mkdir()
+        profiles = {"1" * 32: Account("B"), "2" * 32: Account("A")}
+        paths = {key: base / key for key in profiles}
+        calls, drivers = [], []
+        http, port = await serve_model(calls)
+        await self.enterAsyncContext(http)
+        for home in [desktop, *paths.values()]:
+            home.mkdir()
+            (home / "config.toml").write_text(
+                'model="gpt-5.4"\nmodel_provider="localtest"\nthread_unload_delay_secs=1\n'
+                'approval_policy="on-request"\nsandbox_mode="read-only"\n'
+                'cli_auth_credentials_store="file"\n[model_providers.localtest]\n'
+                f'name="Test"\nwire_api="responses"\nbase_url="http://127.0.0.1:{port}/v1"\n'
+                'request_max_retries=0\nstream_max_retries=0\n', encoding="utf-8")
+        pc = await self.enterAsyncContext(offline_app(desktop))
+        tid = (await pc.call("thread/start", {"cwd": str(project)}))["thread"]["id"]
+        await self.turn(pc, tid, "original-managed")
+        await self.release(pc, tid)
+        original, = desktop.rglob("rollout-*.jsonl")
+        inode = original.stat().st_ino
+
+        self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "111:test"))
+        self.enterContext(patch.object(Path, "home", return_value=base))
+        self.enterContext(patch("core.usage_profiles.usage_root", return_value=base))
+        self.enterContext(patch("core.conversation_rpc.PROVIDER", "localtest"))
+        self.enterContext(patch("core.conversation_rpc.profile_path", side_effect=paths.__getitem__))
+
+        @asynccontextmanager
+        async def identity(key):
+            yield profiles[key]
+
+        class OfflineSession(ConversationRPC):
+            async def call(self, method, params):
+                if method.startswith("account"):
+                    return await profiles[self.home.name].call(method, params)
+                return await super().call(method, params)
+
+            async def start_turn(self, tid, client_id, text):
+                drivers.append((self.home, self.cli, client_id))
+                return await super().start_turn(tid, client_id, text)
+
+        self.enterContext(patch("core.account_desktop.profile_connection", identity))
+        self.enterContext(patch("core.conversation_rpc.ConversationRPC", OfflineSession))
+        self.enterContext(patch("core.usage_rpc.process_options", side_effect=lambda home: (
+            [str(CLI), "app-server", "--stdio"], dict(clean_environment(), CODEX_HOME=str(home)))))
+        gate = AccessGate(base / "pair.json")
+        gate.pair(42, desktop_identity="owner")
+        entries = {}
+        for key, account in profiles.items():
+            account.data["ordinaryUsageAllowed"] = True
+            user = await login(account)
+            entries[identify(gate, 42, user)] = dict(profile=key, label=user.label,
+                kind=user.workspace_type, projects=[project_key(project)])
+        write_catalog(gate, 42, scope_for(gate, 42), entries)
+        service = AccountDesktop(project, True, gate=gate, outbox=Outbox(base / "test.sqlite"))
+        self.addAsyncCleanup(service.stop_worker)
+        routes = {row.kind: row for row in service.routes(42)}
+        for n, kind in enumerate(("business", "personal", "business"), 1):
+            route = routes[kind]
+            await service.choose(42, route)
+            view, *_ = await service.history(42, tid)
+            cid = await service.send(42, view, f"managed-message-{n}")
+            if service.running:
+                await asyncio.wait_for(service.running[1], timeout=45)
+            folder, driver, sent = drivers[-1]
+            self.assertEqual((folder, sent), (paths[route.profile_id], cid))
+            self.assertTrue(driver.claimed)
+            self.assertTrue(driver.released)
+            self.assertEqual(driver.process.returncode, 0)
+            self.assertFalse(writer_in_use(tid))
+            self.assertEqual(await service.status(42, tid, cid), ("completed", f"sintetico-{n+1}"))
+            self.assertFalse(service.outbox.busy())
+            self.assertEqual(original.stat().st_ino, inode)
+            self.assertEqual(list(base.rglob("rollout-*.jsonl")), [original])
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(drivers), 3)
+        for value in (b"original-managed", b"managed-message-1", b"managed-message-2",
+                      b"managed-message-3", b"sintetico-1", b"sintetico-2", b"sintetico-3"):
+            self.assertEqual(calls[-1].count(value), 1)
+
     async def test_desktop_to_selected_profile_and_back(self):
         base = self.temporary_root()
         desktop = base / ".codex"

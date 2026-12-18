@@ -185,6 +185,12 @@ A ponte só cancelou inscrições que controlava desde a inicialização. Ela n�
 
 Não alterar arquivos de sessão, remover travas, arquivar conversas vinculadas ou interromper tarefas para transferir a escrita.
 
+## Como o aplicativo escolhe o executor
+
+Desde a 1.28.0, o [modo Conversa isolado](CONVERSAS.md#cli-gerenciada) prefere a CLI gerenciada em versões compatíveis. O próprio Telecode inicia o cliente oficial, sem janela de terminal. A autenticação da conta fica no servidor local daquele turno. Não é necessário fazer login separado na CLI. O modo integrado ao Desktop e os projetos com ferramentas usam o App Server diretamente.
+
+A [integração de envio](tests/test_conversation_integration.py) exercita a troca de perfis, o recibo e a liberação da trava com identidades fictícias e modelo local. Os [testes do canal](tests/test_managed_cli.py) verificam recusas e desconexões. Para a validação de desenvolvimento, siga os [testes no Windows](AGENTS.md#validação-no-windows).
+
 ## Prova de conceito da CLI gerenciada
 
 > Teste local com a CLI 0.179.0 no Windows. A versão 1.27.1 do aplicativo continua usando o transporte anterior.

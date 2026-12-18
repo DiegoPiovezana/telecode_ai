@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.28.0 · CLI gerenciada
+
+- O modo Conversa prefere a CLI compatível para enviar pelo perfil isolado, com a conta escolhida e o histórico original.
+- Cada envio encerra sua própria sessão ao terminar. Se outro cliente mantiver a trava, use /acompanhar.
+- Análise e Desenvolvimento continuam com as permissões e aprovações do projeto. Se houver dúvida sobre um envio, confira /status antes de repetir.
+
 ## 1.27.1 · Conexão com o Codex
 
 - O bot repete a busca pelo servidor antes de abrir uma conexão no Windows. Nenhum pedido é reenviado.

@@ -21,6 +21,24 @@ Se o cabeçalho mostrar **Leitura**, a conta exibida identifica o servidor que a
 
 O indicador é uma consulta pontual ao abrir ou atualizar o último turno. Ele leva em conta o estado, a fila e a trava nativa da conversa. A consulta não retoma a conversa, não reserva o envio e não cria vínculos no perfil. O bot confere novamente a exclusividade na confirmação. Uma mudança de conta, de turno ou de ocupação pode impedir o envio mesmo depois de um indicador verde.
 
+## CLI gerenciada
+
+A partir da 1.28.0, o Telecode usa a CLI gerenciada nos envios em modo **Conversa** com perfil isolado, tanto no privado quanto em grupos e tópicos. Continue escolhendo a conta e confirmando o envio como antes. A troca de conta vale para o próximo turno e pode enviar o contexto original ao espaço escolhido. Autorize somente contas que possam receber os dados do projeto.
+
+| Situação | Caminho de envio |
+| --- | --- |
+| Conversa isolada com o executável 0.179.0 validado | CLI gerenciada por turno |
+| Análise ou Desenvolvimento | App Server com o canal de ferramentas e as aprovações do projeto |
+| Integração explícita ao Desktop | App Server no perfil local confirmado |
+| Outra versão reconhecida pelo Telecode, sem suporte validado ao protocolo da CLI | App Server pelo perfil autorizado |
+| Executável desconhecido, conta divergente ou trava ocupada | Envio bloqueado |
+
+O modo gerenciado usa `codex exec resume` com o UUID original. A opção `--remote` aponta somente para um canal temporário em `127.0.0.1`, autenticado para uma conexão. O cliente recebe o texto pela entrada padrão. O App Server local do perfil autorizado mantém a mesma trava entre a retomada, as verificações finais e o envio com o identificador do recibo. Isso preserva a correlação da resposta em `/status`, inclusive se o cliente sair após o aceite. O bot encerra os processos daquele turno ao final.
+
+Se a preparação for recusada, confira a conversa e revise o rascunho antes de confirmar novamente. Se o envio puder ter começado, consulte `/status`. Não há reenvio automático por outro executor. Uma conversa ainda aberta para escrita em outro cliente continua protegida. Use `/acompanhar` para aguardar a liberação.
+
+A [prova com o Windows bloqueado](WINDOWS.md#prova-de-conceito-da-cli-gerenciada) exercitou a CLI direta com uma conversa sintética. A integração de produção usa o canal autenticado para acrescentar as verificações do Telecode. O computador precisa continuar ligado e sem suspensão.
+
 ## Modo integrado ao Desktop
 
 O executor isolado é o padrão. Para usar o perfil local do Codex no Windows, escolha a conta fixa do tópico em **/conta**, abra **/modo** no mesmo tópico e toque em **Confirmar integração** em até dois minutos. Em um grupo sem tópicos, use os comandos no grupo vinculado. Para sair, use **/modo → Voltar ao isolado**. A mudança vale só para esse vínculo e invalida confirmações anteriores. Os avisos persistentes permanecem ativos.

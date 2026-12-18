@@ -115,9 +115,11 @@ class ConversationRPC(UsageRPC):
     bound = None
     started = False
     empty_digest = None
+    cli_executable = None
+    cli = None
 
     async def start(self, home):
-        await super().start(home)
+        self.server_info = await super().start(home)
         self.home = home
 
     def response_error(self, method, reason):
@@ -199,6 +201,7 @@ class ConversationRPC(UsageRPC):
         self.verify_writer(tid)
         self.defaults = result.get("model"), result.get("reasoningEffort")
         self.ready = True
+        return result
 
     def _initial_settings(self, current):
         # O primeiro resume da sessão vazia acrescenta exatamente um evento
@@ -253,6 +256,7 @@ class ConversationRPC(UsageRPC):
         self.started = True
         result = await self._request("turn/start", {
             "threadId": tid, "clientUserMessageId": client_id,
+            **({"turnTrigger": "exec"} if self.cli else {}),
             "input": [{"type": "text", "text": text}], "environments": [],
             **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
             **({"summary": "auto"} if getattr(self, "request_summary", False) else {}),
@@ -260,6 +264,8 @@ class ConversationRPC(UsageRPC):
         turn_id = result["turn"]["id"]
         if not turn_id:
             raise DesktopError("Turno sem confirmação. Confira /status.")
+        if self.cli:
+            await self.cli.accepted(result)
         return turn_id
 
     async def completed(self, turn_id):
@@ -283,6 +289,8 @@ class ConversationRPC(UsageRPC):
                 params = event["params"]
                 if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:
                     raise DesktopError("A resposta pertence a outro turno.")
+                if self.cli:
+                    self.terminal_event = event
                 return params["turn"]["status"]
 
 
@@ -302,14 +310,14 @@ async def native_connection(tid, project_channel=None, *, project=None):
 
 
 @asynccontextmanager
-async def conversation_connection(profile_id, project_channel=None, *, topic=None, project=None):
+async def conversation_connection(profile_id, project_channel=None, *, topic=None, project=None, managed=False):
     home = profile_path(profile_id)
     if not home.is_dir():
         raise DesktopError("Perfil indisponível. Reconecte a conta e autorize novamente.")
     from contextlib import ExitStack
     with ExitStack() as handles:
         async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel,
-                               protected_sources=bool(topic)) as client:
+                               protected_sources=bool(topic), managed=managed) as client:
             if topic:
                 if not canonical_id(topic["tid"]):
                     raise DesktopError("Tópico inválido.")

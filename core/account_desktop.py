@@ -4,7 +4,7 @@ import asyncio
 from copy import copy
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -238,13 +238,15 @@ class AccountDesktop(Desktop):
     def isolated_topics(self):
         return not self.desktop_mode and self.worker is conversation_connection
 
-    def _channel(self, route, channel=None):
+    def _channel(self, route, channel=None, *, managed=False):
         if self.desktop_mode:
             return native_connection(self.native_topic["tid"], channel, project=self.project)
         if self.native_topic and self.isolated_topics:
-            return self.worker(route.profile_id, channel, topic=self.native_topic, project=self.project)
+            return self.worker(route.profile_id, channel, topic=self.native_topic, project=self.project, managed=managed)
         if self.native_topic:
             return native_connection(self.native_topic["tid"], channel) if channel else native_connection(self.native_topic["tid"])
+        if managed and self.isolated_topics:
+            return self.worker(route.profile_id, managed=True)
         return self.worker(route.profile_id, channel) if channel else self.worker(route.profile_id)
 
     def _native_stamp(self, thread, rpc):
@@ -482,7 +484,7 @@ class AccountDesktop(Desktop):
         if self.desktop_mode and run.level != expected.desktop_access:
             raise DesktopError(f"Permissões do projeto alteradas. Confira {command_ref('refresh')} antes de confirmar.")
         if not run.level:
-            async with self._channel(route) as rpc:
+            async with self._channel(route, managed=not self.desktop_mode) as rpc:
                 yield rpc, None
             return
         async with Channel(run) as channel:
@@ -501,7 +503,8 @@ class AccountDesktop(Desktop):
         try:
             with registration_lock():
                 self._check(owner, route)
-                async with self._turn_channel(owner, route, expected, review, receipt.client_id) as (rpc, run):
+                async with (self._turn_channel(owner, route, expected, review, receipt.client_id) as (rpc, run),
+                            AsyncExitStack() as clients):
                     # A primeira verificação pode ler várias instalações do Codex.
                     # Ela ocorre antes da retomada e não consome o prazo de envio.
                     try:
@@ -524,8 +527,15 @@ class AccountDesktop(Desktop):
                             raise DesktopError("Modelo alterado. Atualize a conversa antes de confirmar.")
                         if pref and pref[:2] not in await catalog(rpc):
                             raise DesktopError(f"Modelo ou esforço indisponível nesta conta. Use {command_ref('model')}.")
-                        await rpc.resume(thread, self.project)
-                        if run or self.desktop_mode:
+                        cli = None
+                        if not run and self.isolated_topics and rpc.cli_executable:
+                            from core.managed_cli import managed_cli
+                            cli = rpc.cli = await clients.enter_async_context(
+                                managed_cli(rpc.cli_executable, tid, text))
+                            text = await cli.resume(rpc, thread, self.project, text)
+                        else:
+                            await rpc.resume(thread, self.project)
+                        if cli or run or self.desktop_mode:
                             servers = await rpc._request("mcpServerStatus/list", {})
                             rows = servers["data"]
                             if (servers.get("nextCursor") or (not run and rows != [])
@@ -559,9 +569,11 @@ class AccountDesktop(Desktop):
                         # ainda não é tentativa de envio e deve liberar o recibo.
                         policy.require()
                         self.exclusive(owner, tid, enforce=True)
-                        if self.desktop_mode:
+                        if cli:
+                            cli.check()
+                        if cli or self.desktop_mode:
                             from core.project_access import mode
-                            if mode(self) != expected.desktop_access:
+                            if mode(self) != (0 if cli else expected.desktop_access):
                                 raise DesktopError(f"Permissões do projeto alteradas. Use {command_ref('refresh')}.")
                         self._executor.phase = 'sending'
                         attempted = True
@@ -594,6 +606,8 @@ class AccountDesktop(Desktop):
                             if run:
                                 run.rpc = None
                         await self._bound(rpc, owner, route)
+                        if cli:
+                            await cli.finish(rpc, rpc.terminal_event)
                     if meter.previous and getattr(rpc, "week_before", None):
                         try:
                             before, reset = rpc.week_before
