@@ -155,3 +155,32 @@ Em **Consumo**, o cartão superior acompanha o turno iniciado pelo Telegram. O a
 ## Recuperação de tópicos
 
 Em **Contas e tópicos**, use **Criar tópicos bloqueados** para as pendências do lote concluído. Selecione um vínculo marcado com 🔒 e clique em **Recuperar histórico** para confirmar a conversa original pelo conector do Codex. [Condições para liberar o envio](TOPICOS.md#criar-tópicos-com-histórico-pendente).
+
+## Prova de conceito da ponte local com o Windows bloqueado
+
+> Experimento de 18/12/2026 com uma segunda instância do Codex Desktop, pacote 26.1212.5555.0. A ponte experimental não faz parte do Telecode AI 1.27.1.
+
+### O que foi validado
+
+A interface oficial abriu em uma pasta separada, com login Business temporário, projeto vazio e dois servidores locais verificados. O cliente de teste simulou o lado do Telegram. A janela ficou conectada à ponte com operações restritas. Os prompts partiram do controlador de teste pelo protocolo do servidor, sem digitação na interface.
+
+1. O servidor do Desktop recebeu um código aleatório em uma conversa sintética. O primeiro turno terminou com o código esperado. Após uma interrupção do teste, o controlador retomou o histórico pelo ID original e conferiu a resposta antes de continuar.
+2. Com a tela bloqueada, o controlador conferiu a conta, o projeto, a fila vazia, a ausência de turno ativo e os objetivos desativados. O servidor de origem cancelou sua própria inscrição e descarregou a conversa. O segundo servidor retomou a mesma sessão e devolveu o código acrescido de um sufixo, sem recebê-lo novamente.
+3. Na volta, o servidor inicial retomou a conversa e acrescentou outro sufixo à resposta anterior. A verificação comparou arquivo físico, IDs, ordem, entradas e saídas dos três turnos. Houve três inícios e três conclusões em um único histórico, sem bifurcação ou resumo.
+
+Na etapa de ida e volta, as 53 amostras da sessão do Windows indicaram tela bloqueada e conexão ativa. O controlador recusou uma solicitação com histórico desatualizado e duas tentativas simuladas de envio durante um turno. Esses testes cobrem o bloqueio dentro do controlador. Ainda é necessário exercitar clientes independentes e a edição simultânea na interface real.
+
+### Diagnóstico e prevenção
+
+- **ECONNREFUSED no endereço local.** O Desktop pode reiniciar ao carregar a conta. Manter a ponte independente do processo inicial durante um intervalo limitado e validar a origem de cada reconexão. Usar somente endereço local, canal exclusivo e verificação da instância, sessão do Windows e executável assinado. Não registrar credenciais nem o endereço completo do canal.
+- **Autenticação ou gateway indisponível.** Ler a conta não basta para validar o acesso da interface. Preservar o fluxo oficial de autenticação e a leitura do estado do gateway apenas para o cliente verificado. Bloquear operações desconhecidas.
+- **Configuração do Windows.** Distinguir consulta recusada de sandbox ainda não configurado. Expor o estado real de `windowsSandbox/readiness`. A prova usou somente leitura e ferramentas desativadas, sem instalar ou configurar o sandbox.
+- **Objetivos.** Um servidor com objetivos desativados pode recusar `thread/goal/get`. Confirmar o estado explícito do recurso. Se estiver ativo, verificar o objetivo. Em caso de dúvida, impedir a transferência.
+- **Interrupção provisória.** Na primeira execução, a leitura imediata por `thread/turns/list` indicou `interrupted`, mas o histórico registrou `task_complete` cerca de 3,2 segundos após o início. A releitura confirmou `completed` e a resposta exata. Aguardar `turn/completed` da conversa e do turno esperados e reconciliar o histórico. Se a confirmação falhar, preservar o recibo e impedir reenvio automático.
+- **Encerramento.** Fechar a janela pode deixá-la na bandeja. Conferir os processos específicos do perfil isolado e a ausência de trabalho antes de encerrar o teste, sair da conta temporária e remover seus dados.
+
+### Limites da prova
+
+A ponte só cancelou inscrições que controlava desde a inicialização. Ela não liberou a trava de uma janela principal já aberta. As leituras e retomadas da conversa solicitadas pela interface ficaram bloqueadas durante a prova. Permanecem pendentes o fluxo completo com o bot real, a atualização visual do histórico, a disputa entre a interface e o Telegram e a recuperação após queda da ponte. Bloqueio de tela, suspensão e hibernação são estados distintos. Apenas o primeiro foi testado.
+
+Não alterar arquivos de sessão, remover travas, arquivar conversas vinculadas ou interromper tarefas para transferir a escrita.
