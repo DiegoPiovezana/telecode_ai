@@ -1,53 +1,31 @@
 """Catálogo de comandos. Identificadores internos estáveis, nomes públicos por idioma."""
 from telegram import BotCommand
 
-from core.telegram_settings import preferences
-
-DEFAULT = "pt"
-LANGUAGES = ("pt", "en")
-
-# A ordem dos nomes e das descrições segue LANGUAGES.
-# Um comando só entra nas sugestões quando incluído no menu daquele modo.
-_NAMES = {
-    "start": "iniciar", "menu": "menu", "id": "id", "lock": "desparear", "unlock": "desbloquear",
-    "language": "idioma", "help": "ajuda", "chats": "conversas", "model": "modelo",
-    "account": "conta", "accounts": "contas", "usage": "limites", "consumption": "consumo",
-    "security": "seguranca", "resets": "renovacoes", "topics": "topicos", "link": "vincular",
-    "refresh": "atualizar", "status": "status", "history": "historico", "mode": "modo",
-    "watch": "acompanhar", "unwatch": "cancelar_aviso", "release": "liberar",
-    "login": "entrar", "cancel_login": "cancelar_login", "projects": "projetos", "cd": "pasta",
-    "new": "nova", "resume": "retomar", "sessions": "sessoes", "queue": "fila",
-    "send": "enviar", "draft": "rascunho", "voice": "voz", "steer": "orientar",
-    "active": "ativas", "stop": "parar", "cancel": "cancelar", "bankedreset": "renovacao",
-}
-NAMES = {"pt": _NAMES, "en": {key: key for key in _NAMES}}
-ALIASES = {"quota": "usage"}
-for language in NAMES.values():
-    for key, name in language.items():
-        if ALIASES.setdefault(name, key) != key:
-            raise ValueError(f"Comando ambíguo: {name}")
+from core.telegram_settings import isolated_epoch, isolated_language, preferences
+from core.command_names import DEFAULT, LANGUAGES, NAMES, aliases, canonical, locale, use_language
 
 
-def aliases(*keys):
-    return tuple(name for name, key in ALIASES.items() if key in keys)
+def select_isolated_language(gate, owner, user):
+    lang = locale(isolated_language(gate, owner, isolated_epoch(gate, owner)), user)
+    use_language(lang)
+    return lang
 
 
-def canonical(text, username=None):
-    """Preservar texto comum. O chamador decide se aceita argumentos."""
-    if not text.startswith("/"):
-        return text
-    name, sep, target = text[1:].lower().partition("@")
-    if sep and (not isinstance(username, str) or not target or target != username.lower()):
-        return "/"
-    return "/" + ALIASES.get(name, name)
+def select_language(gate, owner, user=None, scope=None):
+    from core.usage_profiles import scope_for
+    scope = scope or scope_for(gate, owner)
+    if user is not None and user.id == owner:
+        gate.telegram_locale = (scope, locale("auto", user))
+    return background_language(gate, scope, preferences(gate, owner, scope))
 
 
-def locale(preference, user=None):
-    if preference in LANGUAGES:
-        return preference
-    raw = getattr(user, "language_code", None)
-    code = raw.lower().replace("_", "-").split("-")[0] if isinstance(raw, str) else ""
-    return code if code in LANGUAGES else DEFAULT
+def background_language(gate, scope, settings):
+    """Alertas e tarefas sem Update usam o último idioma recebido deste pareamento."""
+    setting = settings.get("language", "auto")
+    last = getattr(gate, "telegram_locale", None)
+    lang = last[1] if setting == "auto" and isinstance(last, tuple) and last[0] == scope else locale(setting)
+    use_language(lang)
+    return lang
 
 
 def preference(gate, owner, scope):
@@ -73,6 +51,7 @@ _COMMON = {
     "menu": ("🏠 Menu principal", "🏠 Main menu"),
     "topics": ("🗂 Grupos privados e tópicos", "🗂 Private groups and topics"),
     "consumption": ("📈 Histórico de tokens e gráficos", "📈 Token history and charts"),
+    "cycles": ("⏱️ Ciclos automáticos de 5h", "⏱️ Automatic 5-hour cycles"),
     "resets": ("🔄 Histórico e avisos de resets", "🔄 Reset history and alerts"),
     "security": ("🛡 Nível de proteção e bloqueio", "🛡 Protection level and lock status"),
     "mode": ("🖥 Escolher executor isolado ou Desktop", "🖥 Choose isolated or Desktop execution"),
@@ -94,7 +73,7 @@ _COMMON = {
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
 DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "status", "refresh", "history",
-                    "usage", "consumption", "resets", "watch", "unwatch", "release", "security",
+                    "usage", "consumption", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
                   "model", "usage", "account", "link", "help")

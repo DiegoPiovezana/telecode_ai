@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from telegram import BotCommandScopeChatMember, InlineKeyboardButton, InlineKeyboardMarkup
 
+from core.command_names import command_ref, instructions
 from bot.command_menus import clear, publish
 from bot.i18n import GROUP_COMMANDS, preference
 from bot.conversation_accounts import PRIORITY_INFO, PRIORITY_OFF, PRIORITY_ON, ranked_granted
@@ -17,7 +18,7 @@ from core.desktop_rpc import DesktopError
 from core.usage_profiles import verify_scope
 
 logger = logging.getLogger(__name__)
-STALE = "Vínculo alterado. Use /account novamente na conversa de origem."
+STALE = "Vínculo alterado. Use /conta novamente na conversa de origem."
 
 
 def registered_chats(gate, owner):
@@ -46,7 +47,7 @@ async def register(forum, owner, group):
         verify_scope(forum.gate, owner, key[1])
         current = forum.binding(owner, group["key"])
         if current["chat"] != group["chat"] or current.get("migration"):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
 
     try:
         async with asyncio.timeout(10):
@@ -75,8 +76,8 @@ async def account(topic, context, query=None):
     if forum.binding(owner, topic.key, topic.topic, topic.version).get("desktop_mode"):
         from bot.topic_mode import FIXED
         if query:
-            return await query.answer(FIXED, show_alert=True)
-        return await send_panel(forum.bot, FIXED, chat_id=topic.chat, message_thread_id=topic.destination,
+            return await query.answer(instructions(FIXED), show_alert=True)
+        return await send_panel(forum.bot, instructions(FIXED), chat_id=topic.chat, message_thread_id=topic.destination,
                                 protect_content=forum.protect(owner))
     if forum.desktop.exclusive(owner, topic.tid):
         return await forum.bot.send_message(chat_id=topic.chat, message_thread_id=topic.destination,
@@ -87,7 +88,7 @@ async def account(topic, context, query=None):
         entry = getattr(topic, "account_menu", None)
         if (not entry or entry[0] != query.message.message_id or entry[1] < time.monotonic()
                 or query.data not in entry[2]):
-            return await query.answer("Use /account novamente.")
+            return await query.answer(f"Use {command_ref('account')} novamente.")
         args = entry[2][query.data]
         topic.account_menu = None
         await query.answer()
@@ -118,7 +119,7 @@ async def account(topic, context, query=None):
     except (DesktopError, TimeoutError, OSError):
         await forum.check(owner, topic.key)
         forum.binding(owner, topic.key, topic.topic, topic.version)
-        await render(None, None, "🔒 Troca não confirmada\n\nConfira /status e abra /account novamente.", [])
+        await render(None, None, f"🔒 Troca não confirmada\n\nConfira /status e abra {command_ref('account')} novamente.", [])
 
 
 async def choose(update, context, chat, topic, version, page=0, route=None, confirmed=None, *, render=panel):
@@ -129,13 +130,13 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
     forum = context.bot_data["forum"].target(owner, chat)
     group = forum.load(owner)
     if not group or group["chat"] != chat:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     key = group["key"]
     await forum.check(owner, key)
     row = forum.binding(owner, key, topic, version)
     if row.get("desktop_mode"):
         from bot.topic_mode import FIXED
-        raise DesktopError(FIXED)
+        raise DesktopError(instructions(FIXED))
     if row.get("recovery"):
         raise DesktopError("Recupere o histórico antes de trocar a conta.")
     old = row["saved"]
@@ -174,7 +175,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         return await render(update, context, heading + "\n\n" + hint, buttons + [HOME])
     if route in ("priority", "fixed", "exhausted"):
         if not current or mode == route:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         enabled = route != "fixed"
         if enabled and confirmed is None:
             info = (PRIORITY_INFO if route == "priority" else
@@ -183,17 +184,17 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
                                 "\n\nO contexto original poderá ser enviado a outras contas autorizadas do projeto.",
                                 [("✅ Ativar nesta conversa", action(page, route, True)), ("Cancelar", ("home",))])
         if enabled and confirmed is not True:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         forum.set_priority(owner, key, topic, version, enabled, exhausted=route == "exhausted")
         text = {"priority":"⚡ Prioridade automática ativa.", "exhausted":"🔄 Troca ao esgotar ativa.",
                 "fixed":"📌 Esta conversa usará a conta atual."}[route]
         return await render(update, context, text + "\n👤 " + current.title, [HOME])
     if route not in available or available[available.index(route)].title != route.title:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     service = forum.desktop.topic_session(None)
     service.native_topic = row.get("native_topic")
     service.topic_origin = group["topics"][str(topic)].get("origin")
-    await service.choose(owner, route)
+    await service.choose(owner, route, thread_id=old["thread_id"])
     view, title, _, _ = await service.history(owner, old["thread_id"], structured=True)
     saved = snapshot(service, owner, forum.scope, view)
     if any(saved[k] != old[k] for k in ("tree", "thread_id")):
@@ -205,7 +206,7 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
                            "O privado e as outras conversas ficam como estão.",
                            [("✅ Confirmar troca", action(page, route, (saved, title))), ("Cancelar", ("home",))])
     if confirmed != (saved, title):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     selection = SimpleNamespace(user_data=dict(link=view, selected=view.thread_id))
     result = await forum.link(owner, selection, key, topic, saved, title, version, service=service)
     return await render(update, context, f"👤 {route.title}\n{result}", [HOME])

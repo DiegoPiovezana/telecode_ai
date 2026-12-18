@@ -7,12 +7,18 @@ from telegram.error import BadRequest, RetryAfter
 
 from bot.activity_icons import GEAR, activity, animated
 from bot.desktop_ui import Body, _units, styled
-from bot.telegram_rich import content, edit_rich, edit_rich_at, literal
+from bot.telegram_rich import command_matches, content, edit_rich, edit_rich_at, literal
 from core import security
 from core.prompt_usage import title
 from core.telegram_settings import copy_allowed, preferences
 
 INTERVAL = 3
+
+
+def _note_commands(note, offset):
+    for match in command_matches(note):
+        start = offset + _units(note[:match.start()])
+        yield MessageEntity.BOT_COMMAND, start, start + _units(match[0])
 
 
 def _card(meter, heading, elapsed, *, icon="", account="", summary="", recent=(), note=""):
@@ -71,6 +77,7 @@ def _card(meter, heading, elapsed, *, icon="", account="", summary="", recent=()
         html.append(f"<p><b>{warning}</b></p>")
     if note:
         add(note, gap="\n\n")
+        spans.extend(_note_commands(note, offset - _units(note)))
         html.append(f"<p>{literal(note)}</p>")
     info = title(meter.pair)
     if recent:
@@ -88,7 +95,9 @@ def started(account, *, topic=False):
             "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.")
     text = f"{GEAR} {heading}\n👤 {account}\n\n{note}"
     html = f"<p>{animated(GEAR)} <b>{heading}</b><br>👤 {literal(account)}</p><br><p>{note}</p>"
-    return text, Body(text, ((MessageEntity.BOLD, 0, _units(f"{GEAR} {heading}")),), html)
+    spans = ((MessageEntity.BOLD, 0, _units(f"{GEAR} {heading}")),
+             *_note_commands(note, _units(text) - _units(note)))
+    return text, Body(text, spans, html)
 
 
 def frame(meter, summaries, *, account=""):

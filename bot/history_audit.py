@@ -8,6 +8,8 @@ from functools import partial
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.i18n import background_language
+from core.command_names import command_ref
 from bot.desktop_ui import body_pages, quick_keys, styled
 from bot.telegram_rich import content, send_rich
 from bot.topic_recovery import binding, chain, digest, head, history_stamp, snapshot, FAILED
@@ -173,7 +175,7 @@ async def show(forum, owner, key, topic, row, query, message):
     if query:
         action = nav.get((topic, message.message_id, query.data))
         if not action or action[:2] != (key, row["version"]):
-            return await query.answer("Abra /history novamente.")
+            return await query.answer(f"Abra {command_ref('history')} novamente.")
         cursor, index = action[2:]
         await query.answer("Conferindo a origem…")
     try:
@@ -251,6 +253,7 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
+            background_language(root.gate, root.scope, prefs)
             if not prefs.get("auto_restore", True):
                 return
             groups = forums(prefs)
@@ -268,7 +271,9 @@ def schedule(app, root):
                 if state.get("waiting"):
                     waiting[row["saved"]["account"]] = state["retry"]
                 update(forum, owner, topic, row, state)
-                if row.get("pin") and (state.get("done") or "audit" not in row):
+                total = state.get("total") or 1
+                advanced = 10 * state.get("count", 0) // total > 10 * row.get("audit", {}).get("count", 0) // total
+                if row.get("pin") and (state.get("done") or "audit" not in row or advanced):
                     from bot.topic_recovery import refresh_notice
                     await refresh_notice(forum, owner, key, topic, row["version"])
                 delay = 4 if not state.get("retry") else 20

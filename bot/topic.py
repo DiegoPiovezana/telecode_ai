@@ -8,6 +8,7 @@ import time
 from telegram import ReplyParameters
 from telegram.error import BadRequest
 
+from core.command_names import command_ref, instructions
 from bot.conversation_accounts import track
 from bot.desktop_panels import PAGE_TTL
 from bot.limit_cards import limit_card
@@ -37,10 +38,13 @@ class Topic:
         self.last_pin = self.pinned = None
         self.latest = self.next_auto = 0
         self.navigation = {}
+        self.receipt_panel = None
         self.watching = False
         self.stop_short_watch = False
         self.interaction = 0
         self.automatic_from = None
+        self.outcome = None
+        self.acknowledged = 0
 
     def use(self, route, session, view, name):
         self.service.route, self.service.session = route, session
@@ -54,7 +58,7 @@ class Topic:
                 or not self.service.desktop_mode and row.get("native_topic") != self.service.native_topic
                 or row["saved"] != self.saved
                 or snapshot(self.service, self.owner, self.scope, self.view) != self.saved):
-            raise DesktopError("Vínculo alterado. Confira /topicos.")
+            raise DesktopError(f"Vínculo alterado. Confira {command_ref('topics')}.")
         return row
 
     async def guard(self):
@@ -92,14 +96,16 @@ class Topic:
             raise DesktopError("Destino do Telegram não confirmado.")
         return msg.message_id
 
-    def _remember_title(self, digest):
-        row = self.validate()
-        self.forum.topic_names[self.topic] = self.name
-        group = self.forum.group
-        from bot.topic_directory import seal
-        updated = dict(row, title_hash=digest, name_box=seal(self.name), from_codex=False)
-        topics = {**group["topics"], str(self.topic): updated}
-        self.forum.save(self.owner, dict(group, topics=topics))
+    def follows_title(self, row):
+        from bot.forum import title_hash
+        if not self.destination or row.get("custom_name"):
+            return False
+        # Antes da opção de status, renomear no Telegram preservava o hash do Codex.
+        original = self.forum.topic_names.get(self.topic)
+        previous = row.get("title_hash")
+        if previous:
+            return not original or title_hash(original) == previous
+        return not original and self.service.exclusive(self.owner, self.tid, enforce=True)
 
     async def pin(self, balances=None, *, force=False, started=None, automatic=False):
         now = time.monotonic()
@@ -118,22 +124,18 @@ class Topic:
             if balances is None:
                 limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
                 balances = limits.remaining if limits else (None, None)
-            # Os tópicos criados pelo bot e os exclusivos acompanham o título da sessão.
             from bot.forum import title_forum, title_hash
-            previous = self.validate().get("title_hash")
-            if (self.destination and previous != title_hash(self.name)
-                    and (previous or self.service.exclusive(self.owner, self.tid, enforce=True))):
-                await self.guard()
-                try:
-                    await self.bot.edit_forum_topic(chat_id=self.chat, message_thread_id=self.destination,
-                                                    name=title_forum(self.name))
-                except BadRequest as exc:
-                    if "not modified" not in str(exc).lower():
-                        logger.warning("Renomeação de tópico pendente.")
-                    else:
-                        self._remember_title(title_hash(self.name))
-                else:
-                    self._remember_title(title_hash(self.name))
+            row = self.validate()
+            indicators = self.forum.indicators
+            if self.destination:
+                indicators.touch(self.topic)
+                indicators.limits({self.service.route.tag: balances}, started)
+            if row.get("title_hash") != title_hash(self.name) and self.follows_title(row):
+                group = self.forum.group
+                from bot.topic_icons import mode
+                icon = row.get("indicator", "") if mode(group) == "title" else ""
+                await indicators.edit(self.forum, self.owner, group, self.topic, row,
+                                      title_forum(self.name), icon, session=self)
             locked, action = pin_state(self.service, self.view, self.service.route, balances, topic=True)
             body = pin_card(self.service, self.owner, self.scope, self.view, self.service.route,
                             self.name, balances, locked=locked, running=action == RUNNING_ACTION)
@@ -176,6 +178,8 @@ class Topic:
         body = pages[index]
         state = "🟢 Disponível" if self.view.method == "turn/start" else (
             "🔒 Em uso no PC" if self.view.availability == "busy" else "⚪ Leitura")
+        if self.service.outbox.pending(self.tid):
+            state = "🔒 Recibo pendente · confira /status"
         header = (f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{state}\n"
                   f"📖 {'Histórico' if cursor else 'Último turno'} · {index + 1}/{len(pages)}")
         buttons = []
@@ -199,31 +203,59 @@ class Topic:
         if not cursor:
             await self.pin()
 
+    def clear_confirmation(self):
+        if self.pending and self.pending[2] is not None:
+            self.clear()
+
+    async def blocked(self, *, watching=False):
+        from bot.release_watch import blocked
+        row = await self.guard()
+        return await blocked(self.forum, self.owner, self.forum.group, self.topic, row, self.view.status,
+                             cancelled=lambda: watching and (self.stop_short_watch or self.topic in self.forum.release_requests))
+
     async def status(self):
         from bot.desktop import STATUS
 
         if not self.service.running:
             await self.read()
         state, answer = await self.service.status(self.owner, self.tid)
+        if state == "interrupted":
+            await self.read()
         limits = await selected_limits(self.service, self.owner, self.scope, self.view, self.service.route)
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n\n📨 {STATUS[state]}\n\n{details}"
+        if self.service.outbox.pending(self.tid):
+            availability = "🔒 Envio pendente nesta conversa"
+        elif self.view.method == "turn/start" and not self.service.running:
+            availability = "🟢 Conversa livre"
+        else:
+            availability = "🔒 Envio indisponível no momento"
+        result = STATUS[state]
+        if state == "none" and self.pending and self.pending[2] is None:
+            result = "📝 Nada enviado. Use Revisar rascunho na mensagem anterior."
+        text = f"💬 {self.name[:70]}\n👤 {self.service.route.title}\n{availability}\n\n📨 {result}\n\n📊 Limites da conta\n{details}"
         if self.service.desktop_mode:
-            text = "🖥 Integrado ao Desktop · /modo\n" + text
-        from core.prompt_usage import pin_detail
-        await self.post(text + "\n\n🧠 " + pin_detail(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
+            text = f"🖥 Integrado ao Desktop · {command_ref('mode')}\n" + text
+        if self.view.availability == "busy":
+            from core.lock_diagnostics import diagnosis
+            text += "\n\n" + await diagnosis(self.tid, self.view.status)
+        from bot.limit_cards import status_metrics
+        await self.post(text + "\n\n" + status_metrics(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
         if answer:
             await self.answer(answer)
-        if state in ("completed", "failed", "interrupted") and self.validate().get("priority"):
+        if not self.pending and state in ("completed", "failed") and self.validate().get("priority"):
             selected = await self.prioritize(after_reply=True)
             if selected is not self:
-                return await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
+                await selected.post("⚡ Próximo pedido · " + selected.service.route.title)
+                return
         await self.pin(limits.remaining if limits else (None, None))
+        if not self.service.running:
+            from bot.topic_receipt import offer
+            await offer(self, state)
 
     async def answer(self, answer):
         pages = iter(body_pages([("Codex", answer)], 3200))
         body = next(pages)
-        suffix = "\n\nUse /refresh para ler as demais partes." if next(pages, None) else ""
+        suffix = f"\n\nUse {command_ref('refresh')} para ler as demais partes." if next(pages, None) else ""
         await self.post(body.text + suffix, body=body)
 
     def clear(self):
@@ -241,13 +273,13 @@ class Topic:
                 result = await self.service.replacement(self.owner, expected, priority=not exhausted,
                                                         exhausted=exhausted, after_reply=after_reply)
         except TimeoutError:
-            raise DesktopError("Tempo esgotado ao verificar a prioridade. Confira /usage e /refresh.") from None
+            raise DesktopError(f"Tempo esgotado ao verificar a prioridade. Confira {command_ref('usage')} e {command_ref('refresh')}.") from None
         if not result:
             return self
         route, view, name, balances, _ = result
         await self.guard()
         if self.pending or self.view != expected or self.watching or self.interaction != interaction:
-            raise DesktopError("Conversa alterada. Use /refresh.")
+            raise DesktopError(f"Conversa alterada. Use {command_ref('refresh')}.")
         probe = self.service.topic_session(None)
         probe.route, probe.session = route, view.stamp[1]
         saved = snapshot(probe, self.owner, self.scope, view)
@@ -255,6 +287,8 @@ class Topic:
         updated.use(route, probe.session, view, name)
         if after_reply:
             updated.automatic_from = self.service.route.title
+            updated.outcome = self.outcome
+            updated.acknowledged = self.acknowledged
         updated.next_auto, updated.pinned = self.next_auto, self.pinned
         try:
             await updated.pin(balances, automatic=after_reply)
@@ -267,18 +301,23 @@ class Topic:
         if not text.strip():
             return
         await self.read()
-        if self.view.method != "turn/start" or self.service.outbox.busy() or self.service.running:
-            nonce = secrets.token_hex(12)
-            buttons = [[("📝 Revisar rascunho", nonce + ":review"), ("Cancelar", nonce + ":cancel")]]
-            if self.view.availability == "busy":
-                buttons.append([("🔔 Avisar quando livre", "notify:" + self.version)])
-            mid = await self.post("🔒 Nada enviado\n\nAguarde a liberação e revise o rascunho. "
-                                  "Consulte envios pendentes em /status.",
-                                  keyboard=quick_keys(buttons, "topic"), reply=message.message_id)
-            self.keep(nonce, mid, None, text, message.message_id, delivery)
-            return
+        if self.view.method != "turn/start" or self.service.outbox.pending(self.tid) or self.service.running:
+            return await self.hold(text, message.message_id, delivery, busy=self.view.availability == "busy")
         selected = await self.prioritize()
         await selected.confirm(text, message.message_id, changed=selected is not self, delivery=delivery)
+
+    async def hold(self, text, source, delivery, *, busy, reason=None):
+        interaction = self.interaction
+        reason = reason or (await self.blocked() if busy else "Consulte envios pendentes em /status.")
+        if interaction != self.interaction or time.monotonic() - delivery.started >= PAGE_TTL:
+            return
+        nonce = secrets.token_hex(12)
+        buttons = [[("📝 Revisar rascunho", nonce + ":review"), ("Cancelar", nonce + ":cancel")]]
+        mid = await self.post("🔒 Nada enviado\n\n" + reason +
+                              "\n\n📝 Revise o rascunho em até 10 min desde a mensagem original.",
+                              keyboard=quick_keys(buttons, "topic"), reply=source)
+        if interaction == self.interaction:
+            self.keep(nonce, mid, None, text, source, delivery)
 
     async def confirm(self, text, source, *, changed, delivery):
         from core.prompt_usage import title
@@ -319,7 +358,7 @@ class Topic:
             await self.guard()
         await self.bot.edit_message_text(chat_id=self.chat, message_id=mid, text=text, **styled(text, body=body))
 
-    async def submit(self, view, text, mid, context, *, delivery, protected=False):
+    async def submit(self, view, text, mid, context, *, source, delivery, protected=False):
         from bot.desktop import STATUS
 
         try:
@@ -327,7 +366,35 @@ class Topic:
             await self.guard()
             from bot.project_review import reviewer
             route = self.service.route
-            client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
+            from core.conversation_lock import ConversationBusy
+            from core.account_desktop import PreparationError
+            try:
+                client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name))
+            except PreparationError as exc:
+                if self.service.outbox.pending(self.tid):
+                    raise
+                reason = str(exc)
+                try:
+                    await self.progress(mid, f"🔒 Nada enviado · {self.name[:70]}\n👤 {route.title}\n\n{reason}")
+                except Exception:
+                    logger.warning("Falha ao atualizar a confirmação do tópico.")
+                if source is None:
+                    from bot.topic_receipt import offer
+                    await self.read()
+                    return await offer(self, "none")
+                if not self.pending and self.view.thread_id == view.thread_id:
+                    await self.hold(text, source, delivery, busy=False, reason=reason)
+                return
+            except ConversationBusy:
+                # O executor só devolve ConversationBusy antes de tentar turn/start.
+                if self.interaction != interaction or self.pending or self.service.outbox.pending(self.tid):
+                    raise
+                await self.progress(mid, "🔒 O PC assumiu a conversa antes do envio. Nada enviado.")
+                if source is None:
+                    return await self.post(await self.blocked())
+                if self.interaction == interaction:
+                    await self.hold(text, source, delivery, busy=True)
+                return
             running = self.service.running
             if running and running[0].client_id == client:
                 from bot.live_progress import follow, started
@@ -342,28 +409,40 @@ class Topic:
                 await asyncio.shield(running[1])
             await self.guard()
             await self.read()
+            pending_receipt = self.service.outbox.pending(self.tid)
             state, answer = await self.service.status(self.owner, self.tid, client)
+            if state == "interrupted":
+                await self.read()
             from bot.prompt_panel import meter_for
             from bot.live_progress import receipt
             meter = meter_for(self.service, client)
             if meter and meter.tid != self.tid:
                 meter = None
+            self.outcome = {"completed": "✅", "failed": "🔴"}.get(state)
+            self.forum.indicators.touch(self.topic)
             heading = result_heading(state, answer)
             note = delivery.report(route.title)
+            if state == "interrupted" and pending_receipt and pending_receipt.client_id == client:
+                from bot.topic_receipt import STAGES
+                if pending_receipt.state in STAGES:
+                    note += "\nÚltima verificação · " + STAGES[pending_receipt.state]
             if state != "completed" or not answer:
-                note += "\n" + STATUS[state]
+                note += "\n" + instructions(STATUS[state])
             else:
                 note += "\n🟢 Digite a próxima mensagem para revisar."
             try:
                 await self.progress(mid, *receipt(meter, heading, note))
             except Exception:
                 logger.warning("Não foi possível encerrar o painel do tópico.")
+            if state in ("uncertain", "unknown", "interrupted") and self.interaction == interaction:
+                from bot.topic_receipt import offer
+                await offer(self, state)
             if answer:
                 await self.answer(answer)
             context.bot_data.pop("account_display", None)
             selected = self
-            if (self.interaction == interaction and self.validate().get("priority")
-                    and not self.pending and not self.service.outbox.busy()
+            if (state != "interrupted" and self.interaction == interaction and self.validate().get("priority")
+                    and not self.pending and not self.service.outbox.pending(self.tid)
                     and not self.service.running):
                 try:
                     selected = await self.prioritize(after_reply=True)
@@ -382,8 +461,7 @@ class Topic:
                 except Exception:
                     logger.warning("Não foi possível encerrar o indicador de execução do tópico.")
             if self.scope == self.forum.scope:
-                await self.forum.private(self.owner,
-                    f"⚠️ Confira a conversa · {self.forum.topic_name(self.topic) or 'Tópico vinculado'}\n\nUse /status e /refresh antes de repetir o pedido.")
+                await self.forum.topic_notice(self.owner, self, "O bot não confirmou o resultado do envio.")
 
     async def watch_release(self):
         from bot.topic_release import assist_keys
@@ -413,14 +491,16 @@ class Topic:
             if self.stop_short_watch:
                 return
             await self.pin()
-            if self.view.method == "turn/start" and not self.service.outbox.busy():
+            if self.view.method == "turn/start" and not self.service.outbox.pending(self.tid):
                 await self.post("🟢 Conversa livre no PC. Confira o saldo no fixado antes de enviar.")
-            elif can_release(self.service, self.view):
-                await self.post("🔒 O PC manteve a conversa aberta. Prepare a liberação antes de arquivar.",
-                                keyboard=assist_keys(self.version))
+            elif self.view.availability == "busy":
+                await self.post(await self.blocked(watching=True))
             else:
-                await self.post("⚪ Envio indisponível. Confira /status e tente /refresh após a conclusão da tarefa.")
+                await self.post(f"⚪ Envio indisponível. Confira /status e tente {command_ref('refresh')} após a conclusão da tarefa.")
         except DesktopError as exc:
+            from core.conversation_release import LINKED, ACTIVE
+            if str(exc) in (LINKED, instructions(ACTIVE)) and not self.stop_short_watch:
+                return await self.post(str(exc) + "\n\n" + await self.blocked(watching=True))
             await self.post(f"🔒 Liberação interrompida\n\n{exc}\n\nNão arquive agora. Confira /status.")
         finally:
             self.watching = False
@@ -437,7 +517,7 @@ class Topic:
                 await query.answer()
                 from bot.prompt_panel import selector
                 return await selector(context, self.owner, self, menu[3][int(index)][1])
-            return await query.answer("Use /model novamente.")
+            return await query.answer(f"Use {command_ref('model')} novamente.")
         pinned = mid == self.validate()["pin"]
         if pinned and data == "topic:watch":
             if self.watching:
@@ -445,9 +525,11 @@ class Topic:
             if not can_release(self.service, self.view):
                 await query.answer("Atualizando a disponibilidade…")
                 await self.read()
+                if self.view.availability == "busy":
+                    return await self.post(await self.blocked())
                 return await self.pin()
             await query.answer("Conferindo a trava do PC…")
-            self.clear()
+            self.clear_confirmation()
             self.stop_short_watch = False
             self.watching = True
             track(context, self.watch_release())
@@ -458,7 +540,7 @@ class Topic:
             self.clear()
             return await account(self, context)
         if pinned and data in ("topic:open", "topic:status"):
-            self.clear()
+            self.clear_confirmation()
             await query.answer()
             return await (self.status() if data == "topic:status" else self.show())
         if self.pending and self.pending[1] == mid:
@@ -480,7 +562,7 @@ class Topic:
                 await self.read()
                 if (view != self.view or view.preference != self.view.preference
                         or view.model_pair != self.view.model_pair or view.desktop_access != self.view.desktop_access
-                        or self.service.outbox.busy() or self.service.running):
+                        or self.service.outbox.pending(self.tid) or self.service.running):
                     await self.progress(mid, "🔄 Conversa alterada. Nada enviado. Revise a nova confirmação.")
                     return await self.draft(original, delivery)
                 selected = await self.prioritize()
@@ -488,13 +570,13 @@ class Topic:
                     await selected.progress(mid, "⚡ Conta alterada. Nada enviado. Confirme a nova conta.")
                     return await selected.confirm(text, source, changed=True, delivery=delivery)
                 await self.progress(mid, "⏳ Verificando a conversa. Acompanhe em /status.")
-                track(context, self.submit(view, text, mid, context, delivery=delivery,
+                track(context, self.submit(view, text, mid, context, source=source, delivery=delivery,
                                            protected=bool(getattr(message, "has_protected_content", False))))
                 return
         if mid in self.navigation and isinstance(data, str):
             nonce, actions = self.navigation[mid]
             if data.startswith(f"topic:{nonce}:"):
-                self.clear()
+                self.clear_confirmation()
                 key = data.split(":")[-1]
                 await query.answer()
                 if key in actions:
@@ -502,11 +584,19 @@ class Topic:
                 if key in ("status", "latest"):
                     return await (self.status() if key == "status" else self.show())
                 return
-        await query.answer("Botão expirado ou mensagem alterada. Use /refresh.", show_alert=True)
+        await query.answer(f"Botão expirado ou mensagem alterada. Use {command_ref('refresh')}.", show_alert=True)
 
     async def handle(self, context, message, query, command):
         started = time.monotonic()
         self.interaction += 1
+        self.acknowledged = time.monotonic()
+        self.outcome = None
+        self.forum.indicators.touch(self.topic)
+        if query and (query.data or "").startswith("topic:receipt:"):
+            from bot.topic_receipt import click
+            await self.restore()
+            return await click(self, context, query, message.message_id)
+        self.receipt_panel = None
         if query and (query.data or "").startswith("topic:acct:"):
             from bot.group_commands import account
             return await account(self, context, query)
@@ -517,7 +607,10 @@ class Topic:
         await self.restore()
         if query:
             return await self.click(context, query, message)
-        self.clear()
+        if command in ("/status", "/refresh", "/history"):
+            self.clear_confirmation()
+        else:
+            self.clear()
         if command == "/model":
             from bot.prompt_panel import selector
             await self.read()

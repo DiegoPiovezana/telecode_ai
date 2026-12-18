@@ -7,6 +7,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from core.command_names import command_ref
 from core.conversation_lock import ConversationBusy, check_clients, check_writer
 from core.desktop_rpc import DesktopError, canonical_id, connect
 from core.usage_rpc import UsageRPC, profile_path, run_profile
@@ -17,9 +18,12 @@ PROVIDER = "openai"
 async def check_handoff(tid, rpc):
     # O proxy só enxerga suas próprias conversas. A exclusão entre processos
     # cabe à trava nativa de thread/resume, mantida até o encerramento do filho.
+    rpc.check_stage = "clients"
     await asyncio.to_thread(check_clients, rpc.process.pid)
+    rpc.check_stage = "writer"
     if rpc.bound:
         rpc.verify_writer(tid)
+    rpc.check_stage = "proxy"
     control = Path.home() / ".codex/app-server-control/app-server-control.sock"
     if not control.exists():
         return
@@ -77,6 +81,27 @@ def history_stamp(thread, *, reading=False):
     return target, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, thread.get("name")
 
 
+def interrupted_stamp(thread, turn_id, *, reading=False):
+    """Exigir o evento terminal do próprio turno no arquivo canônico, sem ler o texto."""
+    error = "O arquivo original ainda não confirma o fim desse turno. Confira /status."
+    if not canonical_id(turn_id):
+        raise DesktopError(error)
+    try:
+        stamp = history_stamp(thread, reading=reading)
+        with stamp[0].open("rb") as stream:
+            stream.seek(max(0, stamp[3] - 8192))
+            tail = stream.read(8193)
+        event = json.loads(tail.splitlines()[-1])
+        payload = event["payload"]
+        if (not tail.endswith(b"\n") or event["type"] != "event_msg"
+                or payload["type"] != "turn_aborted" or payload["turn_id"] != turn_id
+                or payload["reason"] != "interrupted" or history_stamp(thread, reading=reading) != stamp):
+            raise DesktopError(error)
+        return stamp
+    except (OSError, KeyError, ValueError, TypeError, IndexError) as exc:
+        raise DesktopError(error) from exc
+
+
 class MissingHistory(DesktopError):
     """O índice existe, mas o Codex não localizou o histórico do turno."""
 
@@ -90,9 +115,11 @@ class ConversationRPC(UsageRPC):
     bound = None
     started = False
     empty_digest = None
+    cli_executable = None
+    cli = None
 
     async def start(self, home):
-        await super().start(home)
+        self.server_info = await super().start(home)
         self.home = home
 
     def response_error(self, method, reason):
@@ -174,6 +201,7 @@ class ConversationRPC(UsageRPC):
         self.verify_writer(tid)
         self.defaults = result.get("model"), result.get("reasoningEffort")
         self.ready = True
+        return result
 
     def _initial_settings(self, current):
         # O primeiro resume da sessão vazia acrescenta exatamente um evento
@@ -208,7 +236,7 @@ class ConversationRPC(UsageRPC):
         if (self.bound != thread["id"] or
                 ((abs(thread["updatedAt"] - self.original_updated) > 1 or current != self.snapshot)
                  and not self._initial_settings(current))):
-            raise DesktopError("O histórico mudou durante a retomada. Use /refresh.")
+            raise DesktopError(f"O histórico mudou durante a retomada. Use {command_ref('refresh')}.")
         return self.original_updated
 
     def verify_writer(self, tid):
@@ -228,6 +256,7 @@ class ConversationRPC(UsageRPC):
         self.started = True
         result = await self._request("turn/start", {
             "threadId": tid, "clientUserMessageId": client_id,
+            **({"turnTrigger": "exec"} if self.cli else {}),
             "input": [{"type": "text", "text": text}], "environments": [],
             **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
             **({"summary": "auto"} if getattr(self, "request_summary", False) else {}),
@@ -235,12 +264,15 @@ class ConversationRPC(UsageRPC):
         turn_id = result["turn"]["id"]
         if not turn_id:
             raise DesktopError("Turno sem confirmação. Confira /status.")
+        if self.cli:
+            await self.cli.accepted(result)
         return turn_id
 
     async def completed(self, turn_id):
         while True:
             event = await self._receive()
             if event.get("method") == "account/updated":
+                self.session_changed = True
                 raise DesktopError("A sessão mudou durante a execução.")
             meter = getattr(self, "meter", None)
             live = getattr(meter, "progress", None)
@@ -257,6 +289,8 @@ class ConversationRPC(UsageRPC):
                 params = event["params"]
                 if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:
                     raise DesktopError("A resposta pertence a outro turno.")
+                if self.cli:
+                    self.terminal_event = event
                 return params["turn"]["status"]
 
 
@@ -276,14 +310,14 @@ async def native_connection(tid, project_channel=None, *, project=None):
 
 
 @asynccontextmanager
-async def conversation_connection(profile_id, project_channel=None, *, topic=None, project=None):
+async def conversation_connection(profile_id, project_channel=None, *, topic=None, project=None, managed=False):
     home = profile_path(profile_id)
     if not home.is_dir():
         raise DesktopError("Perfil indisponível. Reconecte a conta e autorize novamente.")
     from contextlib import ExitStack
     with ExitStack() as handles:
         async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel,
-                               protected_sources=bool(topic)) as client:
+                               protected_sources=bool(topic), managed=managed) as client:
             if topic:
                 if not canonical_id(topic["tid"]):
                     raise DesktopError("Tópico inválido.")

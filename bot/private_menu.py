@@ -9,13 +9,13 @@ from telegram import BotCommandScopeChat, BotCommandScopeDefault, MenuButtonComm
 from telegram.error import BadRequest, TelegramError
 
 from bot.command_menus import clear, publish, variants
-from bot.i18n import DESKTOP_COMMANDS, preference
+from bot.i18n import DESKTOP_COMMANDS, ISOLATED_COMMANDS, preference
 from bot.activity_icons import GEAR, animated
 from bot.desktop_ui import Body, _units, quick_keys, styled
 from bot.telegram_rich import edit_rich_at, literal, send_rich
 from core import security
 from core.desktop_rpc import DesktopError
-from core.telegram_settings import preferences, save_pin
+from core.telegram_settings import isolated_epoch, isolated_language, preferences, save_pin
 from core.usage_profiles import account_emails, list_accounts, scope_for, verify_scope
 
 logger = logging.getLogger(__name__)
@@ -30,15 +30,22 @@ async def register_private(bot, gate, commands=DESKTOP_COMMANDS):
                 await bot.delete_my_commands(**options)
         if not owner or gate.paired_user_id() != owner:
             return None
-        epoch = scope_for(gate, owner)
+        isolated = commands == ISOLATED_COMMANDS
+        binding = isolated_epoch if isolated else scope_for
+        epoch = binding(gate, owner)
         scope = BotCommandScopeChat(owner)
-        language = preference(gate, owner, epoch)
+        language = (isolated_language if isolated else preference)(gate, owner, epoch)
+
+        def check():
+            if binding(gate, owner) != epoch:
+                raise DesktopError("Pareamento alterado.")
+
         try:
-            await publish(bot, scope, commands, language, lambda: verify_scope(gate, owner, epoch))
+            await publish(bot, scope, commands, language, check)
             await bot.set_chat_menu_button(chat_id=owner, menu_button=MenuButtonCommands())
         finally:
             try:
-                verify_scope(gate, owner, epoch)
+                check()
             except DesktopError:
                 await clear(bot, scope)
                 raise
@@ -78,7 +85,7 @@ async def remove_private(bot, owner, message_id):
 def can_release(service, view):
     return (view.availability == "busy" and view.writer_locked and not view.method
             and view.status in (("notLoaded", "completed"), ("idle", "completed"))
-            and service.allow_input and not service.running and not service.outbox.busy())
+            and service.allow_input and not service.running and not service.outbox.pending(view.thread_id))
 
 
 RUNNING_ACTION = ("📊 Progresso", "status")

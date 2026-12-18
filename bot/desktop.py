@@ -8,7 +8,8 @@ from dataclasses import replace
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, TypeHandler, filters
 
-from bot.i18n import aliases, canonical, locale, preference, help_text
+from core.command_names import command_ref, instructions
+from bot.i18n import select_language, aliases, canonical, locale, preference, help_text
 from bot.language import language_panel
 from bot.activity_icons import result_heading
 from bot.access import authorize
@@ -17,7 +18,7 @@ from bot.desktop_alerts import open_alert, start_alerts, stop_alerts
 from bot.account_names import account_tools, deadline_menu, finish_deadline, finish_alias, show_aliases, start_alias
 from bot.desktop_panels import PAGE_TTL, panel, take_action
 from bot.private_draft import Draft, destination, hold, latest, validate
-from bot.turn_report import Delivery
+from bot.turn_report import CONTINUE, Delivery
 from bot.limit_cards import limit_card
 from bot.telegram_rich import DIVIDER, content as rich_content, reply_rich
 from bot.desktop_ui import ACCOUNTS, CHATS, HELP, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, body_pages, edit, order_button, ordering, send_panel, styled
@@ -135,9 +136,9 @@ async def show_privacy(update, context, section=None):
                 "Desativar apaga as seleções salvas, inclusive as dos tópicos, e mantém a sessão atual.\n\n"
                 f"{status}\n\n"
                 "A cópia libera também o encaminhamento de todos os painéis privados, inclusive e-mails "
-                "em /accounts e na edição de apelidos, alertas, confirmações e o fixado."
-                "\n\nCada grupo tem sua própria permissão de cópia em /topicos.\n\n"
-                "Mensagens antigas não mudam. Reabra o painel ou use /refresh.",
+                f"em {command_ref('accounts')} e na edição de apelidos, alertas, confirmações e o fixado."
+                f"\n\nCada grupo tem sua própria permissão de cópia em {command_ref('topics')}.\n\n"
+                f"Mensagens antigas não mudam. Reabra o painel ou use {command_ref('refresh')}.",
                 buttons + [("🔄 Reabrir conversa", ("current",)), HOME])
 
 
@@ -203,6 +204,16 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     remember(context, update.effective_user.id)
     if release and isinstance(service, AccountDesktop) and can_release(service, revision):
         return await handle_release(update, context, "free_pc", (revision,), panel)
+    if (release and isinstance(service, AccountDesktop) and service.route
+            and revision.availability == "busy"):
+        from bot.release_watch import automatic
+        from bot.selection import snapshot
+        from core.lock_diagnostics import diagnosis
+        owner = update.effective_user.id
+        detail = await diagnosis(tid, revision.status)
+        saved = snapshot(service, owner, scope_for(service.gate, owner), revision)
+        return await panel(update, context, detail + "\n\nNão arquive a conversa.\n" +
+                           automatic(service, owner, saved), [("Atualizar conversa", ("read", tid, None, 0))])
     receipt = service.outbox.pending(tid)
     account_mode = isinstance(service, AccountDesktop)
     choose_account = account_mode and not service.route
@@ -229,11 +240,14 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
             if service.route:
                 buttons.append(("🔔 Avisar quando livre", ("notify_pc", revision)))
         elif revision.availability != "available":
-            mode = "⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use /refresh."
+            mode = f"⚪ Disponibilidade não confirmada\nConfira a conversa no PC e use {command_ref('refresh')}."
         elif choose_account:
             mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
         elif revision.method == "turn/start":
             mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            if revision.abort_stamp:
+                mode = "⏸ Turno interrompido. Confira o pedido abaixo. Você pode digitar uma correção ou continuar."
+                buttons.append(("🔄 Continuar tarefa", ("continue_task", revision)))
             context.user_data["target"] = (revision, name, time.monotonic())
             context.user_data["continuous"] = destination(service, update.effective_user.id, revision)
         if choose_account and revision.availability == "available":
@@ -357,11 +371,13 @@ async def show_accounts(update, context, page=None):
 STATUS = {
     "none": "Nenhum envio pendente para esta conversa.",
     "queued": "Na fila original. Se a conversa estiver fechada, abra-a no PC.",
+    "checking": "🔎 Verificando a conversa e os processos do Codex. O pedido ainda não foi enviado.",
+    "sending": "📤 Enviando ao Codex. Aguardando confirmação de recebimento.",
     "running": "O Codex está respondendo.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
-    "uncertain": "O histórico indica interrupção. Confira o PC, pois o turno pode estar em execução.",
-    "completed": "Resposta recebida. Use /refresh para abrir o turno completo.",
-    "interrupted": "Turno interrompido. Confira o PC.",
+    "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
+    "completed": "Resposta recebida. Use /atualizar para abrir o turno completo.",
+    "interrupted": "⏸ Turno interrompido. Recibo encerrado. Nada reenviado. Confira o pedido antes de continuar.",
     "failed": "O turno falhou. Confira o PC antes de tentar de novo.",
 }
 
@@ -374,7 +390,7 @@ async def show_status(update, context, tid):
         pending = context.bot_data["desktop"].outbox.pending(tid)
         if pending:
             buttons.append(("Revisar recibo local", ("review", tid, pending.client_id)))
-    if state in ("queued", "running", "uncertain", "unknown"):
+    if state in ("checking", "sending", "queued", "running", "uncertain", "unknown"):
         buttons.insert(0, ("Consultar envio", ("status", tid)))
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
@@ -399,18 +415,35 @@ async def show_status(update, context, tid):
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {STATUS[state]}\n\n"
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(STATUS[state])}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
-            from core.prompt_usage import pin_detail
-            header += "\n\n🧠 " + pin_detail(service, owner, scope, view, route.tag)
+            from bot.limit_cards import status_metrics
+            header += "\n\n" + status_metrics(service, owner, scope, view, route.tag)
             buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
             header += "\n\n" + cached[3] + " · última consulta"
         else:
-            header += "\n\n📊 Saldo geral · consulte /usage"
+            header += f"\n\n📊 Saldo geral · consulte {command_ref('usage')}"
         balances = limits.remaining if limits else (None, None)
+        if target:
+            await recheck_pin(context, owner, target)
+            if target != pin_target(context, owner):
+                raise DesktopError("A seleção mudou. Consulte /status novamente.")
+            view = context.user_data["link"]
+    actions = context.user_data.get("panel", (None, None, []))[2]
+    if header and isinstance(service, AccountDesktop) and route:
+        if view.availability == "busy" or (actions and actions[0][0] == "review_draft"):
+            from core.lock_diagnostics import diagnosis
+            header += "\n\n" + await diagnosis(tid, view.status)
+            verify_scope(service.gate, owner, scope)
+            if route != service.route or target != pin_target(context, owner):
+                raise DesktopError("A seleção mudou. Consulte /status novamente.")
+        if actions and actions[0][0] == "review_draft":
+            _, original, draft = actions[0]
+            validate(context, owner, original, draft)
+            buttons.insert(0, ("📝 Revisar rascunho", actions[0]))
     # Reservar espaço para o cabeçalho e a navegação de uma resposta longa.
     room = 4000 - len(header.encode("utf-16-le")) // 2
     text, body = result_text(state, answer, limit=min(2900, room) if header else 3300)
@@ -418,9 +451,9 @@ async def show_status(update, context, tid):
         text = header + ("\n\n" + text if body else "")
     await panel(update, context, text, buttons + [CHATS, HOME], body=body, limits=bool(header))
     if target:
-        await recheck_pin(context, owner, target)
         await refresh_pin(context, owner, target=target, started=started, balances=balances)
-        if (state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
+        if (not (actions and actions[0][0] == "review_draft")
+                and state in ("completed", "failed", "interrupted") and isinstance(service, AccountDesktop)
                 and pin_target(context, owner) == target and uses_priority(service, owner, view)):
             current = context.user_data["link"]
             try:
@@ -435,10 +468,10 @@ async def show_status(update, context, tid):
 
 def result_text(state, answer, *, limit=3300):
     if not answer:
-        return result_heading(state, answer) + "\n\n" + STATUS[state], None
+        return result_heading(state, answer) + "\n\n" + instructions(STATUS[state]), None
     parts = body_pages([("Codex", answer)], limit)
     first = next(parts)
-    suffix = "\n\nUse /refresh para ler as demais partes." if next(parts, None) else ""
+    suffix = f"\n\nUse {command_ref('refresh')} para ler as demais partes." if next(parts, None) else ""
     return first.text + suffix, first
 
 
@@ -466,7 +499,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                         report = delivery.report(used) if delivery else ""
                         if (delivery or meter) and body is None:
                             text, body = receipt(meter, result_heading(state, answer),
-                                                 "\n".join(filter(None, (report, STATUS[state]))))
+                                                 "\n".join(filter(None, (report, instructions(STATUS[state])))))
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
                             return
                         if (delivery or (meter and (meter.live or meter.previous))) and body is not None:
@@ -476,7 +509,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             try:
                                 if protect == bool(getattr(message, "has_protected_content", None)):
                                     heading = result_heading(state, answer)
-                                    note = STATUS[state] if state != "completed" else ""
+                                    note = instructions(STATUS[state]) if state != "completed" else ""
                                     if delivery and state == "completed":
                                         note = "🟢 Digite a próxima mensagem para revisar."
                                     end_text, end_body = receipt(meter, heading, "\n".join(filter(None, (report, note))))
@@ -497,7 +530,7 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             if not await reply_rich(message, rich_content(text, body), False):
                                 await message.reply_text(text, protect_content=False, **styled(text, body=body))
                             if not getattr(message, "has_protected_content", None):
-                                await edit(message, "✅ Resposta recebida\n\nUse /refresh para rever o turno completo.",
+                                await edit(message, f"✅ Resposta recebida\n\nUse {command_ref('refresh')} para rever o turno completo.",
                                            gate=service.gate, owner=user_id)
                         else:
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
@@ -541,10 +574,11 @@ async def confirm_account(update, context, revision, draft, name, notice=None):
         notice = f"🔄 Troca automática · {draft.delivery.origin} → {row.title}"
     if service.exclusive(update.effective_user.id, revision.thread_id, enforce=True):
         notice = "🔒 Conversa exclusiva desta conta" + ("\n" + notice if notice else "")
+    instruction = ("🔄 Instrução de continuação\n" + CONTINUE + "\n\n") if draft.abort_stamp else ""
     prefix = indicator(service) + "\n" + (notice + "\n\n" if notice else "") + "🧠 " + title(revision.preference or revision.model_pair) + "\n"
     return await panel(update, context,
         f"{prefix}📨 Confirmar envio?\n\n👤 {row.title}\n📁 {service.project.name[:60]}\n💬 {name[:70]}\n\n"
-        f"{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
+        f"{instruction}{tracking}O contexto original poderá ser compartilhado com esta conta e espaço. "
         "Confira o texto acima. Deixe esta conversa livre no PC até a resposta. "
         "Desktop e VS Code podem continuar abertos em outras conversas.",
         [("Enviar e receber esta resposta", ("send_reply", revision, draft)),
@@ -557,6 +591,7 @@ async def dispatch(update, context):
     context.bot_data["interaction"] = object()
     query = update.callback_query
     user_id = update.effective_user.id
+    select_language(context.bot_data["desktop"].gate, user_id, update.effective_user)
     if query:
         context.user_data.pop("topic_search", None)
     if query and query.data == "nav:capacity":
@@ -610,6 +645,9 @@ async def dispatch(update, context):
             from core.project_access import indicator
             return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
                                indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+        if action == "cycles":
+            from bot.cycle_panel import show
+            return await show(update, context, panel, *args)
         if action == "resets":
             from bot.reset_panel import show
             return await show(update, context, panel, *args)
@@ -646,7 +684,7 @@ async def dispatch(update, context):
             index = args[0] if args else 0
             title, body = releases[index].strip().split("\n", 1)
             badge = "✨ Última versão" if not index else "📖 Histórico"
-            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + body.strip().replace("- ", "• ").replace("\n", "\n\n")
+            text = badge + " · Telecode AI\n\n🔹 " + title + "\n\n" + instructions(body.strip()).replace("- ", "• ").replace("\n", "\n\n")
             buttons = [(label, ("changes", i)) for label, i in
                        (("⬅️ Mais recente", index-1), ("Anterior ➡️", index+1)) if 0 <= i < len(releases)]
             return await panel(update, context, text, buttons + [HOME])
@@ -703,6 +741,12 @@ async def dispatch(update, context):
             return await show_routes(update, context, args[0], panel, permissions=True)
         if action == "list":
             return await show_chats(update, context, *args)
+        if action == "continue_task" and isinstance(service, AccountDesktop):
+            view = args[0]
+            if not view.abort_stamp or context.user_data.get("link") is not view or not service.route:
+                raise DesktopError("A seleção mudou. Confira /status.")
+            draft = Draft(CONTINUE, Delivery(service.route.title), destination(service, user_id, view), view.abort_stamp)
+            return await prepare_draft(update, context, view, draft)
         if action == "read":
             return await show_history(update, context, *args)
         if action in ("notify_pc", "cancel_notify"):
@@ -737,12 +781,31 @@ async def dispatch(update, context):
             label = names(service.gate, user_id).get(args[0].active, f"Conta {number}")
             return await panel(update, context, f"✅ {label} selecionada · {kind}\n\n"
                                "O histórico só será aberto se o Codex permitir.", buttons)
+        if action == "review" and isinstance(service, AccountDesktop) and service.route:
+            tid, client_id = args
+            receipt = service.outbox.pending(tid)
+            if not receipt or receipt.client_id != client_id or context.user_data.get("selected") != tid:
+                raise DesktopError("Recibo alterado. Confira /status.")
+            view, name, *_ = await service.history(user_id, tid, previous=context.user_data.get("link"))
+            if view.status[1] == "interrupted":
+                proof = await service.review_receipt(user_id, view, receipt)
+                return await panel(update, context,
+                    f"⏸ Interrupção confirmada\n💬 {name[:70]}\n👤 {service.route.title}\n\n"
+                    "Pode haver trabalho parcial. Encerrar remove só o recibo local. Nada será reenviado.",
+                    [("✅ Encerrar recibo", ("release", view, receipt, proof)), ("Voltar", ("status", tid))])
         if action == "review":
             return await panel(update, context,
                 "🧾 Revisar recibo\n\nConfira no PC se o envio saiu da fila e se a execução acabou. "
                 "Encerrar o recibo libera novos envios e não altera a conversa. "
                 "Repetir o mesmo pedido pode duplicar o trabalho.",
                 [("Voltar", ("status", args[0])), ("Conferi no PC, encerrar recibo", ("release", *args))])
+        if action == "release" and len(args) == 3 and isinstance(service, AccountDesktop):
+            view, receipt, proof = args
+            if context.user_data.get("selected") != view.thread_id:
+                raise DesktopError("Conversa alterada. Confira /status.")
+            await service.review_receipt(user_id, view, receipt, confirm=proof)
+            return await panel(update, context, "✅ Recibo encerrado. Nada reenviado.",
+                               [("📝 Revisar pedido", ("read", view.thread_id, None, 0, view))])
         if action == "release":
             await context.bot_data["desktop"].acknowledge(user_id, *args)
             return await panel(update, context, "✅ Recibo local encerrado\n\nNenhum pedido reenviado.",
@@ -761,10 +824,10 @@ async def dispatch(update, context):
                 revision, draft = ready
                 row = service.route
                 message = await panel(update, context, f"🔎 Verificando a conversa\n\n👤 {row.title}\n\n"
-                                      "A primeira verificação do Codex pode levar até 2 min 30 s.")
+                                      "A primeira verificação do Codex pode levar até 5 min.")
                 checking = context.user_data["panel"]
 
-                async def on_busy(notice):
+                async def on_busy(notice, *, preparing=False):
                     # Uma resposta tardia não deve invalidar um painel mais recente.
                     if context.user_data.get("panel") is not checking:
                         return await edit(message, notice, gate=service.gate, owner=user_id)
@@ -775,7 +838,7 @@ async def dispatch(update, context):
                     if context.user_data.get("panel") is not checking:
                         return
                     current = context.user_data.get("link")
-                    await hold(update, context, current, draft, notice)
+                    await hold(update, context, current, draft, notice, preparing=preparing)
 
                 track(context, send_selected(service, user_id, row, revision, draft.text, message,
                                              action == "send_reply", receive_reply, on_busy, context,
@@ -785,7 +848,7 @@ async def dispatch(update, context):
             context.user_data.clear()
             context.user_data.update(active_name=name, selected=revision.thread_id, link=revision)
             client_id = await service.send(user_id, revision, text)
-            notice = "Mensagem aceita na fila da conversa original. Use /status ou /refresh para consultar."
+            notice = f"Mensagem aceita na fila da conversa original. Use /status ou {command_ref('refresh')} para consultar."
             if action == "send_reply":
                 notice += "\nAguardando esta resposta por até 2 min 30 s."
             message = await panel(update, context, notice, [("Consultar envio", ("status", revision.thread_id))])
@@ -841,6 +904,9 @@ async def dispatch(update, context):
         from core.project_access import indicator
         return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
                            indicator(context.bot_data["desktop"]), [PRIVACY, HOME])
+    if cmd == "/cycles":
+        from bot.cycle_panel import command
+        return await command(update, context, panel, parts[1] if len(parts) > 1 else "")
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
@@ -862,6 +928,9 @@ async def dispatch(update, context):
         return await private(update, context, panel, context.user_data.get("link"),
                              cancel=cmd == "/unwatch")
     if cmd == "/release" and tid:
+        actions = context.user_data.get("panel", (None, None, []))[2]
+        if actions and actions[0][0] == "review_draft":
+            return await prepare_draft(update, context, *actions[0][1:])
         return await show_history(update, context, tid, release=True)
     if cmd == "/status" and tid:
         return await show_status(update, context, tid)
@@ -930,16 +999,20 @@ def build_desktop_application(token, desktop):
     app.bot_data["desktop"] = desktop
     sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
     app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
-                                              if sending or key not in ("topics", "model", "watch", "unwatch", "release"))
+                                              if sending or key not in ("cycles", "topics", "model", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
         from bot.topic_sync import schedule
         schedule(app, forum)
+        from bot.topic_status import schedule_indicators
+        schedule_indicators(app, forum)
         from bot.history_audit import schedule as schedule_history
         schedule_history(app, forum)
         from bot.release_watch import schedule as schedule_watches
         schedule_watches(app, forum)
+        from bot.cycle_panel import schedule as schedule_cycles
+        schedule_cycles(app)
         app.add_handler(TypeHandler(Update, forum.intercept), group=-2)
         app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)

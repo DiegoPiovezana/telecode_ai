@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from telegram import Update
-from bot.i18n import ISOLATED_COMMANDS, aliases, help_text, locale, preference
+from bot.i18n import ISOLATED_COMMANDS, aliases, help_text, select_isolated_language
 from bot.language import isolated_language
 from telegram.ext import (
     Application,
@@ -42,12 +42,13 @@ logger = logging.getLogger(__name__)
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Exibe a ajuda."""
     from core.access_key import AccessGate
-    from core.usage_profiles import scope_for
     from core.telegram_settings import copy_allowed
     owner = update.effective_user.id
     gate = AccessGate()
-    lang = locale(preference(gate, owner, scope_for(gate, owner)), update.effective_user)
-    await update.message.reply_text(help_text(ISOLATED_COMMANDS, lang), protect_content=not copy_allowed(gate, owner))
+    lang = select_isolated_language(gate, owner, update.effective_user)
+    from bot.desktop_ui import styled
+    text = help_text(ISOLATED_COMMANDS, lang)
+    await update.message.reply_text(text, protect_content=not copy_allowed(gate, owner), **styled(text))
 
 
 def build_application(token: str, app_server_client: CodexAppServerClient) -> Application:

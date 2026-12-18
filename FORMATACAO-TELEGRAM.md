@@ -4,9 +4,13 @@
 
 ## Comandos em dois idiomas
 
-O [catálogo de comandos](bot/i18n.py) centraliza identificadores internos em inglês, nomes, descrições e ajuda por modo. Inclua novos comandos no catálogo e somente nos menus autorizados. Use `aliases` para os handlers e `canonical` para interpretar o comando, preservando argumentos e texto das conversas. Nunca traduza identificadores de callback, IDs, apelidos ou mensagens do usuário.
+Os [nomes dos comandos](core/command_names.py) têm identificadores internos em inglês. O [catálogo do Telegram](bot/i18n.py) define descrições e ajuda por modo. Inclua novos comandos no catálogo e somente nos menus autorizados. Use `aliases` para os handlers e `canonical` para interpretar o comando, preservando argumentos e texto das conversas. Nunca traduza identificadores de callback, IDs, apelidos ou mensagens do usuário.
 
 O [registro por idioma](bot/command_menus.py) usa o chat privado do proprietário ou o membro verificado do grupo. A opção automática envia as listas `pt` e `en` mais a padrão em português. A escolha manual substitui as três listas sem mudar as permissões. Ao adicionar um idioma, cubra o registro e a remoção em [test_i18n.py](tests/test_i18n.py).
+
+Monte dicas do aplicativo com `command_ref("accounts")` no momento da resposta. Use `instructions(TEMPLATE)` apenas para modelos constantes antes de inserir valores dinâmicos. Nos guias em português, prefira `/contas` e reserve `/accounts` para a coluna em inglês. Mantenha os comandos fora de código, links e blocos pré-formatados.
+
+Os [painéis Rich Text](bot/telegram_rich.py) com instruções podem usar a detecção do Telegram. Ao misturar instruções e conversa original, passe o histórico como `body`. O [formato nativo](bot/desktop_ui.py) usa entidades `bot_command` com posições UTF-16 apenas fora desse conteúdo. Um aviso temporário de botão não aceita entidades. Para ações tocáveis, prefira uma mensagem ou um teclado no chat autorizado.
 
 ## Comece pela informação que muda a decisão
 
@@ -56,10 +60,10 @@ O formatador cria um título, agrupa os campos e destaca o aviso. Passe `texto` 
 
 ## Contas, limites e status
 
-- Em `/accounts`, apresente primeiro projeto, conta de envio, contadores, saldo médio, troca automática e ordenação. Mostre a próxima conta apenas quando a troca estiver ativa. Preserve a paginação.
+- Em `/contas`, apresente primeiro projeto, conta de envio, contadores, saldo médio, troca automática e ordenação. Mostre a próxima conta apenas quando a troca estiver ativa. Preserve a paginação.
 - Em cada conta, separe identificação, permissão, disponibilidade e limites. O e-mail completo só aparece na listagem e na edição de apelidos no privado autorizado. Nos demais painéis use apelido e tipo.
 - Na tabela de saldos, prefira duas colunas. Na primeira, identifique a janela. Na segunda, coloque o disponível em destaque e a renovação na linha de baixo. Quando uma janela estiver esgotada, dê prioridade ao prazo que bloqueia o uso.
-- Em `/usage`, deixe saldo, barra, renovação, validade dos resets e avisos de risco visíveis. Recolha metas e previsões em `<details>` com `<summary>` descritivo. Separe meta, ritmo observado, amostra e previsão. Use uma linha por horizonte de consumo.
+- Em `/limites`, deixe saldo, barra, renovação, validade dos resets e avisos de risco visíveis. Recolha metas e previsões em `<details>` com `<summary>` descritivo. Separe meta, ritmo observado, amostra e previsão. Use uma linha por horizonte de consumo.
 - Em `/status`, identifique conversa, conta e situação do envio antes dos limites. Separe a resposta original do cabeçalho. Reserve data e hora de renovação para a tela de limites.
 
 ### Painéis com várias contas ou tópicos
@@ -72,7 +76,7 @@ Siga o [exemplo compacto de limites](LIMITES.md#o-que-aparece). Use barras de 10
 
 Nos detalhes de limites, use uma quebra explícita entre assuntos, inclusive antes do título da tabela e depois da tabela. Alguns clientes quase não separam parágrafos. Mantenha barra, saldo e renovação juntos e preserve o espaçamento compacto na prévia.
 
-Use `EXPAND` apenas para seções recolhíveis geradas pelo bot em `/usage`. O texto anterior precisa bastar para decidir qual conta usar. A alternativa sem Rich Text oferece o botão Detalhado. Verifique a tabela de metas com e sem ritmo observado e não inclua dados de outras contas nos grupos.
+Use `EXPAND` apenas para seções recolhíveis geradas pelo bot em `/limites`. O texto anterior precisa bastar para decidir qual conta usar. A alternativa sem Rich Text oferece o botão Detalhado. Verifique a tabela de metas com e sem ritmo observado e não inclua dados de outras contas nos grupos.
 
 ## Respostas do Codex e histórico
 

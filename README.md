@@ -20,9 +20,9 @@ O **Telecode AI** conecta o Codex do seu PC a um bot privado do Telegram. Abra u
 
 | Quero… | Comece por aqui |
 | --- | --- |
-| 💬 Continuar uma conversa | Use `/chats` para abrir o histórico e `/status` para conferir a conta e o envio. |
-| 👤 Separar trabalho e uso pessoal | Cadastre os espaços em `/accounts`. A escolha do Telegram preserva o login ativo no Codex Desktop. |
-| 📊 Planejar o consumo | Confira os saldos em `/usage` e compare as duas últimas semanas em `/consumo`. |
+| 💬 Continuar uma conversa | Use `/conversas` para abrir o histórico e `/status` para conferir a conta e o envio. |
+| 👤 Separar trabalho e uso pessoal | Cadastre os espaços em `/contas`. A escolha do Telegram preserva o login ativo no Codex Desktop. |
+| 📊 Planejar o consumo | Confira os saldos em `/limites` e compare as duas últimas semanas em `/consumo`. |
 | 🗂 Organizar um projeto | Use `/topicos` para vincular uma conversa por tópico, cada uma com sua conta e mensagem fixada. |
 | 🔔 Saber quando o PC liberar a conversa | Envie `/acompanhar` na conversa selecionada e aguarde o aviso. |
 
@@ -48,8 +48,8 @@ Se você já recebeu o `TelecodeAI-Setup.exe`, confira a origem e o SHA-256 ante
 
 Por exemplo, você estava revisando a **Busca de produtos** no PC e quer continuar pelo celular.
 
-1. Abra `/accounts` no privado. Toque em **Adicionar conta** e conclua o login no PC. Para enviar, escolha a opção de autorização no PC e confirme o projeto e o espaço no Windows.
-2. Volte a `/accounts` e toque em **Usar** na conta desejada. Em `/chats` abra **Busca de produtos**. Confira o último turno e a linha **Envio**.
+1. Abra `/contas` no privado. Toque em **Adicionar conta** e conclua o login no PC. Para enviar, escolha a opção de autorização no PC e confirme o projeto e o espaço no Windows.
+2. Volte a `/contas` e toque em **Usar** na conta desejada. Em `/conversas` abra **Busca de produtos**. Confira o último turno e a linha **Envio**.
 3. Com a conversa disponível, digite sua mensagem. Confira o destino e toque em **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**.
 4. Use `/status` para conferir o resultado. Quando a execução terminar, volte à conversa original no PC.
 
@@ -59,7 +59,7 @@ A mensagem fixada mostra o título, a disponibilidade, os saldos e um botão con
 | --- | --- |
 | 🟢 Disponível | Confira a conta. O bot verifica a sessão novamente antes de enviar. |
 | 🔒 Em uso no PC | Aguarde o turno terminar. Use `/acompanhar` para receber um aviso ou `/liberar` para abrir a liberação assistida. Só arquive no PC se o painel orientar. |
-| ⚪ Disponibilidade não confirmada | Confira a conversa no PC e tente `/refresh`. Se já enviou um pedido, verifique `/status` antes de repetir. |
+| ⚪ Disponibilidade não confirmada | Confira a conversa no PC e tente `/atualizar`. Se já enviou um pedido, verifique `/status` antes de repetir. |
 
 O bot usa o App Server do Codex para retomar a sessão original. Não cria outra conversa a partir de um resumo. O próprio Codex ainda pode compactar o contexto. Veja [como a sincronização funciona](CONVERSAS.md) e [como liberar uma conversa](CONVERSAS.md#liberar-conversa-do-pc).
 
@@ -72,13 +72,13 @@ O primeiro login dá acesso aos **limites**. O envio de mensagens exige autoriza
 | Contas e permissões | Modelo e esforço |
 | :---: | :---: |
 | [![Conta de demonstração com apelido e autorização de envio](docs/images/contas.png)](docs/images/contas.png) | [![Seleção de conversa para consultar modelos no Windows](docs/images/modelo.png)](docs/images/modelo.png) |
-| Defina apelidos e prazos em **Contas e tópicos**. | Escolha a conversa na guia **Modelo** ou use `/model`. |
+| Defina apelidos e prazos em **Contas e tópicos**. | Escolha a conversa na guia **Modelo** ou use `/modelo`. |
 
-No privado, **/accounts → Opções de contas** reúne apelidos, prazos, arquivamento e permissões quando o envio está habilitado. A [troca automática](COMANDOS.md#troca-automática-por-limite) é opcional. Em modo de leitura, `/accounts` identifica o login do servidor local, que pode diferir do login da janela do Desktop.
+No privado, **/contas → Opções de contas** reúne apelidos, prazos, arquivamento e permissões quando o envio está habilitado. A [troca automática](COMANDOS.md#troca-automática-por-limite) é opcional. Em modo de leitura, `/contas` identifica o login do servidor local, que pode diferir do login da janela do Desktop.
 
 ### Limites de várias contas
 
-Em `/usage` veja a capacidade geral, os percentuais **disponíveis** nas janelas de 5 horas e semanal, os horários de renovação e os resets bancados. Expanda **Detalhes e metas** para comparar o ritmo real com a meta até o prazo escolhido.
+Em `/limites` veja a capacidade geral, os percentuais **disponíveis** nas janelas de 5 horas e semanal, os horários de renovação e os resets bancados. Expanda **Detalhes e metas** para comparar o ritmo real com a meta até o prazo escolhido.
 
 <p align="center">
   <a href="docs/images/consumo.png"><img src="docs/images/consumo.png" width="560" alt="Gráfico de demonstração com 14 dias de tokens por modelo e esforço"></a><br>
@@ -96,13 +96,13 @@ Use `/consumo` para comparar semanas, explorar o ranking de conversas e salvar u
 3. Para abrir uma conversa existente em um novo tópico, escolha **Novo tópico → Buscar conversa**. Para usar um tópico que já existe, envie `/vincular` dentro dele e confirme no privado.
 4. Para trazer várias conversas, configure a **Conta padrão do grupo** em **Administrar grupo** e escolha **Importar conversas existentes**.
 
-No tópico, use `/account` para escolher uma conta fixa, trocar ao esgotar o saldo ou reavaliar a prioridade a cada pedido, conforme as opções disponíveis. A escolha vale apenas para esse vínculo.
+No tópico, use `/conta` para escolher uma conta fixa, trocar ao esgotar o saldo ou reavaliar a prioridade a cada pedido, conforme as opções disponíveis. A escolha vale apenas para esse vínculo.
 
 Em **Administrar grupo → Sincronização**, escolha como tratar novas conversas e novos tópicos em cada direção. O modo assistido pede confirmação. Consulte [vínculos, importação e sincronização](TOPICOS.md).
 
 ## Comandos do Telegram
 
-**Digite em português ou inglês.** No privado, abra **/menu → 🌐 Idioma** ou envie `/idioma`. No modo automático, as sugestões e a ajuda acompanham o idioma do Telegram, com português como padrão. Os demais painéis continuam em português. O atalho anterior `/quota` continua funcionando como `/limites` ou `/usage`.
+**Digite em português ou inglês.** No privado, abra **/menu → 🌐 Idioma** ou envie `/idioma`. No modo automático, as sugestões e a ajuda acompanham o idioma do Telegram, com português como padrão. Os demais painéis continuam em português. Os exemplos deste guia usam português. As tabelas abaixo trazem os comandos equivalentes em inglês. O antigo `/quota` continua funcionando.
 
 Apenas o proprietário pareado recebe sugestões no privado e nos grupos autorizados. Veja [como mudar o idioma](COMANDOS.md#idioma-dos-comandos).
 
@@ -111,7 +111,7 @@ Apenas o proprietário pareado recebe sugestões no privado e nos grupos autoriz
 | Português | English | O que faz |
 | --- | --- | --- |
 | `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
-| `/iniciar` · `/menu` · `/ajuda` | `/start` · `/menu` · `/help` | Abre o menu ou a ajuda. Antes do pareamento, `/start` informa seu ID. |
+| `/iniciar` · `/menu` · `/ajuda` | `/start` · `/menu` · `/help` | Abre o menu ou a ajuda. Antes do pareamento, `/iniciar` informa seu ID. |
 | `/id` | `/id` | Mostra o ID do Telegram para conferir no PC. |
 | `/conversas` | `/chats` | Lista as conversas disponíveis no projeto. |
 | `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o último turno e atualiza a disponibilidade. |
@@ -135,7 +135,7 @@ A seleção de modelo, os avisos de disponibilidade, a liberação e os tópicos
 | --- | --- | --- |
 | `/modo` | `/mode` | Alterna entre o executor isolado e a integração ao Desktop após confirmação. |
 | `/vincular` · `/ajuda` | `/link` · `/help` | Solicita o vínculo no privado ou mostra a ajuda do grupo. |
-| `/conta` · `/limites` | `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/accounts` no privado para administrar todas. |
+| `/conta` · `/limites` | `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/contas` no privado para administrar todas. |
 | `/modelo` · `/status` | `/model` · `/status` | Ajusta o modelo ou verifica o envio da conversa vinculada. |
 | `/historico` · `/atualizar` | `/history` · `/refresh` | Consulta o histórico ou atualiza a conversa e a mensagem fixada. |
 | `/acompanhar` · `/cancelar_aviso` · `/liberar` | `/watch` · `/unwatch` · `/release` | Gerencia a disponibilidade da conversa neste tópico. |
@@ -159,7 +159,7 @@ No Windows, **Segurança → Execução pelo Telegram** controla o acesso de cad
 - O aplicativo guarda o token no perfil protegido do usuário do Windows. Mantenha o perfil, o `.env` e os arquivos de sessão fora do Git.
 - Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) vêm ativos e podem mostrar o título de outra conversa autorizada. As prévias da resposta vêm desativadas.
 - Permitir cópia no privado também libera encaminhamento, inclusive de painéis com e-mails. Confira as [opções de privacidade](COMANDOS.md#cópia-de-mensagens).
-- Para uma pausa temporária, use a [Central de Segurança](WINDOWS.md#central-de-segurança). Reserve `/lock` para revogar o acesso.
+- Para uma pausa temporária, use a [Central de Segurança](WINDOWS.md#central-de-segurança). Reserve `/desparear` para revogar o acesso.
 
 ## Executar pelo código-fonte
 
@@ -223,16 +223,16 @@ Para um primeiro pareamento exclusivo desse modo, use `run.py --isolated --pair`
 <details>
 <summary><strong>Ver comandos de sessões, arquivos, fila e contas</strong></summary>
 
-| Comandos | Ação |
-| --- | --- |
-| `/start` · `/help` · `/id` · `/lock` | Menu, ajuda, identificação e revogação. |
-| `/login` · `/cancel_login` · `/accounts` | Conectar, cancelar o login e gerenciar contas. |
-| `/projects` · `/cd` | Selecionar projeto e pasta. |
-| `/new` · `/resume` · `/chats` · `/sessions` · `/active` | Criar, retomar ou alternar conversas. |
-| `/draft` · `/send` · `/voice` | Preparar texto, fotos e áudio para envio. |
-| `/model` · `/queue` · `/steer` | Escolher o modelo, enfileirar mensagens ou orientar uma tarefa. |
-| `/stop` · `/cancel` | Interromper a tarefa atual. |
-| `/usage` · `/quota` · `/bankedreset` | Consultar limites. `/bankedreset` também permite usar uma renovação guardada. |
+| Português | English | Finalidade |
+| --- | --- | --- |
+| `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/iniciar` · `/ajuda` · `/id` · `/desparear` | `/start` · `/help` · `/id` · `/lock` | Menu, ajuda, ID e revogação. |
+| `/entrar` · `/cancelar_login` · `/contas` | `/login` · `/cancel_login` · `/accounts` | Login, cancelamento e gerenciamento de sessões do perfil isolado. |
+| `/limites` · `/renovacao` | `/usage` · `/bankedreset` | Consultar cotas e, pelo último comando, gerenciar uma renovação guardada. O Desktop só permite consulta. |
+| `/projetos` · `/pasta` | `/projects` · `/cd` | Selecionar o projeto. |
+| `/nova` · `/retomar` · `/conversas` · `/sessoes` · `/ativas` | `/new` · `/resume` · `/chats` · `/sessions` · `/active` | Criar, retomar ou alternar conversas. |
+| `/rascunho` · `/enviar` · `/voz` | `/draft` · `/send` · `/voice` | Preparar texto, anexos e áudio. |
+| `/modelo` · `/fila` · `/orientar` · `/parar` · `/cancelar` | `/model` · `/queue` · `/steer` · `/stop` · `/cancel` | Escolher o modelo, gerenciar a fila, orientar ou interromper uma tarefa. |
 
 </details>
 

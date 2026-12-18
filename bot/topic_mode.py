@@ -4,6 +4,7 @@ import secrets
 import time
 from types import SimpleNamespace
 
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import quick_keys, styled
 from bot.telegram_rich import content, send_rich
 from bot.selection import restore_snapshot, snapshot
@@ -24,7 +25,7 @@ async def probe(forum, owner, row, *, confirm=False):
     async with asyncio.timeout(60):
         await restore_snapshot(service, owner, forum.scope, dict(saved, thread_id=None, tree=None), private=False)
         if not service.route:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         service.exclusive(owner, tid, enforce=True)
         async with service.connector(allow_input=False) as rpc:
             identity = await verify_identity(rpc, forum.gate, owner, service.route)
@@ -38,7 +39,7 @@ async def probe(forum, owner, row, *, confirm=False):
                     or snapshot(service, owner, forum.scope, view) != saved
                     or marker and marker["fork"] != fork
                     or await verify_identity(rpc, forum.gate, owner, service.route) != identity):
-                raise DesktopError(STALE)
+                raise DesktopError(instructions(STALE))
         mode = dict(session=identity.session, fork=fork)
         if confirm:
             # O proxy e o executor em stdio podem enxergar logins diferentes.
@@ -49,7 +50,7 @@ async def probe(forum, owner, row, *, confirm=False):
                 actual = (await native.call("thread/read", {"threadId": tid, "includeTurns": False}))["thread"]
                 if (not service._in_scope(actual) or actual.get("attachedToThreadId")
                         or actual.get("sessionId") != view.session or actual.get("modelProvider") != view.provider):
-                    raise DesktopError(STALE)
+                    raise DesktopError(instructions(STALE))
                 service._native_stamp(actual, native)
         return mode, service.route.title
 
@@ -64,7 +65,7 @@ async def handle(forum, owner, group, topic, query):
         await forum.check(owner, key)
         security.policy.require()
         if forum.binding(owner, key, topic, version) != row:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
 
     async def post(text, buttons=None):
         await check()
@@ -81,19 +82,19 @@ async def handle(forum, owner, group, topic, query):
         menu = forum.mode_menus.get(topic)
         if (not menu or menu[:4] != (key, version, query.message.message_id, query.data)
                 or menu[4] < time.monotonic()):
-            return await query.answer(STALE, show_alert=True)
+            return await query.answer(instructions(STALE), show_alert=True)
         del forum.mode_menus[topic]
         await query.answer()
     else:
         forum.mode_menus.pop(topic, None)
     if row.get("priority") or row.get("exhausted"):
-        return await post("📌 Selecione uma conta fixa em /account antes de ativar o modo integrado.")
+        return await post(f"📌 Selecione uma conta fixa em {command_ref('account')} antes de ativar o modo integrado.")
     if not current:
         try:
             mode, title = await probe(forum, owner, row, confirm=bool(query))
         except (DesktopError, OSError, TimeoutError, KeyError, ValueError):
             return await post("🛡 Modo isolado\n\n🔒 O perfil local não confirmou a conta, o espaço ou a "
-                              "conversa deste tópico. Confira /account e tente /modo novamente.")
+                              f"conversa deste tópico. Confira {command_ref('account')} e tente {command_ref('mode')} novamente.")
     else:
         mode = None
 
@@ -110,18 +111,18 @@ async def handle(forum, owner, group, topic, query):
                     "As permissões e confirmações do Telecode continuam valendo.")
             label = "🖥 Confirmar integração"
         text += ("\n\n🔒 Se o PC mantiver a trava, aguarde a liberação. "
-                 "Use /acompanhar para receber um aviso. Nenhum pedido será enviado automaticamente.")
+                 f"Use {command_ref('watch')} para receber um aviso. Nenhum pedido será enviado automaticamente.")
         sent = await post(text, [[(label, code)]])
         if sent.chat_id == group["chat"] and sent.message_thread_id == destination:
             forum.mode_menus[topic] = (key, version, sent.message_id, "topic:" + code, time.monotonic() + 120, mode)
         return
 
     if mode != menu[5] or time.monotonic() >= menu[4]:
-        return await post(STALE)
+        return await post(instructions(STALE))
     await check()
-    if (forum.desktop.running or forum.desktop.outbox.busy() or topic in forum.release_requests
+    if (forum.desktop.running or forum.desktop.outbox.pending(row["saved"]["thread_id"]) or topic in forum.release_requests
             or topic in forum.release_watches or getattr(forum.sessions.get(topic), "watching", False)):
-        return await post("⏳ Conclua a operação em andamento e use /modo novamente.")
+        return await post(f"⏳ Conclua a operação em andamento e use {command_ref('mode')} novamente.")
     updated = dict(row, version=secrets.token_hex(12))
     if mode:
         updated["desktop_mode"] = mode
@@ -140,4 +141,4 @@ async def handle(forum, owner, group, topic, query):
     if busy or row.get("recovery"):
         return await post(text + "\n\n🔒 Envio pendente de liberação ou verificação. Confira /status.",
                           [[("🔔 Avisar quando livre", "notify:" + version)]])
-    await post(text + "\n\nConfira /refresh antes de enviar. Confirmações anteriores foram canceladas.")
+    await post(text + f"\n\nConfira {command_ref('refresh')} antes de enviar. Confirmações anteriores foram canceladas.")

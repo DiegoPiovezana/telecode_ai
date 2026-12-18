@@ -6,6 +6,7 @@ import re
 import unicodedata
 from uuid import uuid4
 
+from core.command_names import command_ref
 from core import security
 from core.desktop_rpc import DesktopError
 from core.usage_profiles import catalog_path, list_accounts, scope_for, verify_scope
@@ -112,6 +113,44 @@ def _save(gate, owner, scope, values):
         tmp.unlink(missing_ok=True)
 
 
+def isolated_epoch(gate, owner):
+    try:
+        return gate.isolated_menu_proof(owner, "epoch")
+    except ValueError:
+        raise DesktopError(_INVALID) from None
+
+
+def isolated_language(gate, owner, epoch, value=None):
+    """Guardar apenas a assinatura da escolha, separada das permissões do Desktop."""
+    if isolated_epoch(gate, owner) != epoch:
+        raise DesktopError(_INVALID)
+    path = gate.path.with_suffix(".language")
+    if path.is_symlink():
+        raise DesktopError(_INVALID)
+    try:
+        if value is None:
+            if path.is_file() and path.stat().st_size == 64:
+                saved = path.read_bytes()
+                for code in ("pt", "en"):
+                    if hmac.compare_digest(saved, gate.isolated_menu_proof(owner, code).encode("ascii")):
+                        return code
+            return "auto"
+        if value not in ("pt", "en", "auto"):
+            raise DesktopError(_INVALID)
+        tmp = path.with_suffix("." + uuid4().hex + ".tmp")
+        try:
+            with tmp.open("x", encoding="ascii") as output:
+                output.write(gate.isolated_menu_proof(owner, value))
+            if isolated_epoch(gate, owner) != epoch:
+                raise DesktopError(_INVALID)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return value
+    except (ValueError, OSError):
+        raise DesktopError(_INVALID) from None
+
+
 def set_language(gate, owner, scope, value):
     if value not in ("auto", "pt", "en"):
         raise DesktopError("Idioma inválido.")
@@ -133,13 +172,13 @@ def registered_name(gate, owner, scope, tag):
     for number, row in enumerate(list_accounts(gate, owner, scope), 1):
         if row.tag == tag:
             return labels.get(tag, f"Conta {number}")
-    raise DesktopError("A conta mudou. Confira /accounts.")
+    raise DesktopError(f"A conta mudou. Confira {command_ref('accounts')}.")
 
 
 def rename(gate, owner, scope, expected, text):
     values = preferences(gate, owner, scope)
     if expected not in list_accounts(gate, owner, scope):
-        raise DesktopError("A conta mudou. Confira /accounts.")
+        raise DesktopError(f"A conta mudou. Confira {command_ref('accounts')}.")
     labels = values["names"]
     if text is None:
         labels.pop(expected.tag, None)
@@ -280,7 +319,7 @@ def reserve_exclusive(gate, owner, route, tid):
 def priority_thread(gate, owner, scope, project, saved, enabled=None):
     """Chave independente da conta, vinculada ao projeto, ID e árvore do privado."""
     if not saved or not saved.get("thread_id") or not saved.get("tree"):
-        raise DesktopError("Reabra a conversa em /chats.")
+        raise DesktopError(f"Reabra a conversa em {command_ref('chats')}.")
     key = gate.usage_catalog_proof(owner, "priority:v1:" + scope, [project, saved["thread_id"], saved["tree"]])
     values = preferences(gate, owner, scope)
     if saved["thread_id"] in values.get("exclusive_chats", {}).values():
@@ -310,7 +349,7 @@ def set_switch(gate, owner, scope, project, enabled):
     values = preferences(gate, owner, scope)
     projects = set(values.get("auto_switch", ()))
     if type(enabled) is not bool or (project in projects) == enabled or not re.fullmatch("[a-f0-9]{64}", project):
-        raise DesktopError("Permissão alterada. Abra /accounts novamente.")
+        raise DesktopError(f"Permissão alterada. Abra {command_ref('accounts')} novamente.")
     if enabled:
         projects.add(project)
     else:
@@ -358,7 +397,7 @@ def save_watch(gate, owner, scope, key, previous, watch):
     if not values.get("auto_restore", True):
         raise DesktopError("Ative a retomada em Permissões no privado antes de acompanhar.")
     if watches.get(key) != previous:
-        raise DesktopError("O acompanhamento mudou. Use /refresh.")
+        raise DesktopError(f"O acompanhamento mudou. Use {command_ref('refresh')}.")
     if watch is None:
         watches.pop(key, None)
     else:
