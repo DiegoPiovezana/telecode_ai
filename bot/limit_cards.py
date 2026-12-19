@@ -2,7 +2,7 @@
 import time
 from datetime import datetime
 
-from core.limit_display import Availability, _countdown, renewal
+from core.limit_display import Availability, _countdown, pace_indicator, renewal
 from core.usage_goals import fmt
 
 
@@ -12,32 +12,15 @@ def _time(stamp, now, dates):
 
 
 def pace_line(status):
-    goal = status.goal
-    if not goal or status.overdue:
+    pace = pace_indicator(status)
+    if not pace:
         return ""
-    if not goal.rate:
-        return "🎯 🔴 Sem janela até o prazo"
-    if not goal.actual and not status.measured:
-        return "🎯 ⚪ Aguardando histórico"
-    speed = goal.actual[0] if goal.actual else goal.forecast
-    if speed == 0:
-        return "🎯 ●───┼──── 🔴 0× · parado"
-    ratio = speed / goal.rate
-    delta = goal.duration(speed) - (goal.target - goal.start) / 3600
-    center = .9 <= ratio <= 1.1
-    steps = 0 if center else min(4, max(1, round(abs(ratio - 1) * 4)))
-    pos = 4 + (steps if ratio > 1 else -steps)
-    scale = "────┼────"
-    scale = scale[:pos] + "●" + scale[pos+1:]
-    color = "🟢" if center else "🟡" if ratio < 1 else "🟠"
-    if center and delta > 0 and speed * (goal.target - goal.start) / 3600 >= goal.balance:
-        color = "🟡"
-    if ratio <= .5 or ratio >= 2 or goal.minimum_left >= .005:
-        color = "🔴"
-    minutes = round(abs(delta) * 60)
-    span = f"{minutes}min" if minutes < 60 else f"{round(minutes/60)}h"
-    offset = ("+" if delta > 0 else "−") + span if minutes else "ideal"
-    return f"🎯 {scale} {color} {fmt(ratio)}× · {offset}"
+    colors = {"green": "🟢", "yellow": "🟡", "orange": "🟠", "red": "🔴", "gray": "⚪"}
+    scale = ""
+    if pace.position is not None:
+        ticks = "────┼────"
+        scale = ticks[:pace.position] + "●" + ticks[pace.position + 1:] + " "
+    return f"🎯 {scale}{colors[pace.color]} {pace.label}"
 
 
 def _pace(goal, now, dates):

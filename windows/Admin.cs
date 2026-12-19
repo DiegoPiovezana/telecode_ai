@@ -27,6 +27,13 @@ namespace Telecode {
         public bool granted { get; set; }
         public string Title { get { return name + " · " + kind + (archived ? " · Arquivada" : ""); } }
     }
+    public sealed class PaceData {
+        public int? position { get; set; }
+        public string color { get; set; }
+        public string label { get; set; }
+        public int windowLines { get; set; }
+        public string warning { get; set; }
+    }
     public sealed class PanelData {
         public string cycleHours { get; set; }
         public bool cycleManual { get; set; }
@@ -63,6 +70,7 @@ namespace Telecode {
         public Choice[] chats { get; set; }
         public int[] ranking { get; set; }
         public string[] limits { get; set; }
+        public PaceData[] paces { get; set; }
     }
     sealed partial class Shell {
         PanelData panel;
@@ -113,7 +121,8 @@ namespace Telecode {
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado\n\n🎯 Metas de consumo semanal\npp = pontos percentuais · soma das cotas\nTodas · 2/2 com tempo útil\n3 pp/h · 72 pp/dia equivalentes\nPróximas 24h · 72 pp\nReal · 2 de 3 pp/h · 2/2 medidas\nSobra prevista nos prazos · 14 pp",
                 bars=new [] {new double[]{40,25,35},new double[]{45,25,30}},
-                ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
+                paces=new [] { new PaceData { windowLines=5, position=3, color="yellow", label="0,75× · +16h" }, null },
+                ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 71,1h para 100%","Limites indisponíveis"} };
 #else
             var options = new { group=groupId,
                 reverse=op=="sync" ? new []{"assist","auto","manual"}[ListBoxFor("ReverseMode").SelectedIndex] : null, query=op=="chats" ? (modelQuery ?? Input("ChatQuery")) : "",
@@ -262,6 +271,63 @@ namespace Telecode {
                 FontWeight=FontWeights.SemiBold, Foreground=Brushes.DarkSlateGray });
             return row;
         }
+        internal static Border PaceLine(PaceData pace) {
+            var color = pace.color == "green" ? Color.FromRgb(0,139,104) :
+                        pace.color == "yellow" ? Color.FromRgb(223,164,12) :
+                        pace.color == "orange" ? Color.FromRgb(228,107,15) :
+                        pace.color == "red" ? Color.FromRgb(205,48,66) : Colors.SlateGray;
+            var ink = new SolidColorBrush(color);
+            var row = new WrapPanel();
+            row.Children.Add(new TextBlock { Text="Ritmo semanal", Foreground=Brushes.DarkSlateGray,
+                FontWeight=FontWeights.SemiBold, Margin=new Thickness(0,0,14,0), VerticalAlignment=VerticalAlignment.Center });
+            if (pace.position.HasValue) {
+                var scale = new Grid { Width=144, Height=22, Margin=new Thickness(0,0,14,0) };
+                scale.Children.Add(new Border { Height=3, Margin=new Thickness(8,0,8,0),
+                    Background=Brushes.LightSteelBlue, CornerRadius=new CornerRadius(2) });
+                for (int tick=0; tick<9; tick++) {
+                    scale.ColumnDefinitions.Add(new ColumnDefinition());
+                    var mark = new Border { Width=2, Height=tick==4 ? 18 : 8,
+                        Background=tick==4 ? Brushes.DarkSlateGray : Brushes.LightSteelBlue };
+                    Grid.SetColumn(mark, tick);
+                    scale.Children.Add(mark);
+                }
+                Grid.SetColumnSpan(scale.Children[0], 9);
+                var dot = new System.Windows.Shapes.Ellipse { Width=15, Height=15, Fill=ink,
+                    Stroke=Brushes.White, StrokeThickness=2 };
+                Grid.SetColumn(dot, pace.position.Value);
+                scale.Children.Add(dot);
+                row.Children.Add(scale);
+            } else {
+                row.Children.Add(new System.Windows.Shapes.Ellipse { Width=10, Height=10, Fill=ink,
+                    VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,6,0) });
+            }
+            row.Children.Add(new TextBlock { Text=pace.label, FontWeight=FontWeights.SemiBold,
+                Foreground=Brushes.MidnightBlue, VerticalAlignment=VerticalAlignment.Center, TextWrapping=TextWrapping.Wrap });
+            return new Border { Child=row, CornerRadius=new CornerRadius(6), Padding=new Thickness(10,6,10,6),
+                Margin=new Thickness(0,8,0,8), Background=new SolidColorBrush(Color.FromRgb(239,245,251)),
+                ToolTip="O centro marca a meta (1×) até o prazo da conta ou a renovação semanal.\n" +
+                        "+ indica tempo extra necessário. − indica quanto antes o saldo pode acabar." };
+        }
+        internal static StackPanel AccountLimits(string title, string text, PaceData pace) {
+            var body = new StackPanel();
+            body.Children.Add(new TextBlock { Text=title, FontSize=16, FontWeight=FontWeights.SemiBold });
+            var lines = text.Split('\n');
+            body.Children.Add(QuotaLine(lines[0].TrimEnd()));
+            int split = pace == null ? lines.Length : pace.windowLines;
+            if (split > 1)
+                body.Children.Add(new TextBlock { Text=String.Join("\n",lines.Skip(1).Take(split-1)),
+                    TextWrapping=TextWrapping.Wrap, Foreground=Brushes.DarkSlateGray });
+            if (pace != null) {
+                body.Children.Add(PaceLine(pace));
+                if (!String.IsNullOrEmpty(pace.warning))
+                    body.Children.Add(new TextBlock { Text=pace.warning, TextWrapping=TextWrapping.Wrap,
+                        Foreground=Brushes.Firebrick, FontWeight=FontWeights.SemiBold });
+                if (split < lines.Length)
+                    body.Children.Add(new TextBlock { Text=String.Join("\n",lines.Skip(split)),
+                        TextWrapping=TextWrapping.Wrap, Foreground=Brushes.DarkSlateGray });
+            }
+            return body;
+        }
         async Task Limits() {
             var rows = Find<StackPanel>("QuotaRows");
             if (panel == null) return;
@@ -311,13 +377,7 @@ namespace Telecode {
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=card });
             }
             foreach (int i in result.ranking) {
-                var body = new StackPanel();
-                body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
-                var lines = result.limits[i].Split(new [] {'\n'}, 2);
-                body.Children.Add(QuotaLine(lines[0].TrimEnd()));
-                if (lines.Length > 1)
-                    body.Children.Add(new TextBlock { Text=lines[1], TextWrapping=TextWrapping.Wrap,
-                        Foreground=Brushes.DarkSlateGray });
+                var body = AccountLimits(panel.rows[i].Title, result.limits[i], result.paces[i]);
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=body });
             }
             Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :

@@ -88,7 +88,7 @@ A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e 
 
 ### Prazo e ritmo por conta
 
-Em **/limites**, a linha `🎯 ───●┼──── 🟡 0,75× · +20h` compara o ritmo observado à meta da conta. O centro representa 1×. À esquerda há risco de sobra e à direita o saldo pode acabar cedo. Verde indica até 10% de diferença, amarelo e laranja indicam desvios e vermelho destaca extremos ou capacidade insuficiente. **+20h** indica que faltariam vinte horas para consumir o saldo no prazo. **−20h** indica esgotamento vinte horas antes. O sinal positivo representa uma projeção, sem transferência de saldo para a semana seguinte.
+No Windows, abra **Contas e tópicos → Limites** e veja **Ritmo semanal** abaixo dos saldos de cada conta. No Telegram, em **/limites**, a linha `🎯 ───●┼──── 🟡 0,75× · +20h` compara o ritmo observado à meta da conta. O centro representa 1×. À esquerda há risco de sobra e à direita o saldo pode acabar cedo. Verde indica até 10% de diferença, amarelo e laranja indicam desvios e vermelho destaca extremos ou capacidade insuficiente. **+20h** indica que faltariam vinte horas para consumir o saldo no prazo. **−20h** indica esgotamento vinte horas antes. O sinal positivo representa uma projeção, sem transferência de saldo para a semana seguinte.
 
 A meta divide o saldo semanal pelo tempo útil até o prazo personalizado ou a renovação semanal, descontando a espera se a janela de 5h estiver esgotada. A linha usa o ritmo das últimas 24h com pelo menos duas horas observadas. Se faltar essa amostra, usa a previsão histórica da conta quando disponível. Sem dados suficientes, aguarda histórico. As previsões detalhadas e a prioridade usam o ritmo suavizado de até 14 dias e podem divergir do ritmo recente.
 

@@ -20,11 +20,23 @@ from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
+from core.limit_display import pace_indicator
+from core.usage_goals import fmt
 from core.telegram_settings import (capacity_threshold, forums, preferences, priority_thread, rename,
                                     set_switch, save_selection)
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
+
+
+def _windows_pace(status):
+    pace = pace_indicator(status) if status else None
+    if not pace:
+        return None
+    minimum = status.goal.minimum_left
+    return dict(position=pace.position, color=pace.color, label=pace.label,
+                windowLines=status.window_lines,
+                warning=f"Sobra mínima estimada · {fmt(minimum)} pp" if minimum >= .005 else None)
 
 
 class PanelError(Exception):
@@ -170,12 +182,14 @@ async def manage(req):
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])
-        ranking, overview = [], {}
+        ranking, overview, reports = [], {}, []
         blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"], ranking=ranking,
-                                     overview_data=overview)
+                                     overview_data=overview, report_rows=reports)
         require(accounts == list_accounts(gate, owner, scope))
         verify_scope(gate, owner, scope)
+        require([tag for tag, _, _ in reports] == [a.tag for a in accounts])
         return dict(summary=overview.get("text"), bars=overview.get("bars"),
+                    paces=[_windows_pace(status) for _, status, _ in reports],
                     ranking=ranking, limits=["\n".join(b.splitlines()[2:]) for b in blocks])
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))

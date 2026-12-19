@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 
-from core.usage_goals import Goal
+from core.usage_goals import Goal, fmt
 
 
 def codex_bucket(data):
@@ -93,6 +93,41 @@ class Availability:
     measured: bool = False
     goal: Goal | None = None
     overdue: bool = False
+    window_lines: int = 0
+
+
+@dataclass(frozen=True)
+class PaceIndicator:
+    position: int | None  # 0 a 8, com a meta na posição 4.
+    color: str
+    label: str
+
+
+def pace_indicator(status: Availability) -> PaceIndicator | None:
+    goal = status.goal
+    if not goal or status.overdue:
+        return None
+    if not goal.rate:
+        return PaceIndicator(None, "red", "Sem janela até o prazo")
+    if not goal.actual and not status.measured:
+        return PaceIndicator(None, "gray", "Aguardando histórico")
+    speed = goal.actual[0] if goal.actual else goal.forecast
+    if speed == 0:
+        return PaceIndicator(0, "red", "0× · parado")
+    ratio = speed / goal.rate
+    delta = goal.duration(speed) - (goal.target - goal.start) / 3600
+    center = .9 <= ratio <= 1.1
+    steps = 0 if center else min(4, max(1, round(abs(ratio - 1) * 4)))
+    pos = 4 + (steps if ratio > 1 else -steps)
+    color = "green" if center else "yellow" if ratio < 1 else "orange"
+    if center and delta > 0 and speed * (goal.target - goal.start) / 3600 >= goal.balance:
+        color = "yellow"
+    if ratio <= .5 or ratio >= 2 or goal.minimum_left >= .005:
+        color = "red"
+    minutes = round(abs(delta) * 60)
+    span = f"{minutes}min" if minutes < 60 else f"{round(minutes/60)}h"
+    offset = ("+" if delta > 0 else "−") + span if minutes else "ideal"
+    return PaceIndicator(pos, color, f"{fmt(ratio)}× · {offset}")
 
 
 def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False, actual=None, share=15):
@@ -164,6 +199,7 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
             lines.append(_bar(value))
     if count:
         summary.append("🎟️ " + credit.split(" (")[0])
+    window_lines = len(lines)
     lines.append(credit)
     risk = ""
     if target and end and week is not None:
@@ -195,7 +231,7 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
     wait = _countdown(end if week == 0 else soon, now) if week == 0 or short == 0 else None
     retry = max((stamp for balance, stamp in ((short, soon), (week, end)) if balance == 0 and stamp), default=None)
     return Availability("\n".join(lines), key, "\n".join(summary), (short, week, wait), relative, eligible, retry, target, risk,
-                        (soon, end), count, min(expiries, default=None), hours_full, measured, goal, overdue)
+                        (soon, end), count, min(expiries, default=None), hours_full, measured, goal, overdue, window_lines)
 
 
 def format_limits(data, now):
