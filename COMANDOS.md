@@ -37,6 +37,7 @@ Nos grupos use `/conta` para a conversa vinculada. A administração de todas as
 | **🔓 Liberar conversa do PC** | — | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. No tópico, permite [revisar recibos e continuar tarefas interrompidas](CONVERSAS.md#retomar-um-turno-interrompido). Use `/limites` para comparar contas e ver as datas e horas de renovação. |
 | `/contas` | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/desempenho` | `/performance` | No privado, mostra o resultado dos envios automáticos e os tempos por etapa nas últimas 24 horas. Consulte [entrega e recuperação](CONVERSAS.md#entrega-e-recuperação). |
 | `/consumo` | `/consumption` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
 | `/limites` | `/usage` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/seguranca` | `/security` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
@@ -70,7 +71,7 @@ No detalhe dos tokens, a porcentagem em cache usa a entrada como base. Por exemp
 
 No modo Desktop, a confirmação do pedido vira um painel no privado ou no tópico. A primeira linha mostra a atividade atual e o tempo decorrido. Logo abaixo, 👤 identifica a conta que recebeu o pedido pelo apelido e tipo. Sem apelido, aparece o número da conta e o tipo. O rodapé reúne modelo, esforço e até duas etapas anteriores. O bot verifica mudanças a cada três segundos. Depois de meio minuto, o relógio avança a cada 15 segundos, mas uma mudança de atividade ou de medição pode aparecer antes.
 
-O ícone acompanha a etapa do pedido. ⚙️ indica execução, 🧠 análise, 🔎 pesquisa e ✍️ escrita. ✋ indica que uma ação do projeto aguarda aprovação e o texto informa se ela deve ser feita no privado ou no PC. Quando o Codex informa falha ou interrupção, ⚠️ aparece no recibo. O Telegram reproduz a animação no próprio cliente. A reprodução no cabeçalho pode variar. Se o formato for recusado, o bot mantém os ícones comuns e os textos.
+O ícone acompanha a etapa do pedido. ⚙️ indica execução, 🧠 análise, 🔎 pesquisa e ✍️ escrita. ✋ indica que uma ação do projeto aguarda aprovação e o texto informa se ela deve ser feita no tópico, no privado ou no PC. Quando o Codex informa falha ou interrupção, ⚠️ aparece no recibo. O Telegram reproduz a animação no próprio cliente. A reprodução no cabeçalho pode variar. Se o formato for recusado, o bot mantém os ícones comuns e os textos.
 
 - **💭 Resumo do Codex** abre a última seção pública completa e aprovada pelo filtro de privacidade. Quando outra seção fica pronta, o painel substitui a anterior. Textos parciais e raciocínio interno ficam de fora. Se não houver resumo disponível, o painel continua mostrando a atividade e o consumo.
 - **⚡ Total de tokens** abre entrada e saída. O cache já faz parte da entrada e os tokens de raciocínio já fazem parte da saída. Quando disponíveis, o bloco também mostra o contexto da última chamada e a variação semanal da conta. Essa variação pode incluir outras conversas da mesma conta. A medição pode chegar só no fim. A indicação de contagem parcial e o alerta de consumo alto ficam visíveis mesmo com o bloco fechado.
@@ -117,8 +118,8 @@ Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico 
 
 > Leia exemplo.py, troque apenas o texto de boas-vindas para “Olá” e solicite a verificação git-check.
 
-1. Confira a conta, o projeto e a conversa antes de enviar. Mesmo se você iniciou no grupo, o bot pede aprovação **no privado**. Verifique o caminho e cada trecho removido ou inserido.
-2. Escolha **Aprovar uma vez** ou **Recusar** em até 90 segundos. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
+1. Confira a conta, o projeto e a conversa antes de enviar. No nível Padrão, aprove no tópico de origem do grupo privado autorizado. Em **Permissões do Telegram → Aprovações**, alterne entre **No tópico** e **Só privado**. Nos níveis Protegido e Restrito, em grupos sem tópicos e em conversas privadas, a revisão aparece no privado. Verifique o caminho e cada trecho removido ou inserido.
+2. Use **Revisar próxima parte** até o fim e escolha **Aprovar uma vez** ou **Recusar** em até 120 segundos no total. Só a última parte permite gravar a edição inteira. Confira a confirmação de gravação. Se faltar confirmação, confira o arquivo antes de repetir. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
 3. Se o bot solicitar uma verificação ou commit, leia o comando e a advertência no Windows. A confirmação vale por 90 segundos. Confira o resultado em **/status** e revise o diff no PC antes de executar código.
 
 Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.

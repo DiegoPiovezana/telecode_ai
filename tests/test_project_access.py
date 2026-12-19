@@ -108,6 +108,86 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.path.read_bytes(), b"edited\r\nsecond\r\n")
         self.assertEqual(security.policy.audit.history()[0][1], "tool_write")
 
+    async def test_paged_topic_review_and_replay(self):
+        bot = AsyncMock()
+        bot.id = 88
+        msg = bot.send_message.return_value
+        msg.message_id, msg.chat_id, msg.message_thread_id = 50, -400, 12
+        msg.from_user, msg.is_topic_message = NS(id=88), True
+        topic = NS(chat=-400, destination=12)
+        ctx = NS(bot=bot, bot_data={})
+        run = self.run_for(2, reviewer(ctx, "Title", topic))
+        self.service.before_turn = AsyncMock()
+        text = "novo\n"*1300
+        work = asyncio.create_task(run(dict(self.edit, text=text)))
+        self.addCleanup(work.cancel)
+        await asyncio.sleep(0)
+        options = bot.send_message.await_args.kwargs
+        self.assertEqual((options["chat_id"], options["message_thread_id"]), (-400,12))
+        self.assertTrue(options["protect_content"])
+        query = NS(message=msg, answer=AsyncMock())
+        update = NS(callback_query=query, effective_user=NS(id=42), effective_chat=NS(type="supergroup", id=-400))
+        for page in range(16):
+            key = next(iter(ctx.bot_data["project_reviews"]))
+            if not page:
+                query.data = f"review:{key}:yes"
+                await decide(update, ctx)
+                msg.message_thread_id = 99
+                query.data = f"review:{key}:next"
+                await decide(update, ctx)
+                msg.message_thread_id = 12
+                self.assertIn(key, ctx.bot_data["project_reviews"])
+            self.assertEqual(self.path.read_bytes(), b"first\r\nsecond\r\n")
+            query.data = f"review:{key}:{run.review_action}"
+            await decide(update, ctx)
+            await decide(update, ctx)
+            self.assertIn("expirado",query.answer.await_args.args[0])
+            if query.data.endswith(":yes"):
+                break
+            await asyncio.sleep(0)
+        self.assertGreater(page, 1)
+        await asyncio.wait_for(work, 2)
+        self.assertTrue(self.path.read_text().startswith(text))
+        self.assertGreaterEqual(self.service.before_turn.await_count, page+3)
+        self.assertIn("gravada",msg.edit_text.await_args.args[0])
+
+    async def test_limit_diagnosis_and_large_unique_edit(self):
+        run = self.run_for(2, AsyncMock(return_value=True))
+        for extra,code in ((dict(old="unknown"),"edit_missing"),(dict(old="s"),"edit_many"),
+                           (dict(text="x"*16000),"edit_size")):
+            with self.assertRaises(access.EditError) as error:
+                await run(dict(self.edit, **extra))
+            self.assertEqual(error.exception.code, code)
+            self.assertIn(code, [r[1] for r in security.policy.audit.history()])
+        run.review.assert_not_awaited()
+        await run(dict(self.edit,text="x"*2807))
+        self.assertEqual(self.path.read_text(),"x"*2807+"\nsecond\n")
+
+    async def test_private_setting_and_security_override(self):
+        from bot.project_review import destination
+        from core.telegram_settings import set_private_reviews
+        topic = NS(chat=-400,destination=12)
+        run = self.run_for(2)
+        self.assertEqual(destination(run,topic),(-400,12))
+        set_private_reviews(self.gate,42,self.scope,True)
+        self.assertEqual(destination(run,topic),(42,None))
+        set_private_reviews(self.gate,42,self.scope,False)
+        with patch.object(security.policy,"level",1):
+            self.assertEqual(destination(run,topic),(42,None))
+        self.assertEqual(destination(run,NS(destination=None)),(42,None))
+
+    async def test_interruption_diagnostics_keep_unexpected_requests_blocked(self):
+        from core.conversation_rpc import ConversationRPC
+        from core.usage_rpc import UsageRPC, EventError
+        for raw, stage in [(b"", "rpc_closed"), (b"bad", "rpc_invalid"),
+                           (b'{"method":"request","id":1}', "rpc_request"),
+                           (b'{"method":"turn/completed","params":{"threadId":"x","turn":{"id":"y","status":"completed"}}}', "rpc_turn")]:
+            rpc = NS(process=NS(stdout=NS(readline=AsyncMock(return_value=raw))), bound="original")
+            rpc._receive = lambda: UsageRPC._receive(rpc)
+            with self.assertRaises(EventError) as caught:
+                await ConversationRPC.completed(rpc, "original-turn")
+            self.assertEqual(caught.exception.stage, stage)
+
     async def test_denied_expired_and_no_free_command(self):
         run = self.run_for(2, AsyncMock(return_value=False))
         with self.assertRaises(DesktopError):

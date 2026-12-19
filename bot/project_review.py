@@ -1,4 +1,4 @@
-"""Revisão privada vinculada a uma mensagem, conta e execução."""
+"""Revisão de uso único, vinculada ao turno e ao destino de origem."""
 import asyncio
 import secrets
 import time
@@ -8,34 +8,72 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core import security
 from core.desktop import check_visible
+from core.project_access import EditError, review_pages
+from core.telegram_settings import preferences
 
 
-def reviewer(context, title):
+def destination(run, topic):
+    if topic and topic.destination and not security.policy.level:
+        settings = preferences(run.service.gate, run.owner, run.route.scope)
+        if not settings.get("private_reviews", False):
+            return topic.chat, topic.destination
+    return run.owner, None
+
+
+def reviewer(context, title, topic=None):
     async def ask(run, preview):
-        data = context.bot_data
-        nonce = secrets.token_hex(16)
+        pages = review_pages(preview)
+        run.review_address = destination(run, topic)
+        chat, thread = run.review_address
         names = [run.root.name, run.route.title, title or run.view.thread_id[:8]]
         header = "\n".join(escape(check_visible(" ".join(name.split()))[:85]) for name in names)
-        prompt = ("🛠 <b>Revisar edição única</b>\n\n" + header +
-                  "\n\n<pre>" + escape(preview) + "</pre>\n\n"
-                  "Aprovar grava esta alteração no PC. Expira em 90 segundos.")
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton(label, callback_data=f"review:{nonce}:{action}")
-            for label, action in (("✅ Aprovar uma vez", "yes"), ("❌ Recusar", "no"))]])
-        await run.guard()
-        msg = await context.bot.send_message(chat_id=run.owner, text=prompt, parse_mode="HTML",
-                                             reply_markup=keyboard, protect_content=True)
-        future = asyncio.get_running_loop().create_future()
-        pending = data.setdefault("project_reviews", {})
-        pending[nonce] = run, msg.message_id, time.monotonic()+90, future
-        try:
-            return await asyncio.wait_for(future, 90)
-        finally:
-            pending.pop(nonce, None)
+        pending = context.bot_data.setdefault("project_reviews", {})
+        expires = min(run.deadline, time.monotonic() + 120)
+        run.review_message = None
+        run.review_valid = lambda: run.review_address == destination(run, topic) and time.monotonic() < expires
+        for index, page in enumerate(pages, 1):
+            await run.guard()
+            if not run.review_valid():
+                raise EditError("review_expired")
+            nonce = secrets.token_hex(16)
+            last = index == len(pages)
+            action = "yes" if last else "next"
+            label = "✅ Aprovar uma vez" if last else "➡️ Revisar próxima parte"
+            prompt = (f"🛠 <b>Revisar edição · {index}/{len(pages)}</b>\n\n{header}\n\n"
+                      f"<pre>{escape(page)}</pre>\n\n"
+                      "A aprovação final grava todas as partes juntas. "
+                      f"Restam {max(0, int(expires-time.monotonic()))} s.")
+            keyboard = InlineKeyboardMarkup([[
+                InlineKeyboardButton(label, callback_data=f"review:{nonce}:{action}"),
+                InlineKeyboardButton("❌ Recusar", callback_data=f"review:{nonce}:no")]])
+            options = dict(text=prompt, parse_mode="HTML", reply_markup=keyboard)
+            if not run.review_message:
+                if thread:
+                    options["message_thread_id"] = thread
+                msg = await context.bot.send_message(chat_id=chat, protect_content=True, **options)
+                if thread and (msg.chat_id != chat or msg.message_thread_id != thread):
+                    raise EditError("review_invalid")
+                run.review_message = msg
+            else:
+                msg = run.review_message
+                await msg.edit_text(**options)
+            future = asyncio.get_running_loop().create_future()
+            run.review_action = action
+            pending[nonce] = run, msg.message_id, expires, future
             try:
-                await asyncio.wait_for(msg.edit_reply_markup(reply_markup=None), 3)
-            except Exception:
-                pass
+                if not await asyncio.wait_for(future, expires-time.monotonic()):
+                    return False
+            except TimeoutError:
+                raise EditError("review_expired") from None
+            finally:
+                pending.pop(nonce, None)
+        return True
+
+    def location(run):
+        return "no tópico" if destination(run, topic)[1] else "no privado"
+
+    ask.location = location
+
     async def local(run, op):
         await run.guard()
         action = "um commit" if op == "commit" else "uma verificação"
@@ -49,17 +87,25 @@ def reviewer(context, title):
 
 async def decide(update, context):
     query = update.callback_query
-    _, key, action = query.data.split(":")
+    parts = query.data.split(":")
     pending = context.bot_data.get("project_reviews", {})
-    entry = pending.get(key)
+    entry = pending.get(parts[1]) if len(parts) == 3 else None
     if entry:
         run, mid, expires, future = entry
-        if (update.effective_chat.type == "private" and update.effective_chat.id == run.owner
-                and update.effective_user.id == run.owner and query.message.message_id == mid
-                and query.message.from_user.id == context.bot.id and not future.done()
+        chat, thread = run.review_address
+        message, user = query.message, update.effective_user
+        valid_chat = (update.effective_chat.type == "supergroup" and
+                      getattr(message, "message_thread_id", None) == thread and
+                      getattr(message, "is_topic_message", False)) if thread else update.effective_chat.type == "private"
+        if (valid_chat and update.effective_chat.id == chat and message and message.message_id == mid
+                and user and user.id == run.owner and not getattr(user, "is_bot", False)
+                and message.from_user and message.from_user.id == context.bot.id
+                and parts[2] in (run.review_action, "no") and not future.done()
                 and time.monotonic() < expires and not security.policy.expired()):
-            pending.pop(key)
-            future.set_result(action == "yes")
-            await query.answer("Autorização recebida. Conferindo arquivo…" if action == "yes" else "Recusado.")
+            # A próxima página e a gravação revalidam o grupo, arquivo e turno no executor.
+            pending.pop(parts[1])
+            future.set_result(parts[2] != "no")
+            await query.answer({"yes": "Autorização recebida. Conferindo arquivo…",
+                                "next": "Abrindo próxima parte…", "no": "Recusado."}[parts[2]])
             return
     await query.answer("Pedido expirado ou inválido.")

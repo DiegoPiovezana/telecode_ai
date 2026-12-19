@@ -21,6 +21,10 @@ STAGES = {
     "proxy": "Consulta das conversas abertas no PC",
     "identity": "Validação da conta ou do acesso",
     "events": "Leitura dos eventos do turno",
+    "rpc_closed": "Canal do Codex encerrado antes da confirmação",
+    "rpc_turn": "Evento final de outro turno",
+    "rpc_invalid": "Evento inválido ou grande demais",
+    "rpc_request": "O Codex pediu uma interação não suportada pelo executor",
     "cancelled": "Acompanhamento cancelado ou prazo esgotado",
     "session": "Alteração de sessão durante o turno",
 }

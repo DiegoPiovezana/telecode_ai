@@ -14,6 +14,12 @@ from core.command_names import command_ref
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS, clear_login, copy_login
 
+class EventError(DesktopError):
+    def __init__(self, stage, message):
+        super().__init__(message)
+        self.stage = stage
+
+
 logger = logging.getLogger(__name__)
 LIMIT_PARAMS = {"excludeResetCreditDetails": True}
 _READ = {
@@ -152,10 +158,12 @@ class UsageRPC:
     async def _receive(self):
         raw = await self.process.stdout.readline()
         if not raw:
-            raise DesktopError("O Codex encerrou a consulta de limites.")
+            raise EventError("rpc_closed", "O Codex encerrou a consulta de limites.")
         msg = json.loads(raw)
+        if not isinstance(msg, dict):
+            raise EventError("rpc_invalid", "Evento inválido do Codex.")
         if "method" in msg and "id" in msg:
-            raise DesktopError("Pedido inesperado do servidor de limites.")
+            raise EventError("rpc_request", "Pedido inesperado do servidor de limites.")
         return msg
 
     def response_error(self, method, reason):

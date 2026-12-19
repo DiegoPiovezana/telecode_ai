@@ -10,7 +10,9 @@ DESCRIPTION = ("Use for project work. list(path=directory or empty), read(path, 
                "replace(path, old=exact unique fragment, text=replacement), create(path,text). "
                "check(text=python-test, python-build, dotnet-test, dotnet-build, npm-test, npm-build or git-check), "
                "commit(text=message, only tracked files changed in this turn). "
-               "Paths are relative. Each edit requires a single-use review. Checks and commits require PC consent.")
+               "Paths are relative. Each edit requires a single-use review. Limit 16000 characters combined "
+               "(path + old + text). Prefer minimal unique edits. Reviews are automatically paginated. "
+               "Never repeat refused writes or run tools outside this project interface. Checks and commits require PC consent.")
 if os.environ.get("TC_LEVEL") != "2":
     OPS = OPS[:3]
     DESCRIPTION = DESCRIPTION.split(" In development")[0] + " Read only. Use relative paths."
@@ -23,7 +25,7 @@ TOOL = dict(name="project", description=DESCRIPTION, inputSchema={
 def request(method, params):
     if method == "initialize":
         return dict(protocolVersion=params["protocolVersion"], capabilities={"tools":{}},
-                    serverInfo={"name":"telecode","version":"1.28.1"})
+                    serverInfo={"name":"telecode","version":"1.30.0"})
     if method == "tools/list":
         return {"tools":[TOOL]}
     if method == "ping":

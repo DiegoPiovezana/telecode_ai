@@ -268,7 +268,7 @@ def main():
     if action == "admin":
         from bot.windows_admin import manage, PanelError
         from core.desktop_rpc import DesktopError
-        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models")
+        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models", "performance")
         if write and not acquire_single_instance():
             return emit("DUPLICATE")
         try:

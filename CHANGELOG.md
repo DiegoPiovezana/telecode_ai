@@ -1,5 +1,17 @@
 # Telecode AI
 
+## 1.30.0 · Revisão de edições no tópico
+
+- Aprove edições no tópico de origem ou mantenha as revisões no privado em Permissões. Verificações e commits continuam no PC.
+- Revise edições de até 16.000 caracteres em partes. A última aprovação autoriza uma única gravação.
+- O recibo e a auditoria distinguem recusas de edição e falhas de comunicação com o Codex.
+
+## 1.29.0 · Entrega e desempenho
+
+- O bot busca respostas pendentes no histórico original após falhas ou reinícios, sem reenviar o pedido ao Codex.
+- A resposta chega antes da comparação de cota e da atualização do fixado. Consulte /status se o Telegram não confirmar a entrega.
+- Veja tempos de preparação, execução e entrega em /desempenho no privado ou na guia Consumo do Windows.
+
 ## 1.28.1 · Prazos vencidos com saldo
 
 - Uma conta com prazo vencido e saldo semanal ganha prioridade assim que as 5h permitem o uso.

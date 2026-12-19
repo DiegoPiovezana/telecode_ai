@@ -5,6 +5,8 @@ from pathlib import Path
 import secrets
 import sys
 
+from core.project_access import EditError
+
 
 def options(command, env, port, key, level=1):
     env.update(TC_PORT=str(port), TC_KEY=key, TC_LEVEL=str(level))
@@ -26,7 +28,7 @@ class Channel:
         self.lock = asyncio.Lock()
 
     async def __aenter__(self):
-        self.server = await asyncio.start_server(self.accept, "127.0.0.1", 0, limit=65536)
+        self.server = await asyncio.start_server(self.accept, "127.0.0.1", 0, limit=262144)
         self.port = self.server.sockets[0].getsockname()[1]
         return self
 
@@ -48,6 +50,8 @@ class Channel:
                 try:
                     async with asyncio.timeout(165):
                         result = True, await self.handler(args)
+                except EditError as exc:
+                    result = False, str(exc)
                 except Exception:
                     result = False, "Recusado, indisponível ou conteúdo protegido. Não repita automaticamente."
                 writer.write(json.dumps(result).encode() + b"\n")

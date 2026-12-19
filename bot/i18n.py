@@ -50,6 +50,7 @@ _COMMON = {
     "start": ("🏠 Abrir o menu inicial", "🏠 Open the main menu"),
     "menu": ("🏠 Menu principal", "🏠 Main menu"),
     "topics": ("🗂 Grupos privados e tópicos", "🗂 Private groups and topics"),
+    "performance": ("⏱ Desempenho e entregas em 24h", "⏱ Performance and deliveries in 24h"),
     "consumption": ("📈 Histórico de tokens e gráficos", "📈 Token history and charts"),
     "cycles": ("⏱️ Ciclos automáticos de 5h", "⏱️ Automatic 5-hour cycles"),
     "resets": ("🔄 Histórico e avisos de resets", "🔄 Reset history and alerts"),
@@ -73,7 +74,7 @@ _COMMON = {
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
 DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "status", "refresh", "history",
-                    "usage", "consumption", "resets", "cycles", "watch", "unwatch", "release", "security",
+                    "usage", "consumption", "performance", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
                   "model", "usage", "account", "link", "help")

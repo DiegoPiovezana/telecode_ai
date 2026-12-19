@@ -336,6 +336,12 @@
           </StackPanel>
           <StackPanel Name="Charts">
             <TextBlock Style="{StaticResource Heading}" Text="Consumo"/>
+            <Expander Header="Desempenho dos envios · 24 horas" Margin="0,0,0,12">
+              <StackPanel Margin="12,8">
+                <TextBlock Name="DeliveryStats" TextWrapping="Wrap" Text="Consulte os tempos de preparação, execução e entrega pelo Telegram."/>
+                <Button Name="DeliveryRefresh" Content="Consultar desempenho" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+              </StackPanel>
+            </Expander>
             <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
               <TextBlock Text="PROMPT  ·  TELEGRAM" FontWeight="Bold" Foreground="#00695F"/>
               <TextBlock Name="PromptLive" Text="Aguardando um envio pelo bot." Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21"/>
