@@ -67,6 +67,8 @@ def record(gate, owner, scope, tag, now, root=None):
         cutoff = now - 14 * 86400
         if "history" in state:
             state["history"] = [p for p in state["history"] if p[0] >= cutoff]
+        if "short_resets" in state:
+            state["short_resets"] = {k: v for k, v in state["short_resets"].items() if int(k) >= cutoff}
         if "goals" in state:
             state["goals"] = [p for p in state["goals"] if p[0] >= cutoff]
         if "turns" in state:
@@ -236,10 +238,13 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                                 history.append([int(now), week, end, short])
                         hours, measured = estimate(state, week, end, now, short)
                         target = effective_target(state.get("plan"), end)
-                        from core.usage_goals import recent
+                        from core.usage_goals import recent, window_share
                         history = state["history"]
+                        resets = state.setdefault("short_resets", {})
+                        if short is not None and history and history[-1][0] == int(now):
+                            resets[str(int(now))] = _window(other, now)[1]
                         status = availability(data, now, target=target, hours_full=hours, measured=measured,
-                                              actual=recent(history, now))
+                                              actual=recent(history, now), share=window_share(history, resets))
                         if status.goal and history and history[-1][0] == int(now):
                             samples = state.setdefault("goals", [])
                             if not samples or samples[-1][0] != int(now):

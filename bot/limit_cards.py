@@ -11,6 +11,35 @@ def _time(stamp, now, dates):
     return value if dates else value.split(" (")[0]
 
 
+def pace_line(status):
+    goal = status.goal
+    if not goal or status.overdue:
+        return ""
+    if not goal.rate:
+        return "🎯 🔴 Sem janela até o prazo"
+    if not goal.actual and not status.measured:
+        return "🎯 ⚪ Aguardando histórico"
+    speed = goal.actual[0] if goal.actual else goal.forecast
+    if speed == 0:
+        return "🎯 ●───┼──── 🔴 0× · parado"
+    ratio = speed / goal.rate
+    delta = goal.duration(speed) - (goal.target - goal.start) / 3600
+    center = .9 <= ratio <= 1.1
+    steps = 0 if center else min(4, max(1, round(abs(ratio - 1) * 4)))
+    pos = 4 + (steps if ratio > 1 else -steps)
+    scale = "────┼────"
+    scale = scale[:pos] + "●" + scale[pos+1:]
+    color = "🟢" if center else "🟡" if ratio < 1 else "🟠"
+    if center and delta > 0 and speed * (goal.target - goal.start) / 3600 >= goal.balance:
+        color = "🟡"
+    if ratio <= .5 or ratio >= 2 or goal.minimum_left >= .005:
+        color = "🔴"
+    minutes = round(abs(delta) * 60)
+    span = f"{minutes}min" if minutes < 60 else f"{round(minutes/60)}h"
+    offset = ("+" if delta > 0 else "−") + span if minutes else "ideal"
+    return f"🎯 {scale} {color} {fmt(ratio)}× · {offset}"
+
+
 def _pace(goal, now, dates):
     if goal.rate is None:
         return ["🎯 Sem tempo útil até o prazo", f"Sobra prevista · {fmt(goal.left)} pp"]
@@ -32,12 +61,12 @@ def _pace(goal, now, dates):
     lines.append("Prazo · Meta · No ritmo atual")
     for h in (1, 5, 24, 48):
         until = min(now+h*3600, goal.target)
-        projected = (fmt(min(goal.balance, goal.actual[0] * max(0, until-goal.start) / 3600)) + " pp"
+        projected = (fmt(goal.projected(until, goal.actual[0])) + " pp"
                      if goal.actual else "—")
         lines.append(f"{h}h · {fmt(goal.amount(until))} pp · {projected}")
     lines += ["", "📈 Previsão semanal", f"Sobra no prazo · {fmt(goal.left)} pp"]
     if not goal.left and goal.forecast > 0:
-        end = goal.start + goal.balance * 3600 / goal.forecast
+        end = goal.start + goal.duration(goal.forecast) * 3600
         lines.append(f"Saldo zera em ≈ {fmt((end-now)/3600)}h")
         if dates:
             lines.append(datetime.fromtimestamp(end).strftime("Estimativa · %d/%m às %H:%M"))
@@ -57,7 +86,7 @@ def status_metrics(service, owner, scope, view, tag):
             f"Tokens · {count}\nCota semanal usada · {percent}")
 
 
-def limit_card(status, now=None, *, dates=True, compact=False):
+def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
     if not isinstance(status, Availability):
         return status.text if dates else status.relative
     now = time.time() if now is None else now
@@ -83,6 +112,12 @@ def limit_card(status, now=None, *, dates=True, compact=False):
             if value is not None:
                 lines.append(_meter(value, 20))
             lines.append(("Renova " if when.startswith("em ") else "Renovação · ") + when)
+    if show_pace and (line := pace_line(status)):
+        if not compact:
+            lines.append("")
+        lines.append(line)
+        if status.goal.minimum_left >= .005:
+            lines.append(f"⚠️ Sobra mínima estimada · {fmt(status.goal.minimum_left)} pp")
     credits = status.credits
     if credits != 0:
         if not compact:

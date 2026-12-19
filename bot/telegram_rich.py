@@ -60,6 +60,8 @@ EXPAND = "\n▸ "
 def _field(line):
     """Somente rótulos do bot recebem destaque. Todo valor permanece literal."""
     safe = literal(line)
+    if line.startswith("🎯 ") and len(line) > 12 and set(line[2:11]) <= set("─┼●") and "●" in line[2:11]:
+        return f"🎯 <code>{line[2:11]}</code> {literal(line[12:])}"
     if line.startswith("📊 Saldo médio · "):
         return "<b>📊 Saldo médio</b><br>" + "<br>".join(safe.split(" · ")[1:])
     if line.startswith("Leituras · "):
