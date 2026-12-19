@@ -95,7 +95,7 @@ class Availability:
     overdue: bool = False
 
 
-def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False, actual=None):
+def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measured=False, actual=None, share=15):
     bucket = codex_bucket(data)
     windows = {}
     for key in ("primary", "secondary"):
@@ -120,6 +120,9 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
 
     eligible = data.get("ordinaryUsageAllowed") is True and all(v is not None and v > 0 for v in (short, week))
     overdue = bool(target and end and target <= now < end and week is not None and week > 0)
+    goal = None
+    if target and end and week and short is not None and (short > 0 or soon):
+        goal = Goal(week, soon if short == 0 else now, target, 100 / hours_full, actual, share, short, soon)
     exhausted = week == 0 or (short == 0 and week is not None)
     if week == 0:
         lines = ["🔴 Limite semanal esgotado · " + _when(end, now), "5h · " + _when(soon, now)]
@@ -137,7 +140,8 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
             # como até uma janela extra, com peso decrescente até 48 horas.
             hours = ((target or end) - now) / 3600 if end else math.inf
             bonus = max(0, WEEKLY_USE_HOURS - (expiries[0] - now) / 3600) if expiries else 0
-            margin = hours - hours_full * week / 100 - bonus
+            duration = goal.duration(goal.forecast) if goal else hours_full * week / 100
+            margin = hours - duration - bonus
             key = (-1 if overdue and eligible else 0, margin, -short, -week)
     summary = [lines[0].split(" (")[0]]
     if exhausted and week != 0:
@@ -161,7 +165,6 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
     if count:
         summary.append("🎟️ " + credit.split(" (")[0])
     lines.append(credit)
-    goal = None
     risk = ""
     if target and end and week is not None:
         custom = target < end
@@ -173,14 +176,12 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
                 summary.append("🎯 Prazo " + due.split(" (")[0])
         if week > 0:
             wait_hours = max(0, (soon - now) / 3600) if short == 0 and soon else 0
-            required = hours_full * week / 100 + wait_hours
+            required = (goal.duration(goal.forecast) if goal else hours_full * week / 100) + wait_hours
             delta = required - (target - now) / 3600
             source = "observado" if measured else "inicial"
             lines.append(f"📈 Ritmo {source} · {hours_full:.1f}h para 100%".replace(".", ","))
-            if short is not None and (short > 0 or soon):
-                goal = Goal(week, soon if short == 0 else now, target, 100 / hours_full, actual)
-                if not overdue:
-                    lines.extend(goal.lines(now))
+            if goal and not overdue:
+                lines.extend(goal.lines(now))
             if overdue:
                 risk = f"⚠️ Prazo vencido · restam {week:g}% da cota semanal".replace(".", ",")
                 summary.append(risk)

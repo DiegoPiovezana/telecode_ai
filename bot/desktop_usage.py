@@ -80,7 +80,7 @@ def _card(block, row, badges, detailed):
         access = origin
     if not status:
         return "\n".join(filter(None, ["⚪ " + name, access, error.removeprefix("⚪ ")]))
-    full = limit_card(status, now)
+    full = limit_card(status, now, show_pace=detailed)
     state, _, rest = full.partition("\n")
     icon, _, label = state.partition(" ")
     lines = [icon + " " + name, badges.get(tag), access]
