@@ -49,7 +49,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries", "usage_detailed")):
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries", "usage_detailed", "private_reviews")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -255,6 +255,14 @@ def set_live_summaries(gate, owner, scope, enabled):
             or values.get("live_summaries", True) == enabled):
         raise DesktopError("Preferência alterada. Abra o menu novamente.")
     values["live_summaries"] = enabled
+    _save(gate, owner, scope, values)
+
+
+def set_private_reviews(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if security.policy.level or type(enabled) is not bool or values.get("private_reviews", False) == enabled:
+        raise DesktopError(_INVALID)
+    values["private_reviews"] = enabled
     _save(gate, owner, scope, values)
 
 

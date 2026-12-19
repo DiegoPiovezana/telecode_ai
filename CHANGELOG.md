@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.30.0 · Revisão de edições no tópico
+
+- Aprove edições no tópico de origem ou mantenha as revisões no privado em Permissões. Verificações e commits continuam no PC.
+- Revise edições de até 16.000 caracteres em partes. A última aprovação autoriza uma única gravação.
+- O recibo e a auditoria distinguem recusas de edição e falhas de comunicação com o Codex.
+
 ## 1.29.0 · Entrega e desempenho
 
 - O bot busca respostas pendentes no histórico original após falhas ou reinícios, sem reenviar o pedido ao Codex.

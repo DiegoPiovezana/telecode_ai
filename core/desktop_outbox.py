@@ -22,6 +22,7 @@ class Receipt:
     def accepted(self):
         return self.state in {
             "running", "clients", "writer", "proxy", "identity", "events", "cancelled", "session",
+            "rpc_closed", "rpc_turn", "rpc_invalid", "rpc_request",
             "client_path", "client_exit", "client_timeout", "client_inventory", "client_version", "client_io",
         }
 

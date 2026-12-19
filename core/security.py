@@ -10,8 +10,23 @@ from config import DATA_DIR
 from core.desktop_rpc import DesktopError
 
 LEVELS = ("Padrão", "Protegido", "Restrito")
-EVENTS = {"cycles": "Ciclos · configuração alterada", "cycle_attempt": "Ciclos · tentativa reservada",
-          "tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada no privado",
+EDIT_ERRORS = {
+    "edit_size": "Edição acima de 16.000 caracteres. Use apenas os trechos alterados e âncoras únicas.",
+    "edit_pages": "Prévia acima de 16 partes. Reduza a edição e solicite nova revisão.",
+    "edit_missing": "Trecho original não encontrado. Releia o arquivo antes de propor outra edição.",
+    "edit_many": "Trecho repetido no arquivo. Inclua contexto suficiente para uma correspondência única.",
+    "edit_same": "Edição sem diferença ou sem trecho original.",
+    "edit_changed": "Arquivo alterado durante a revisão. Nada gravado pelo bot.",
+    "review_invalid": "Destino da revisão não confirmado. Confira a conta e o tópico.",
+    "review_expired": "Revisão expirada ou destino alterado. Nada gravado.",
+    "review_no": "Edição recusada pelo usuário. Não repita.",
+    "rpc_request": "O Codex solicitou uma interação não suportada durante o turno.",
+    "rpc_closed": "O canal do Codex encerrou antes da confirmação do turno.",
+    "rpc_invalid": "Evento inválido ou grande demais no canal do Codex.",
+    "rpc_turn": "Evento final de outra conversa ou turno.",
+}
+EVENTS = {**EDIT_ERRORS, "cycles": "Ciclos · configuração alterada", "cycle_attempt": "Ciclos · tentativa reservada",
+          "tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada uma vez",
           "tool_write": "Projeto · edição gravada", "tool_denied": "Projeto · operação recusada ou falha",
           "tool_local": "Comando autorizado no PC", "tool_failed": "Comando · falha", "tool_done": "Comando · concluído",
           "mode0": "Projeto · Conversa", "mode1": "PC · Análise autorizada", "mode2": "PC · Desenvolvimento autorizado",

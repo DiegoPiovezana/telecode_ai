@@ -10,7 +10,7 @@ from pathlib import Path
 from core.command_names import command_ref
 from core.conversation_lock import ConversationBusy, check_clients, check_writer
 from core.desktop_rpc import DesktopError, canonical_id, connect
-from core.usage_rpc import UsageRPC, profile_path, run_profile
+from core.usage_rpc import EventError, UsageRPC, profile_path, run_profile
 
 PROVIDER = "openai"
 
@@ -270,7 +270,12 @@ class ConversationRPC(UsageRPC):
 
     async def completed(self, turn_id):
         while True:
-            event = await self._receive()
+            try:
+                event = await self._receive()
+                if not isinstance(event, dict):
+                    raise ValueError()
+            except ValueError:
+                raise EventError("rpc_invalid", "Evento inválido do Codex.") from None
             if event.get("method") == "account/updated":
                 self.session_changed = True
                 raise DesktopError("A sessão mudou durante a execução.")
@@ -286,9 +291,11 @@ class ConversationRPC(UsageRPC):
                         and params.get("turnId") == turn_id and getattr(self, "meter", None)):
                     self.meter.update(params.get("tokenUsage"))
             if event.get("method") == "turn/completed":
-                params = event["params"]
-                if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:
-                    raise DesktopError("A resposta pertence a outro turno.")
+                if (not isinstance(params, dict) or not isinstance(params.get("turn"), dict)
+                        or not isinstance(params["turn"].get("status"), str)):
+                    raise EventError("rpc_invalid", "Evento final inválido.")
+                if params.get("threadId") != self.bound or params["turn"].get("id") != turn_id:
+                    raise EventError("rpc_turn", "A resposta pertence a outro turno.")
                 if self.cli:
                     self.terminal_event = event
                 return params["turn"]["status"]

@@ -953,6 +953,9 @@ class Forum:
             return
         if query and (not message.from_user or message.from_user.id != self.bot.id):
             return
+        if query and group and isinstance(query.data, str) and query.data.startswith("review:"):
+            from bot.project_review import decide
+            return await decide(update, context)
         if not query and message.date.timestamp() <= context.bot_data.get("ready_at", 0):
             return
         topic = message.message_thread_id if message.is_topic_message else None

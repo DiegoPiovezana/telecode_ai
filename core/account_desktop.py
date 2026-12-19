@@ -22,7 +22,7 @@ from core.consumption import observed
 from core.limit_display import order_key
 from core.usage_profiles import checked_limits, registration_lock, scope_for
 from core.telegram_settings import EXCLUSIVE, exclusive_chats, exclusive_key, switch_enabled
-from core.usage_rpc import profile_connection
+from core.usage_rpc import EventError, profile_connection
 
 logger = logging.getLogger(__name__)
 
@@ -618,7 +618,10 @@ class AccountDesktop(Desktop):
                                 stage = "cancelled" if isinstance(failure, asyncio.CancelledError) else rpc.check_stage
                                 if getattr(rpc, "session_changed", False) is True:
                                     stage = "session"
-                                if stage in ("clients", "writer", "proxy", "identity", "events", "cancelled", "session"):
+                                if stage == "events" and isinstance(failure, EventError):
+                                    policy.record(failure.stage)
+                                    self.outbox.mark(receipt, failure.stage)
+                                elif stage in ("clients", "writer", "proxy", "identity", "events", "cancelled", "session"):
                                     if stage == "clients" and isinstance(failure, ClientCheckError):
                                         stage = failure.stage
                                     self.outbox.mark(receipt, stage)

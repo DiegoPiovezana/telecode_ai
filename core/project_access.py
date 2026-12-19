@@ -151,12 +151,44 @@ def browse(root, op, name, args):
     return safe("\n".join(rows)[:12000]) or "Nenhum resultado permitido na amostra."
 
 
+class EditError(DesktopError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(security.EDIT_ERRORS[code])
+
+
+def review_pages(preview):
+    """Dividir a prévia completa sem truncar, respeitando pares UTF-16."""
+    heading, _, body = preview.partition("\n")
+    room = 2800 - len(heading.encode("utf-16-le")) // 2
+    pages = []
+    while body:
+        if len(pages) >= 16:
+            raise EditError("edit_pages")
+        size = 0
+        cut = 0
+        for char in body:
+            size += 2 if ord(char) > 65535 else 1
+            if size > room:
+                break
+            cut += 1
+        if cut < len(body):
+            line = body.rfind("\n", 0, cut)
+            if line > 0:
+                cut = line + 1
+        pages.append(heading + "\n" + body[:cut])
+        body = body[cut:]
+    return pages
+
+
 def plan(root, op, name, args):
     new = op == "create"
     path = resolve(root, name, new=new)
     require(path.name.lower() not in {"agents.md", "claude.md", "conftest.py"})
     text, old = args["text"], args.get("old", "")
-    require(isinstance(text, str) and isinstance(old, str) and len(text)+len(old)+len(name) <= 2400)
+    require(isinstance(text, str) and isinstance(old, str))
+    if len(text)+len(old)+len(name) > 16000:
+        raise EditError("edit_size")
     require(all(c in "\n\t\r" or not unicodedata.category(c).startswith(("C", "Zl", "Zp")) for c in old+text))
     require(all("\r" not in s.replace("\r\n", "") for s in (old, text)))
     if new:
@@ -166,7 +198,11 @@ def plan(root, op, name, args):
         before = read(path)
         if "\r\n" in before:
             old, text = [x.replace("\r\n", "\n").replace("\n", "\r\n") for x in (old, text)]
-        require(old.strip() and before.count(old) == 1 and old != text)
+        if not old.strip() or old == text:
+            raise EditError("edit_same")
+        matches = before.count(old)
+        if matches != 1:
+            raise EditError("edit_many" if matches else "edit_missing")
         after = before.replace(old, text, 1)
     safe(after)
     require(len(after.encode()) <= 512000)
@@ -175,7 +211,7 @@ def plan(root, op, name, args):
     for prefix, fragment in (("−", old), ("+", text)):
         if fragment:
             preview += "\n" + "\n".join(prefix + " " + line for line in fragment.replace("\r\n", "\n").split("\n"))
-    require(len(preview.encode("utf-16-le")) < 6000)
+    review_pages(preview)
     return path, before, after, preview
 
 
@@ -198,7 +234,8 @@ def publish(root, name, path, before, after):
             require(not os.path.lexists(path))
             temp.rename(path)  # Windows recusa um destino existente
         else:
-            require(read(path) == before)
+            if read(path) != before:
+                raise EditError("edit_changed")
             import ctypes
             replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
             replace.argtypes = [ctypes.c_wchar_p]*3 + [ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
@@ -248,7 +285,12 @@ class Execution:
     async def __call__(self, args):
         try:
             return await self.perform(args)
-        except (Exception, asyncio.CancelledError):
+        except (Exception, asyncio.CancelledError) as exc:
+            if isinstance(exc, EditError):
+                security.policy.record(exc.code)
+                meter = getattr(self.rpc, "meter", None)
+                if meter and meter.client == self.client_id:
+                    meter.edit_issue = str(exc)
             security.policy.record("tool_denied")
             raise
 
@@ -265,15 +307,34 @@ class Execution:
         require(self.level == 2)
         if op in ("replace", "create"):
             path, before, after, preview = plan(self.root, op, name, args)
-            with self._waiting("Aguardando aprovação no privado"):
-                require(self.review and await self.review(self, preview))
-            await self.guard()
-            security.policy.audit.history("tool_approved")
-            publish(self.root, name, path, before, after)
-            first = self.files.get(path, (before,))[0]
-            self.files[path] = first, after
-            security.policy.record("tool_write")
-            return "Alteração gravada."
+            require(self.review)
+            self.review_message = self.review_valid = None
+            result = "⚠️ Gravação não confirmada. Confira o arquivo antes de repetir."
+            try:
+                where = getattr(self.review, "__dict__", {}).get("location")
+                with self._waiting("Aguardando aprovação " + (where(self) if where else "no privado")):
+                    if not await self.review(self, preview):
+                        raise EditError("review_no")
+                await self.guard()
+                if self.review_valid and not self.review_valid():
+                    raise EditError("review_expired")
+                security.policy.audit.history("tool_approved")
+                publish(self.root, name, path, before, after)
+                first = self.files.get(path, (before,))[0]
+                self.files[path] = first, after
+                security.policy.record("tool_write")
+                result = "✅ Alteração gravada no PC."
+                return "Alteração gravada."
+            except EditError as exc:
+                result = "🔒 " + str(exc)
+                raise
+            finally:
+                if self.review_message:
+                    try:
+                        await asyncio.wait_for(self.review_message.edit_text(result, reply_markup=None), 3)
+                    except Exception:
+                        pass
+                    self.review_message = None
         require(op in ("check", "commit"))
         return await self.check(op, args["text"])
 

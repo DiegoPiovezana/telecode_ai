@@ -375,7 +375,7 @@ class Topic:
             try:
                 from bot.reliable_delivery import preparing, publish, ticket
                 async with preparing(self.service, view, lambda value: self.progress(mid, value)):
-                    client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name),
+                    client = await self.service.send(self.owner, view, text, review=reviewer(context, self.name, self),
                                                      ticket=ticket(self.service, self.owner, view, delivery, self))
             except PreparationError as exc:
                 if self.service.outbox.pending(self.tid):

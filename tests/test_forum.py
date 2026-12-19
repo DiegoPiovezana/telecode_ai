@@ -1500,6 +1500,39 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.service.choose(42, self.service.routes(42)[0])
         await self.click(self.keys(await self.command("/chats"))["Outra"])
 
+    async def test_topic_review_rejects_wrong_topic_and_member_change(self):
+        from bot.project_review import reviewer
+        from core import project_access, security
+        session = await self.create()
+        service = session.service
+        path = self.root / "demo.py"
+        path.write_text("first")
+        self.enterContext(patch.object(project_access, "INSTALLED", True))
+        self.enterContext(patch.object(security, "policy", security.Policy(audit=security.Audit(self.root/"audit.db"))))
+        project_access.configure(self.gate, self.root, 2)
+        run = project_access.Execution(service, 42, service.route, session.view,
+                                       reviewer(self.ctx, session.name, session), "job")
+        run.rpc = self.b
+        active = NS(thread_id=session.tid, client_id="job")
+        with patch.object(service._executor, "running", (active, None)):
+            task = asyncio.create_task(run(dict(op="replace", path="demo.py", old="first", text="next")))
+            self.addCleanup(task.cancel)
+            async with asyncio.timeout(4):
+                while not self.data.get("project_reviews") and not task.done():
+                    await asyncio.sleep(.01)
+            if task.done():
+                await task
+            key, entry = next(iter(self.data["project_reviews"].items()))
+            data = f"review:{key}:yes"
+            await self.callback(entry[1], data, topic=33)
+            await self.callback(entry[1], data, uid=99)
+            self.assertFalse(entry[3].done())
+            self.bot.get_chat_member_count.return_value = 3
+            await self.callback(entry[1], data)
+            with self.assertRaises(DesktopError):
+                await asyncio.wait_for(task, 3)
+            self.assertEqual(path.read_text(), "first")
+
     async def test_single_use_confirmation_scoped_to_topic_and_original_turn(self):
         session = await self.create()
         original = await self.group("continuar")

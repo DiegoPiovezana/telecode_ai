@@ -129,6 +129,10 @@ async def show_privacy(update, context, section=None):
         status += " pela Central de Segurança"
     else:
         buttons.append((action, ("set_copy", scope, not enabled)))
+        if desktop:
+            private = settings.get("private_reviews", False)
+            buttons.append(("🔐 Aprovações · " + ("Só privado" if private else "No tópico"),
+                            ("set_review", scope, not private)))
     await panel(update, context,
                 f"🔐 Permissões do Telegram\n\n{alert_status}\n{preview_status}\n"
                 f"{live_info}\n\n{resume_status}\n"
@@ -713,6 +717,10 @@ async def dispatch(update, context):
             return await show_home(update, context)
         if action == "alert_page":
             return await open_alert(update, context, panel, *args)
+        if action == "set_review":
+            from core.telegram_settings import set_private_reviews
+            set_private_reviews(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action == "set_alert_previews":
             set_alert_previews(service.gate, user_id, *args)
             return await show_privacy(update, context, "alerts")
@@ -1044,7 +1052,7 @@ def build_desktop_application(token, desktop):
         app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     from bot.project_review import decide
-    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no)$"))
+    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no|next)$"))
     app.add_handler(CommandHandler(aliases("usage"), usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
