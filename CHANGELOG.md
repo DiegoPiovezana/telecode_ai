@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.30.1 · Conversas vinculadas
+
+- O acompanhamento pode liberar uma conversa enquanto o PC trabalha em outra quando o vínculo usa um segmento anterior já protegido contra escrita.
+- Se o índice mudar e a origem deixar de ser confirmada, o envio continua bloqueado. Nenhum pedido é reenviado.
+
 ## 1.30.0 · Revisão de edições no tópico
 
 - Aprove edições no tópico de origem ou mantenha as revisões no privado em Permissões. Verificações e commits continuam no PC.

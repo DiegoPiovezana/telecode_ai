@@ -62,9 +62,14 @@ class Sources(list):
         self.predecessors = []
 
 
-def predecessor(root, project, path, uid, tid, session, known=()):
+def predecessor(root, project, path, uid, tid, session, known=(), guarded=()):
     """A trava de outra conversa não identifica qual segmento ela escreve."""
-    if path.suffix != ".zst" or not canonical_id(session):
+    if not canonical_id(session):
+        return False
+    # Um segmento ainda sem compressão só é elegível sob a guarda de
+    # expose, com identidade própria e diferente do arquivo inicial.
+    plain = path.suffix != ".zst"
+    if plain and (path not in guarded or uid == tid or not path.name.endswith(f"-{tid}_{uid}.jsonl")):
         return False
     try:
         index = root / "state_5.sqlite"
@@ -94,13 +99,18 @@ def predecessor(root, project, path, uid, tid, session, known=()):
                 return False
             base = active.get("history_base") or {}
             parent = base.get("rollout_id") or base.get("thread_id")
-            if parent in seen or base.get("end_byte_offset", 0) <= 0:
+            offset = base.get("end_byte_offset")
+            if parent in seen or type(offset) is not int or offset <= 0:
                 return False
             if parent == uid:
-                return True
+                return not plain or path.stat().st_size >= offset
             seen.add(parent)
             previous = find(root, parent, known)
-            if not previous.name.endswith(f"-{tid}_{parent}.jsonl.zst"):
+            if previous.suffix == ".jsonl":
+                if (previous not in guarded or previous.stat().st_size < offset
+                        or not previous.name.endswith(f"-{tid}_{parent}.jsonl")):
+                    return False
+            elif not previous.name.endswith(f"-{tid}_{parent}.jsonl.zst"):
                 return False
             active = header(previous, project)
         return False
@@ -149,7 +159,8 @@ def expose(stack, home, root, target, tid, project):
         own_segment = (current != tid and data["id"] == tid and path.suffix == ".zst")
         if not own_segment and writer_in_use(data["id"]):
             proof = (root, project, path, uid, data["id"], data.get("session_id"),
-                     tuple(p for p, link, _ in links if p != link))
+                     tuple(p for p, link, _ in links if p != link),
+                     (*[p for p, _, _ in links], path))
             if data["id"] == tid or not predecessor(*proof):
                 raise SourceBusy(data["id"])
             links.predecessors.append(proof)

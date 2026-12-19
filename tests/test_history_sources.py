@@ -154,6 +154,33 @@ class Sources(unittest.TestCase):
             links = self.open(stack)
             self.assertEqual(len(links), 2)
             verify(links)
+        middle.unlink()
+        plain = middle.with_suffix("")
+        write(plain, self.uid, self.uid)
+        for home in (None, self.home):
+            write(segment, intermediate, self.uid)
+            with segment.open("ab") as writer, ExitStack() as stack:
+                links = expose(stack, home, self.root, self.target, self.tid, self.project)
+                self.assertEqual(len(links.predecessors), 2)
+                writer.write(b"\n")
+                writer.flush()
+                verify(links)
+                for path in links[0][:2]:
+                    with self.assertRaises(PermissionError):
+                        path.open("ab").close()
+                db.execute("UPDATE threads SET rollout_path=?", (str(plain),))
+                db.commit()
+                with self.assertRaises(DesktopError):
+                    verify(links)
+            self.assertEqual(plain.stat().st_nlink, 1)
+            db.execute("UPDATE threads SET rollout_path=?", (str(segment),))
+            db.commit()
+        segment.write_bytes(segment.read_bytes().replace(b'"end_byte_offset": 1', b'"end_byte_offset": 999999'))
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
+        write(segment, intermediate, str(uuid4()))
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
         self.write(self.target, self.tid, self.project, dict(thread_id=self.uid, end_byte_offset=1))
         write(segment, self.uid, self.uid)
         with ExitStack() as stack:
